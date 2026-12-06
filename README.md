@@ -4,8 +4,7 @@
 
 **Molecular & Electronic Rendering Graphics Engine**: a fast 3D program for crystal
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
-morphologies. Written in Rust on wgpu and egui. It aims well beyond VESTA in speed and
-visual quality.
+morphologies. Written in Rust on wgpu and egui. 
 
 > **Status: Phase 3 (crystallographic display) done: v0.1. Phase 4 (volumetric data) is next.** MERGEN3D opens and
 > saves CIF, POSCAR, XYZ/extended XYZ, PDB and MOL/SDF files, detects the space group and
