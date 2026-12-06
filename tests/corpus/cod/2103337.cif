@@ -1,0 +1,109 @@
+#------------------------------------------------------------------------------
+#$Date: 2017-08-07 10:02:13 +0200 (Mon 07 de Aug de 2017) $
+#$Revision: 199609 $
+#$URL: svn://www.crystallography.net/cod/cif/2/10/33/2103337.cif $
+#------------------------------------------------------------------------------
+#
+# This file is available in the Crystallography Open Database (COD),
+# http://www.crystallography.net/. The original data for this entry
+# were provided by IUCr Journals, http://journals.iucr.org/.
+#
+# The file may be used within the scientific community so long as
+# proper attribution is given to the journal article from which the
+# data were obtained.
+#
+data_2103337
+loop_
+_publ_author_name
+'Kaduk, James A.'
+_publ_section_title
+;
+ Terephthalate salts of dipositive cations
+;
+_journal_issue                   5
+_journal_name_full               'Acta Crystallographica Section B'
+_journal_page_first              815
+_journal_page_last               822
+_journal_paper_doi               10.1107/S0108768102009102
+_journal_volume                  58
+_journal_year                    2002
+_chemical_formula_structural     'Fe (C8 H4 O4) (H2 O)2'
+_chemical_formula_sum            'C8 H8 Fe O6'
+_space_group_IT_number           15
+_symmetry_cell_setting           monoclinic
+_symmetry_space_group_name_Hall  '-C 2yc'
+_symmetry_space_group_name_H-M   'C 1 2/c 1'
+_cell_angle_alpha                90.0
+_cell_angle_beta                 99.563(9)
+_cell_angle_gamma                90.0
+_cell_formula_units_Z            4
+_cell_length_a                   18.695(4)
+_cell_length_b                   6.5186(13)
+_cell_length_c                   7.3015(16)
+_cell_volume                     877.4(3)
+_computing_structure_refinement  GSAS
+_refine_ls_goodness_of_fit_all   1.73
+_refine_ls_number_parameters     38
+_refine_ls_number_restraints     7
+_refine_ls_shift/esd_max         0.06
+_refine_ls_shift/esd_mean        0.01
+_reflns_number_observed          367
+_cod_data_source_file            bk0107.cif
+_cod_data_source_block           Fe
+_cod_depositor_comments
+;
+ Adding the _cell_formula_units_Z, _chemical_formula_sum and
+ _chemical_formula_structural data items after consulting the original
+ publication.
+
+ Antanas Vaitkus,
+ 2017-08-07
+;
+_cod_original_sg_symbol_H-M      'C 2/c'
+_cod_database_code               2103337
+loop_
+_symmetry_equiv_pos_as_xyz
++x,+y,+z
+-x,+y,-z+1/2
+-x,-y,-z
++x,-y,+z+1/2
++x+1/2,+y+1/2,+z
+-x+1/2,+y+1/2,-z+1/2
+-x+1/2,-y+1/2,-z
++x+1/2,-y+1/2,+z+1/2
+loop_
+_atom_site_label
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_U_iso_or_equiv
+_atom_site_thermal_displace_type
+_atom_site_occupancy
+C1 0.0690(3) 0.0014(10) 0.1088(16) 0.0136 Uiso 0.5
+C2 0.0376(4) 0.1849(5) 0.0360(15) 0.0136 Uiso 0.5
+C3 -0.0314(4) 0.1835(5) -0.0728(14) 0.0136 Uiso 0.5
+C4 -0.0690(3) -0.0014(10) -0.1088(16) 0.0136 Uiso 0.5
+C5 -0.0376(4) -0.1849(5) -0.0360(15) 0.0136 Uiso 0.5
+C6 0.0314(4) -0.1835(5) 0.0728(14) 0.0136 Uiso 0.5
+H7 0.0635(7) 0.3124(9) 0.061(3) 0.04 Uiso 0.5
+H8 -0.0530(7) 0.3100(9) -0.123(2) 0.04 Uiso 0.5
+H9 -0.0635(7) -0.3124(9) -0.061(3) 0.04 Uiso 0.5
+H10 0.0530(7) -0.3100(9) 0.123(2) 0.04 Uiso 0.5
+C11 0.1470(4) 0.0021(14) 0.204(3) 0.0155 Uiso 1.0
+O12 0.1810(4) 0.1691(17) 0.1844(12) 0.0155 Uiso 1.0
+O13 0.1731(6) -0.1705(15) 0.2685(16) 0.0155 Uiso 1.0
+Fe14 0.25 0.25 0.0 0.006(3) Uiso 1.0
+O15 0.1947(9) 0.5256(16) -0.018(3) 0.0138 Uiso 1.0
+H16 0.18709 0.54683 0.10907 0.04 Uiso 1.0
+H17 0.24861 0.5982 -0.0057 0.04 Uiso 1.0
+loop_
+_atom_type_symbol
+C
+H
+O
+FE
+loop_
+_diffrn_radiation_type
+_diffrn_radiation_wavelength
+K=07~1~ 1.540629
+K=07~2~ 1.544451

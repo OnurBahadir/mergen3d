@@ -1,0 +1,42 @@
+[package]
+name = "mergen3d"
+description = "MERGEN3D: Molecular & Electronic Rendering Graphics Engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "mergen3d"
+path = "src/main.rs"
+
+[dependencies]
+mergen3d-core.workspace = true
+mergen3d-geometry.workspace = true
+mergen3d-io.workspace = true
+mergen3d-render.workspace = true
+mergen3d-symmetry.workspace = true
+rfd.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+egui_dock.workspace = true
+glam.workspace = true
+rayon.workspace = true
+pollster.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+image.workspace = true
+png.workspace = true
+tiff.workspace = true
+exr.workspace = true
+half.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

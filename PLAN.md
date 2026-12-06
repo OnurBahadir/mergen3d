@@ -1,0 +1,751 @@
+# MERGEN3D — Geliştirme Planı
+
+> **MERGEN3D** (Molecular & Electronic Rendering Graphics Engine): kristal yapılar, moleküller, hacimsel veriler
+> (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
+> modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
+>
+> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4 (hacimsel veri) başlıyor. · **Son güncelleme:** 2026-12-06
+>
+> Yapılanların ve yapılacakların kısa listesi §0'da.
+
+---
+
+## 0. İlerleme özeti
+
+Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. Yapılacaklar faz sırasıyla aşağıda, ayrıntıları §4 ve §5'te.
+
+### 0.1 Yapılanlar
+
+**Faz 0 — İskelet ve altyapı** (onay 2026-12-05)
+- ~~Geliştirme ortamı: Rust 1.100.1, Git, VS Build Tools 2022 + Windows SDK~~ ✔
+- ~~Cargo workspace (`core`, `render`, `app`), rustfmt/clippy kuralları, CI (Windows + Linux: derleme, test, clippy, cargo-deny)~~ ✔
+- ~~winit + wgpu + egui entegrasyonu; egui_dock yerleşimi: menü, araç çubuğu, araç şeridi, Style & Objects, 3D görünüm, Output, durum çubuğu~~ ✔
+- ~~Kamera: orbit/pan/zoom, ortografik/perspektif, a/b/c boyunca bakış, yumuşak geçişler~~ ✔
+- ~~`tracing` ile loglama, hata yönetimi, criterion iskeleti, headless GPU testleri (WARP / lavapipe)~~ ✔
+- ~~1M impostor küre: 2560×1440'ta 421 FPS~~ ✔
+
+**Görsel kimlik** (onay 2026-12-05)
+- ~~C · Enstrüman stili: grafit yüzeyler, camgöbeği vurgu, mono başlıklar, segmentli düğmeler, vektörel araç ikonları, Å cetvelleri ve HUD~~ ✔
+
+**Faz 1 — Veri modeli ve temel formatlar** (onay 2026-12-05)
+- ~~`core`: Lattice, Site (SoA), Structure, element veritabanı, komut/undo altyapısı~~ ✔
+- ~~`io`: CIF, POSCAR/CONTCAR, XYZ/extXYZ, PDB, MOL/SDF okuma ve yazma; format algılama; gzip/xz/bzip2/zstd; atomik yazma~~ ✔
+- ~~`symmetry`: moyo ile uzay grubu, CIF simetri işlemlerinden asimetrik birimi genişletme, Wyckoff, site simetrisi~~ ✔
+- ~~Korpus: COD'dan 300 CIF; spglib ile 300/300 uzay grubu eşleşmesi; proptest ile 128 rastgele kristal~~ ✔
+- ~~Uygulama: File › Open, sürükle-bırak, Save Structure As; arka planda okuma/yazma; Output paneli ve site tablosu gerçek veriyle~~ ✔
+- ~~Demo süperhücresi eksen başına ayrı sayıyla (`--supercell 2x4x3`)~~ ✔
+
+**Faz 2 — Yüksek performanslı yapı renderer'ı** (onay 2026-12-05)
+- ~~Deferred renderer: ışın izlenen küre ve silindir impostor'ları, G-buffer, iki aşamalı GPU Hi-Z ayıklama ve indirect draw~~ ✔
+- ~~Üç aydınlatma modu: Gerçekçi (PBR, üretilen ortam ışığı, GTAO, PCF gölgeler, AgX), Klasik (Phong), Stilize (toon + kontur); TAA~~ ✔
+- ~~Kısmi doluluk: pasta dilimli küreler (Faz 3 listesindeki "kısmi doluluk gösterimi" de böylece bitti)~~ ✔
+- ~~Stiller: top-çubuk, uzay doldurma, çubuk, tel kafes; birim hücre~~ ✔
+- ~~Bağ arama: cell list, periyodik sınırlar, rayon; element çifti tablosu (Allen 1987, Brese & O'Keeffe 1991) ve kovalent yarıçap yedeği~~ ✔
+- ~~Boundary: kesirli koordinat aralığı ve sınır dışı tamamlama (bağlı komşular, bütün moleküller); arka planda yeniden kurma~~ ✔
+- ~~GPU picking, seçim (tıklama, Shift/Ctrl, kutu, Ctrl+A, Ctrl+I), gizleme, üzerine gelince bilgi kartı, çift tıklamayla döndürme merkezi~~ ✔
+- ~~SDF etiketler (OFF / SELECTED / ALL), eksen pusulası~~ ✔
+- ~~Pencereler: Properties (General, Atoms, Bonds), Boundary, Bonds; Jmol ve RasMol renk şemaları; element başına renk ve yarıçap~~ ✔
+- ~~DPI'a duyarlı çizgiler; komut satırı seçenekleri (`--lighting`, `--style`, `--boundary`, `--colors`, `--show`, `--window-shot` vb.)~~ ✔
+- ~~1M atom + 3,7M bağ: 1440p'de 71 FPS; 184 test; referans görüntüler, README~~ ✔
+
+**Faz 3a — Sahnedeki gösterimler** (onay 2026-12-05)
+- ~~Sırasız şeffaflık: ağırlıklı karışımlı OIT, TAA'dan önce birleştiriliyor; tıklama saydam yüzlerin arkasına ulaşıyor~~ ✔
+- ~~Polihedra: konveks gövde, gerçek yüz kenarları, element başına merkez seçimi, opaklık; üzerine gelme kartında CN, şekil, hacim, ⟨d⟩, bozulma indeksi, ⟨λ⟩~~ ✔
+- ~~Termal elipsoitler: U_aniso/B'den, her kopyada simetri işlemiyle döndürülmüş; olasılık ayarlanabilir (%50 varsayılan)~~ ✔
+- ~~Vektörler: extXYZ `forces`, manyetik CIF momentleri (manyetik işlemler ve zaman tersinmesiyle), elle tanımlama (XYZ ya da a, b, c); Vectors penceresi~~ ✔
+- ~~Kafes düzlemleri (hkl), d aralığı; Orientation penceresinde [uvw] ve (hkl) yönünde bakış~~ ✔
+- ~~Sahnede kalıcı mesafe, açı, dihedral ölçümleri; Distance/Angle/Dihedral araçları (D, A, E) ve MEASURE göstergesi çalışıyor; Measurements penceresi~~ ✔
+- ~~Hidrojen bağları (D–H···A, kesikli çizgi)~~ ✔
+- ~~Kement seçimi (Alt + sürükleme); Edit › Select: element, site, Wyckoff konumu, simetri eşdeğeri~~ ✔
+- ~~1M atomda hız korunuyor (1080p 77,6 FPS, 1440p 69,9 FPS); 228 test; referans görüntüler, README~~ ✔
+
+**Faz 3b — Paneller ve dosyalar** (onay 2026-12-06) → **v0.1**
+- ~~Atoms paneli: tüm atomlar tek tabloda, sanal kaydırma (1M satır), her sütuna göre sıralama, filtre (`Ti O1`, `#1-100`, `z>0.5`, `occ<1`), seçim eşlemesi, panoya kopyalama~~ ✔
+- ~~Summary ve Symmetry panelleri: formül, Z, hücre, hacim, yoğunluk; uzay grubu sembolleri, Wyckoff konumları, her işlemin uzaydaki anlamı~~ ✔
+- ~~Çoklu sekme: her dosya ya da CIF bloğu kendi sekmesinde; görünüm, seçim ve gizlemeler sekmeye ait; yalnızca etkin sekme GPU'da (1M atomluk sekmeye geçiş ≈ 26 ms yükleme)~~ ✔
+- ~~Faz bindirme: öteleme ve eksen eşlemesiyle yerleştirme; her fazın kendi görünürlüğü, stili ve sınırı; Phase penceresi ve Objects › Phases listesi~~ ✔
+- ~~`.mergen` proje dosyası: tek ZIP, yapı dosyaları bayt bayt gömülü; fazlar, görünüm, kamera ve ölçümler geri geliyor; Ctrl+S~~ ✔
+- ~~Görüntü dışa aktarma: PNG 8/16 bit, TIFF 16 bit, EXR; karo karo 16K'ya kadar; şeffaf zemin, DPI~~ ✔
+- ~~1M atomda Atoms tablosu açıkken hız korunuyor (84,2 FPS); 258 test; referans görüntüler, README~~ ✔
+
+### 0.2 Yapılacaklar
+
+**Faz 4 — Hacimsel veri** ← başlıyor; kararlar alındı (§5 Faz 4), iki parça ara onaylı
+- *4a — Biçimler ve izoyüzeyler:*
+  - CHGCAR ailesi (spin blokları dahil), Gaussian cube, XSF okuma/yazma; paralel ayrıştırma
+  - GPU marching cubes: çoklu seviye, ± loblar, periyodik döşeme, başka hacimle renklendirme; şeffaf izoyüzeyler (Faz 3'teki OIT ile)
+  - Hacim verisinin `.mergen` projesine gömülmesi; GPU'ya sığmayan ızgaralarda otomatik küçültme
+- *4b — Kesitler, aritmetik ve hacim render:*
+  - Kesitler sahnede renkli düzlem, aynı kesit dock'lu 2D Map panelinde; konturlar, çizgi profilleri
+  - Hacim aritmetiği, yeniden örnekleme, küre ve bölge integrali
+  - Doğrudan hacim render ve transfer fonksiyonu düzenleyicisi
+- *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor, izoyüzey kaydırıcısı gecikmesiz; çıktılar VESTA ile karşılaştırılıyor
+
+**Faz 5 — Yapı oluşturucu**
+- Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma); geri al/yinele arayüze açılıyor
+- Atom ekle/sil/değiştir, periyodik tablo seçici, boşluk, rastgele veya sıralı katkılama
+- Hücre işlemleri: açılan dosyalardan süperhücre ve dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim
+- Slab oluşturucu, heteroyapı (ZSL), adsorpsiyon siteleri ve molekül yerleştirme
+- Molekül oluşturucu: parça kütüphanesi, hidrojen ekleme, bağ dereceleri, UFF ile geometri düzeltme
+- Selective dynamics / atom sabitleme düzenleyicisi
+- *Bitiş:* TiO₂(110) slab → molekül adsorpsiyonu → alt katmanları sabitle → POSCAR, baştan sona arayüzde
+
+**Faz 6 — Bilimsel analiz**
+- Simetri paneli: ayarlanabilir tolerans, standartlaştırma, eşdeğer atomlar
+- Kırınım: toz XRD, nötron, yapı faktörü tablosu, deneysel desen bindirme, SAED
+- Wulff morfolojisi ve yüz etiketleri
+- Geometri/koordinasyon: koordinasyon sayısı, BVS, polihedral distorsiyon, ECoN, kısmi RDF
+- egui_plot grafikleri ve SVG/PDF dışa aktarımı
+- *Bitiş:* XRD tepe konumları ve şiddetleri VESTA ve pymatgen ile eşleşiyor
+
+**Faz 7 — DFT çıktıları ve kuantum kimya**
+- vasprun.xml, OUTCAR, Quantum ESPRESSO, CASTEP, FHI-aims
+- Gaussian, ORCA, Molden; MO ve elektron yoğunluğunun GPU'da hesabı; IR/Raman spektrumları
+- mmCIF, SHELX, VESTA `.vesta` içe aktarma
+- *Bitiş:* her format için örnek korpus ve testler; MO ızgaraları referans cube dosyalarıyla sayısal olarak eşleşiyor
+
+**Faz 8 — Animasyon ve zaman serileri**
+- Diskten akan yörüngeler: XDATCAR, LAMMPS, çok kareli extXYZ; PBC unwrap, iz gösterimi
+- Zaman çizelgesi, oynatma, enterpolasyon, NEB
+- Fonon/titreşim modları (phonopy, OUTCAR, Gaussian/ORCA)
+- Kamera anahtar kareleri; video (PNG dizisi, GIF, AV1; ffmpeg varsa H.264/H.265)
+- *Bitiş:* 1M atomlu, binlerce karelik yörünge akıcı oynatılıp videoya aktarılıyor
+
+**Faz 9 — Path tracer ve ileri stilize render**
+- BVH, compute-shader path tracer, malzemeler, HDRI, alan derinliği
+- İlerlemeli viewport önizlemesi, karo karo nihai render, OIDN gürültü giderici (araç çubuğundaki RENDER)
+- İllüstrasyon ve eskiz stilleri; 3D sahnenin SVG/PDF dışa aktarımı
+- *Bitiş:* makale/kapak kalitesinde görüntüler
+
+**Faz 10 — Cilalama → v1.0**
+- Tracy ile profil, bellek optimizasyonu
+- Komut paleti (Ctrl K), kısayol düzenleyici, tercihler
+- Kullanıcı kılavuzu, örnek galeri, kurulum paketleri (Windows MSI, Linux AppImage)
+- *Bitiş:* v1.0 yayını
+
+---
+
+## 1. Hedef: VESTA'ya göre farklar
+
+| Alan | VESTA | Bu program |
+|---|---|---|
+| Ölçek | Binlerce atomda yavaşlar | **~1 milyon atom @ 60 FPS** (GPU impostor + GPU-tabanlı culling) |
+| Görsel kalite | Klasik OpenGL gölgelendirme | PBR + ortam kapatması + gölgeler, **path tracer** (Blender Cycles benzeri), stilize modlar |
+| Modelleme | Tablo üzerinden sınırlı düzenleme | **Tam yapı oluşturucu**: gizmo, slab, heteroyapı, adsorpsiyon, molekül oluşturucu, geri al/yinele |
+| Zaman serileri | Yok | MD yörüngeleri, fonon/titreşim modları, NEB, video çıktısı |
+| Kuantum kimya | Yalnızca cube dosyaları | Gaussian/ORCA/Molden okuma, **MO'ların GPU'da hesaplanması**, IR/Raman spektrumları |
+| Analiz | Temel | Simetri, toz XRD/nötron/SAED kırınımı, Wulff morfolojisi, BVS/distorsiyon/RDF |
+
+---
+
+## 2. Kesinleşen kararlar
+
+| Konu | Karar |
+|---|---|
+| Dil | Rust (stable, edition 2024) |
+| Render altyapısı | **wgpu** (Vulkan + DX12); renderer'ı kendimiz yazıyoruz |
+| Arayüz | **egui** (+ egui_dock, egui_plot, egui_extras); winit üzerinde doğrudan entegrasyon (render döngüsü tam kontrolümüzde) |
+| Platformlar | Windows, Linux |
+| Ölçek hedefi | ~1 milyon atom @ 60 FPS |
+| Kullanım alanı | Kristal/malzeme + moleküler kimya |
+| Düzenleme | Tam yapı oluşturucu |
+| Analiz | Simetri, kırınım simülasyonu, morfoloji (Wulff), geometri/koordinasyon |
+| Hacimsel veri *(benim kararım)* | GPU izoyüzey, kesit ve 2D haritalar, hacim aritmetiği, doğrudan hacim render |
+| Render modları | Gerçek zamanlı PBR, path tracer, stilize modlar |
+| Animasyon | Tam destek |
+| Dışa aktarma | Yüksek çözünürlüklü görüntü, vektör (SVG/PDF), video |
+| Formatlar | Temel kristal/molekül, DFT/hacimsel, kuantum kimya, MD + uyumluluk (hepsi) |
+| Betik desteği | Şimdilik yok; mimari ileride Python/CLI eklemeye hazır kurulacak |
+| Lisans | MIT OR Apache-2.0 (çift lisans) |
+| Arayüz dili | İngilizce |
+| Geliştirici profili | İleri seviye Rust: ileri kalıplar serbest, açıklamalar kısa |
+
+### 2.1 Benim belirlediğim teknik kararlar (itiraz edebilirsiniz)
+
+- **Minimum donanım:** Vulkan 1.2 veya DX12 destekleyen GPU (~2016 sonrası, Intel/AMD tümleşik dahil). OpenGL yedeği yok, çünkü compute shader'lara dayanıyoruz. Donanım ışın izleme (RT çekirdekleri) ileride isteğe bağlı hızlandırıcı olarak eklenebilir.
+- **Sayısal hassasiyet:** Kristalografi ve geometri hesapları `f64`, GPU tarafı `f32`. Büyük kutularda titremeyi önlemek için GPU'ya kamera-göreli koordinat gönderilir.
+- **Headless çekirdek:** Hesap ve veri kütüphaneleri arayüzden tamamen bağımsız. İleride Python/CLI eklemek yalnızca ince bir katman olur.
+- **Undo/redo baştan:** Veri modelindeki her değişiklik komut nesneleri üzerinden geçer. Altyapı Faz 1'de kurulur, Faz 5'te kullanıcıya açılır.
+- **Proje dosyası:** Kendi formatımız `.mergen`: standart ZIP (deflate) kapsayıcı; JSON manifesto (`project.json`) ve gömülü yapı dosyaları (Faz 3b'de uygulandı). Hacim (Faz 4) ve yörünge (Faz 8) blokları aynı kapsayıcıya eklenecek. VESTA `.vesta` dosyaları içe aktarılır (Faz 7).
+- **Varsayılan görünüm:** VESTA kullanıcılarına tanıdık gelecek varsayılanlar (CPK/Jmol renkleri; Shannon iyonik, Cordero kovalent, Alvarez vdW yarıçapları). Hepsi kullanıcı tarafından düzenlenebilir.
+- **Video:** Patent sorunu olmasın diye telifsiz AV1 (rav1e) ve GIF yerleşik gelir. Sistemde ffmpeg varsa H.264/H.265 seçeneği de açılır.
+
+### 2.2 Sistem gereksinimleri
+
+**Asgari:** Vulkan 1.2 veya DirectX 12 destekleyen GPU ve güncel sürücü; 8 GB RAM (büyük hacimler ve yörüngeler için 16 GB+ önerilir); 64-bit Windows 10/11 veya Linux.
+
+| Üretici | Desteklenen GPU'lar | Donanım ışın izleme (ileride, isteğe bağlı) |
+|---|---|---|
+| NVIDIA | GeForce GTX 900 (Maxwell, 2014) ve sonrası: GTX 10/16, RTX 20/30/40/50 | RTX 20 serisi ve sonrası |
+| AMD | Radeon RX 400/500 (Polaris, 2016), Vega, RX 5000 ve sonrası; Ryzen tümleşik grafikleri | RX 6000 (RDNA 2) ve sonrası |
+| Intel | 6. nesil Core (Skylake, 2015) ve sonrası tümleşik grafikler; Arc A/B serisi | Arc serisi |
+
+- Daha eski kartlar (NVIDIA GTX 600/700, AMD HD 7000 / R9 200-300) teknik olarak Vulkan/DX12 destekler ama sürücüleri eskidir; çalışabilirler, garanti verilmez.
+- Linux'ta aynı donanım güncel Mesa (AMD/Intel) veya NVIDIA'nın kendi sürücüsüyle desteklenir.
+- GPU'suz sanal makinelerde program yazılımsal render ile açılır ama yavaş çalışır.
+
+---
+
+## 3. Mimari
+
+### 3.1 Cargo workspace
+
+```
+crates/
+  core/        Veri modeli: Lattice, Site (SoA), Structure, Volume, Trajectory; element veritabanı; komut/undo altyapısı
+  symmetry/    moyo sarmalayıcısı, simetri işlemleri, Wyckoff, hücre dönüşümleri, Niggli/Delaunay indirgeme
+  io/          Format okuyucu/yazıcıları (format başına modül), otomatik format algılama, sıkıştırma
+  geometry/    Bağ arama (cell list), konveks gövde, polihedra, ölçümler, slab/arayüz, Wulff yapısı
+  volume/      Izgara işlemleri, aritmetik, enterpolasyon, integral, CPU referans marching cubes
+  analysis/    Kırınım (XRD/nötron/SAED), BVS, distorsiyon indisleri, ECoN, RDF
+  qchem/       Gauss baz fonksiyonları, MO/yoğunluk ızgara hesabı, titreşim modları, spektrumlar
+  render/      wgpu renderer: impostorlar, deferred PBR, post-process, picking, offscreen/karo render
+  pathtracer/  BVH + compute-shader path tracer + gürültü giderici
+  export/      Görüntü, SVG/PDF, video kodlama
+  app/         egui uygulaması: paneller, araçlar, gizmo'lar, proje dosyası, ayarlar
+```
+
+Crate'ler ilgili faz başlarken eklenir. Faz 0 sonunda `core`, `render` ve `app` (ikili adı `mergen3d`) var; paket adları `mergen3d-*` biçimindedir.
+
+Veri akışı: `dosya → io → core::Structure → geometry (bağlar, polihedra) → render sahnesi (GPU tamponları) → egui görünümü`
+
+### 3.2 Performans tasarımı
+
+- **Impostor render:** Her atom tek bir instance'tır (konum, yarıçap, renk, bayraklar: ~32 bayt). Ekrana dönük bir dörtgen çizilir, fragment shader'da ışın-küre kesişimi hesaplanır ve doğru derinlik yazılır. Bağlar ışın-silindir impostorlarıdır. 1M atom için üçgen ağı gerekmez.
+- **GPU-tabanlı culling:** Compute shader ile görüş alanı dışını ayıklama ve indirect draw kullanılır. Büyük kutularda uzaysal bloklar halinde ayıklama yapılır.
+- **Deferred shading:** G-buffer (normal, albedo, pürüzlülük/metaliklik, nesne ID) üretilir; aydınlatma, GTAO, gölge ve kenar çizgileri ekran uzayında hesaplanır. Böylece maliyet atom sayısından bağımsız olur.
+- **Paralel CPU:** rayon ile dosya ayrıştırma, O(N) cell-list bağ arama, konveks gövdeler ve analizler paralel çalışır.
+- **Bellek eşleme:** Büyük dosyalar `memmap2` ile açılır; yörüngeler diskten kare kare okunur.
+- **Talep üzerine render:** Sahne değişmiyorsa GPU çalışmaz. Boşta kalınca ilerlemeli efektler (path tracer birikimi) devreye girer.
+
+### 3.3 Performans hedefleri
+
+| İşlem | Hedef |
+|---|---|
+| 1M atomlu sahnede gezinme | ≥ 60 FPS @ 1440p |
+| 1M atom bağ arama | < 200 ms |
+| 1M atomlu extXYZ açma | < 2 s |
+| 300³ CHGCAR açma (~500 MB metin) | < 2 s |
+| 256³ ızgarada izoyüzey yeniden hesaplama | < 30 ms (kaydırıcıyla canlı) |
+| 8K ekran görüntüsü (PBR) | < 3 s |
+
+**Referans (ölçüm) makinesi:** NVIDIA GeForce RTX 3050 8 GB (Vulkan 1.4, DX12 özellik seviyesi 12_2), Intel Core i3-12100F (4 çekirdek / 8 iş parçacığı), 16 GB RAM, NVMe SSD, 1080p @ 144 Hz ekran. GPU orta sınıfta; 4 çekirdekli CPU orta sınıfın biraz altında. Bu yüzden CPU hedefleri bu makinede tutarsa çoğu makinede rahatça tutar. 1440p hedefi ekran dışı (offscreen) render ile ölçülür.
+
+### 3.4 Ana bağımlılıklar
+
+| Alan | Crate'ler |
+|---|---|
+| GPU / pencere | `wgpu`, `winit` |
+| Arayüz | `egui`, `egui-wgpu`, `egui-winit`, `egui_dock`, `egui_plot`, `egui_extras`, `transform-gizmo-egui`, `rfd` |
+| Matematik / paralellik | `glam` (f32 + f64), `rayon` |
+| Simetri | `moyo` (saf Rust, spglib eşdeğeri) |
+| Dosya | `memmap2`, `memchr`, `fast-float2`, `flate2`, `zstd`, `xz2`, `bzip2`, `serde`, `serde_json` |
+| Dışa aktarma | `image` (+ EXR), `krilla` (PDF), `rav1e`, `gif` |
+| Gürültü giderici | `oidn` (Intel Open Image Denoise) |
+| Test / ölçüm | `criterion`, `proptest`, `insta`, `cargo-deny` |
+
+Sürümler ve lisans uyumu Faz 0'da `cargo-deny` ile doğrulanır. Yalnızca MIT/Apache-2.0 ile uyumlu, serbest lisanslı bağımlılıklar kullanılır.
+
+---
+
+## 4. Özellik kapsamı (v1.0 hedefi)
+
+### 4.1 Yapı görselleştirme
+- Stiller: top-çubuk, uzay doldurma, çubuk, tel kafes, polihedral, termal elipsoit (ADP), kısmi doluluk (VESTA'daki gibi pasta dilimli küreler)
+- Birim hücre, kesirli koordinat aralığı ile sınır ayarı, süperhücre gösterimi, kafes düzlemleri (hkl), [uvw] boyunca ve (hkl) normali yönünde görünümler
+- Bağ arama kuralları (element çifti, min/maks uzunluk), hidrojen bağları, sınırda bağ ve polihedra tamamlama
+- Manyetik moment ve kuvvet vektörleri (oklar), etiketler, eksen pusulası
+- Çoklu sekme, aynı sahnede birden fazla faz
+- Seçim: tıklama, kutu, kement; elemente, Wyckoff konumuna ve simetri eşdeğerine göre seçme
+
+### 4.2 Render ve görsel kalite
+- **Gerçek zamanlı:** PBR malzemeler, HDRI ortam ışığı, GTAO, yumuşak gölgeler, kenar çizgileri, alan derinliği, AgX ton eşleme (Blender'ın varsayılanı), TAA/SMAA, şeffaf izoyüzey ve polihedralar için sırasız şeffaflık (OIT)
+- **Path tracer:** BVH (analitik küre/silindir + üçgen ağları), ilerlemeli viewport önizlemesi, cam/metal/mat malzemeler, OIDN gürültü giderici, karo karo yüksek çözünürlük render
+- **Stilize:** toon/cel, sadece kontur, illüstrasyon (Goodsell tarzı), eskiz
+
+### 4.3 Hacimsel veri
+- GPU marching cubes: çoklu seviye, ± loblar, periyodik döşeme, başka bir hacimle renklendirme (ör. yoğunluk yüzeyinde ESP)
+- Kesitler: (hkl) veya serbest düzlem, algısal olarak düzgün renk haritaları (viridis vb.), konturlar, çizgi profilleri
+- Aritmetik: A − B − C, ölçekleme, yeniden örnekleme, küre ve bölge integrali; spin yoğunluğu (toplam/fark blokları)
+- Doğrudan hacim render: ray-marching + transfer fonksiyonu düzenleyicisi
+
+### 4.4 Yapı oluşturucu
+- Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma), sınırsız geri al/yinele
+- Atom ekle/sil/değiştir, periyodik tablo seçici, boşluk, sübstitüsyon (rastgele veya sıralı katkılama)
+- Hücre işlemleri: süperhücre/dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim
+- Slab oluşturucu ((hkl), katman sayısı, vakum, sonlanma), heteroyapı (ZSL kafes eşleme), adsorpsiyon siteleri (top/bridge/hollow) ve molekül yerleştirme
+- Molekül oluşturucu: parça kütüphanesi, hidrojen ekleme, bağ dereceleri, UFF ile hızlı geometri düzeltme
+- Selective dynamics / atom sabitleme düzenleyicisi
+
+### 4.5 Bilimsel analiz
+- **Simetri:** uzay grubu tespiti (ayarlanabilir tolerans), standartlaştırma, Wyckoff konumları, eşdeğer atomlar
+- **Kırınım:** toz XRD (form faktörleri, Lorentz-polarizasyon, çokluk, pseudo-Voigt profil, termal faktör), nötron, yapı faktörü tablosu, deneysel desen içe aktarma ve bindirme, kinematik SAED desenleri
+- **Morfoloji:** (hkl) + mesafe veya yüzey enerjisinden Wulff şekli, nokta grubuyla yüz ailesi üretimi, yüz etiketleri
+- **Geometri/koordinasyon:** mesafe, açı, dihedral, koordinasyon sayısı, BVS, polihedral distorsiyon indisleri, ECoN, kısmi RDF
+
+### 4.6 Moleküler kimya
+- Gaussian/ORCA/Molden çıktılarından geometri, enerji, frekans ve orbitallerin okunması
+- MO ve elektron yoğunluğunun GPU compute ile ızgarada hesaplanması (HOMO/LUMO izoyüzeyleri)
+- Titreşim modu animasyonu, IR/Raman spektrum grafikleri (şiddet verisi varsa)
+
+### 4.7 Animasyon
+- Diskten akan yörüngeler (GB'larca veri, RAM sınırı olmadan), PBC unwrap, iz (trail) gösterimi
+- Zaman çizelgesi, oynatma, kareler arası enterpolasyon; NEB görüntüleri
+- Fonon/titreşim modları: genlik/faz animasyonu, yer değiştirme okları
+- Kamera anahtar kareleri (dönen sahne vb.)
+
+### 4.8 Dosya formatları
+
+| Format | Okuma | Yazma | Faz |
+|---|:-:|:-:|:-:|
+| CIF 1.1 / 2.0 | ✔ | ✔ | 1 |
+| POSCAR / CONTCAR (VASP 4/5, selective dynamics) | ✔ | ✔ | 1 |
+| XYZ / extXYZ | ✔ | ✔ | 1 |
+| PDB | ✔ | ✔ | 1 |
+| MOL / SDF | ✔ | ✔ | 1 |
+| Sıkıştırılmış dosyalar (.gz .xz .bz2 .zst) | ✔ | ✔ | 1 |
+| Manyetik CIF (.mcif, momentler) | ✔ | — | 3 |
+| Proje dosyası | ✔ | ✔ | 3 |
+| CHGCAR / CHG / LOCPOT / ELFCAR / PARCHG / AECCAR | ✔ | ✔ | 4 |
+| Gaussian cube | ✔ | ✔ | 4 |
+| XSF (yapı + 2D/3D ızgara) | ✔ | ✔ | 4 |
+| vasprun.xml, OUTCAR | ✔ | — | 7 |
+| Quantum ESPRESSO (pw.x girdi/çıktı) | ✔ | ✔ (girdi) | 7 |
+| CASTEP (.cell / .castep) | ✔ | ✔ (.cell) | 7 |
+| FHI-aims geometry.in | ✔ | ✔ | 7 |
+| Gaussian .log / .fchk / .gjf | ✔ | ✔ (.gjf) | 7 |
+| ORCA .out / .inp | ✔ | ✔ (.inp) | 7 |
+| Molden | ✔ | — | 7 |
+| mmCIF | ✔ | ✔ | 7 |
+| SHELX .res / .ins | ✔ | ✔ | 7 |
+| VESTA .vesta | ✔ (içe aktarma) | — | 7 |
+| XDATCAR | ✔ | ✔ | 8 |
+| LAMMPS data / dump | ✔ | ✔ (data) | 8 |
+| phonopy (band.yaml, mesh.yaml, qpoints.yaml) | ✔ | — | 8 |
+
+Programların ürettiği çıktı dosyaları (OUTCAR, .log, dump vb.) yalnızca okunur; içlerindeki yapılar eşdeğer girdi formatlarına yazılır.
+
+### 4.9 Dışa aktarma
+- **Görüntü:** PNG/TIFF (16 bit), EXR (HDR); karo render ile 16K'ya kadar; şeffaf arka plan, DPI ayarı
+- **Vektör (SVG/PDF):** 2D grafikler (kırınım, RDF, kesit konturları, spektrumlar) tamamen vektör. 3D sahnede top-çubuk, polihedra ve tel kafes ressam algoritmasıyla vektöre çevrilir; izoyüzeyler raster olarak gömülür.
+- **Video:** PNG dizisi, GIF, AV1 (MP4/WebM); sistemde ffmpeg varsa H.264/H.265
+
+---
+
+## 5. Aşamalar
+
+Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonra bir sonraki faza geçilir. Faz sırası ihtiyaca göre değiştirilebilir.
+
+### Faz 0 — İskelet ve altyapı
+- Geliştirme ortamı ✔ kuruldu (2026-12-05): Rust 1.100.1 (stable, MSVC hedefi), Git 2.56.1, VS Build Tools 2022 17.14 + Windows SDK 10.0.26100. Build Tools 2026 yerine 2022 seçildi, çünkü cmake/cc kullanan `-sys` crate'leriyle uyumu daha oturmuş.
+- **Ön koşul:** Windows'ta Akıllı Uygulama Denetimi (Smart App Control) kapalı olmalı. Açıkken yerelde derlenen imzasız programları (uygulamanın kendisi, testler, `build.rs` betikleri) çalıştırmıyor.
+- `git init`, Cargo workspace, crate iskeletleri, rustfmt + clippy kuralları, CI (GitHub Actions: Windows + Linux; derleme, test, clippy, cargo-deny)
+- winit + wgpu + egui entegrasyonu; egui_dock ile VESTA benzeri yerleşim (menü, araç çubuğu, sol araç şeridi, Style & Objects paneli, 3D görünüm, Output/Log paneli, durum çubuğu), koyu tema
+- Kamera: orbit/pan/zoom, ortografik/perspektif, a/b/c eksenleri boyunca bakış, yumuşak geçişler
+- Altyapı: `tracing` ile loglama, hata yönetimi, criterion benchmark iskeleti, pencere açmadan (headless) render testi altyapısı. CI makinelerinde GPU olmadığından headless testler yazılımsal sürücülerle çalışır (Windows: WARP, Linux: lavapipe).
+- **Bitiş kriteri:** Pencere açılıyor ve 1M test küresi impostor ile çiziliyor, FPS ölçülüyor. En büyük teknik risk ilk haftada doğrulanmış oluyor.
+
+**Faz 0 sonuçları (2026-12-05, referans makine, Vulkan, 1.026.895 atomluk SrTiO₃ 59×59×59 süperhücresi):**
+
+| Ölçüm | Sonuç | Hedef |
+|---|---|---|
+| Ekran dışı 2560×1440 | 421 FPS (2,38 ms/kare) | ≥ 60 FPS |
+| Ekran dışı 1920×1080 | 425 FPS | — |
+| Pencere 1600×900, arayüz dahil, vsync kapalı | 498 FPS (p99 2,6 ms) | — |
+| Pencere, vsync açık | 144 FPS (ekran tazeleme hızı) | — |
+| 1M atomu üretip GPU'ya yükleme | 20,5 MB, yükleme 5 ms | — |
+
+- Küre başına 20 bayt; veriler vertex shader'da depolama tamponundan okunuyor (instance tamponu yok). Işın-küre kesişimi sayısal olarak kararlı biçimde hesaplanıyor ve gerçek derinlik yazılıyor (reversed-Z, Depth32Float).
+- 31 test geçiyor: 26 birim testi ve 5 GPU piksel testi (derinlik sırası, kesişen küreler, perspektif/ortografik). GPU testleri hem RTX 3050'de hem WARP yazılım sürücüsünde geçiyor. Shader ayrıca GPU olmadan naga ile doğrulanıyor.
+- Gözlemler (Faz 2'ye girdi): FPS çözünürlükten neredeyse bağımsız, yani darboğaz vertex tarafında; GPU culling ve LOD bu tavanı yükseltir. Atomlar 1–2 piksele inince moiré oluşuyor; MSAA/TAA ile giderilecek.
+- egui 0.38'e özgü iki ayrıntı: fontlar `default_fonts` özelliğiyle açılıyor; egui yerel dokuları gamma uzayında (`Rgba8Unorm`) bekliyor, bu yüzden 3D görünüm aynı dokunun sRGB çözümlemesiz ikinci bir görünümüyle gösteriliyor. Araç ikonları emoji fontuna bağlı kalmamak için vektörel çiziliyor.
+- **Onay (2026-12-05):** Faz 0 onaylandı. Geri bildirim: arayüz VESTA'ya fazla benziyor. Yerleşim kalıyor, ama kutular, düğmeler ve üstteki sekmeler özgün bir görsel kimlikle yeniden tasarlanacak. Bu iş Faz 1'den önce yapılıyor (bkz. §9 madde 5).
+
+### Faz 1 — Veri modeli ve temel formatlar
+- `core`: Lattice, Site (SoA), Structure (periyodik/molekül), element veritabanı; komut/undo altyapısı
+- `symmetry`: moyo ile uzay grubu tespiti, CIF simetri işlemlerinden (symop/Hall) asimetrik birimi genişletme, Wyckoff
+- `io`: CIF, POSCAR/CONTCAR, XYZ/extXYZ, PDB, MOL/SDF okuma/yazma; format algılama; sıkıştırılmış dosyalar
+- Test korpusu: COD'dan (Crystallography Open Database, kamu malı) yüzlerce CIF; okuma→yazma→okuma testleri; proptest
+- **Bitiş kriteri:** Korpus hatasız okunup yazılıyor; simetri sonuçları referansla (spglib) eşleşiyor.
+- **Kararlar (2026-12-05):**
+  - Dosyalar uygulamada açılır: File › Open (yerel dosya diyaloğu, `rfd`) ve pencereye sürükle-bırak. Atomlar mevcut küre renderer'ıyla çizilir; Output paneli ve site tablosu gerçek veriyle dolar. Bağlar ve birim hücre Faz 2'de.
+  - Korpus: COD'dan ~300 CIF (~10 MB), `tests/corpus/cod/` altına. Kristal sistemleri, uzay grupları, kısmi doluluk/düzensizlik ve CIF lehçeleri kapsanacak şekilde seçilir.
+  - Simetri referansı: spglib. Python'a `pip` ile kurulur; bir betik her korpus dosyası için spglib sonucunu (uzay grubu numarası, Wyckoff harfleri) JSON'a yazar, Rust testleri moyo sonucunu bununla karşılaştırır. CIF'te beyan edilen grup ek kontrol olarak tutulur.
+  - Proje dosyası uzantısı: `.mergen` (dosyanın kendisi Faz 3'te).
+  - *Benim kararlarım:* Yapıda her satır bir atom (element + doluluk), karışık siteler aynı konumda birden çok satırdır (CIF'teki gibi). Konumlar `f64` Kartezyen (Å) tutulur, kesirli koordinatlar örgüden hesaplanır. Yeni crate'ler: `mergen3d-io`, `mergen3d-symmetry`.
+
+**Faz 1 sonuçları (2026-12-05):**
+
+- **Formatlar:** CIF 1.1 (CIF 2.0 sözdizimi dahil), POSCAR/CONTCAR, XYZ/extXYZ, PDB ve MOL/SDF okunup yazılıyor.
+  - gzip, xz, bzip2 ve zstd ile sıkıştırılmış dosyalar okunup yazılabiliyor.
+  - Format önce dosya adından, ad bir şey söylemiyorsa içerikten anlaşılıyor.
+  - Yazma atomik: önce geçici dosyaya yazılıyor, sonra yeniden adlandırılıyor. Yarım kalan yazma eski dosyayı bozmaz.
+- **Korpus:** COD'dan 300 CIF (3,7 MB).
+  - Kapsam: 71 farklı uzay grubu, yedi kristal sisteminin hepsi, kısmi dolulukları olan 123 yapı; en büyüğü 2.700 atom.
+  - Hepsi hatasız okunuyor ve beş formatın her birine yazılıp geri okunuyor. POSCAR kısmi doluluğu yazmayı reddediyor; bu beklenen davranış.
+- **spglib karşılaştırması (spglib 2.8.0):**
+  - Uzay grubu numarası, simetri yörüngeleri ve site simetrisi 300 yapının 300'ünde eşleşiyor.
+  - Wyckoff harfleri 287 yapıda birebir aynı. Kalan 13'te iki program orijini farklı yere koyuyor: spinel birinde 8a/16d/32e, ötekinde 8b/16c/32e. İkisi de aynı yapının doğru tarifi; test bu tutarlı yeniden adlandırmayı kabul ediyor.
+  - Dosyalarda beyan edilen grupla uyum 299/300. İstisna `9016568.cif` (amonyum klorit, beyan P4bm): dosyada O ve H atomları eksik, kalan N ve Cl gerçekten P4mm simetrisinde. spglib de P4mm buluyor.
+- **Özellik testi (proptest):** rastgele üretilen 128 kristal beş formatın her birinden geçiyor.
+- **Testler:** toplam 127 test geçiyor (Faz 0 sonunda 31). Testler GPU'lu makinede `MERGEN3D_REQUIRE_GPU=1` ile koşuldu. clippy (`-D warnings`), rustfmt ve cargo-deny (lisanslar, yasaklar, kaynaklar) temiz.
+- **Okuma ve yazma hızı** (1.026.895 atom):
+
+  | Format | Boyut | Okuma |
+  |---|---|---|
+  | extXYZ | 55,5 MB | 182 ms |
+  | POSCAR | 71,9 MB | 270 ms |
+  | CIF (P1) | 59,6 MB | 1,33 s |
+
+  - extXYZ yazma 283 ms sürüyor.
+  - Uygulamada 1M atomluk XYZ açmak (okuma, sahne kurma, GPU'ya yükleme) yaklaşık 0,2 s sürüyor; hedef 2 s'nin altı.
+- **Uygulama:**
+  - Dosya açma: File › Open (Ctrl+O), pencereye sürükle-bırak ya da komut satırında dosya adı.
+  - File › Save Structure As (Ctrl+Shift+S) formatı uzantıdan seçiyor.
+  - Okuma ve yazma arka plan iş parçacığında yapılıyor; arayüz donmuyor.
+  - Output paneli ve site tablosu gerçek veriyi gösteriyor: uzay grubu, Wyckoff konumu, site simetrisi, örgü parametreleri, formül ve Z.
+  - Simetri analizi 20.000 atomun üstünde atlanıyor; bu sınır büyük süperhücreler için konuldu.
+  - Demo süperhücresi her eksende ayrı sayıyla kurulabiliyor: panelde a, b, c alanları ve "a = b = c" bağı var, komut satırında `--supercell 2x4x3` yazılabiliyor (kullanıcı isteği, 2026-12-05). Açılan dosyalardan süperhücre üretmek yapı oluşturucuyla birlikte Faz 5'te (bkz. §4.4).
+- **Notlar:**
+  - COD'un ana sunucusu bağlantıyı reddetti. Korpus, COD'un Granada Üniversitesi'ndeki resmî aynasından (`qiserver.ugr.es`) indirildi; veri aynı (CC0). İndirme betiği önce ana sunucuyu deniyor.
+  - bzip2 desteği saf Rust `libbz2-rs-sys` crate'iyle sağlanıyor.
+    - Bu crate'in lisansı orijinal bzip2 lisansı: BSD benzeri, yalnızca bildirimin korunmasını istiyor.
+    - `deny.toml`'a yalnızca bu crate için bir istisna eklendi.
+    - İstenirse `.bz2` desteği çıkarılıp istisna kaldırılabilir.
+  - cargo-deny'ın güvenlik ilanı (advisories) kontrolü yerelde çalışmadı, çünkü git PATH'te değil. CI zaten yalnızca lisans, yasak ve kaynak kontrollerini çalıştırıyor.
+  - Projenin kendi dosya formatı (`.mergen`) Faz 3'te gelecek; File › Save Project o zamana kadar pasif.
+- **Onay (2026-12-05):** Faz 1 onaylandı. Ara istek: demo süperhücresi eksen başına ayrı sayıyla kurulabilsin (yapıldı, bkz. Uygulama).
+
+### Faz 2 — Yüksek performanslı yapı renderer'ı
+- Küre/silindir impostorları, instancing, GPU-tabanlı culling + indirect draw
+- Bağ arama: cell list, periyodik sınırlar, element çifti kuralları, rayon
+- Stiller: top-çubuk, uzay doldurma, çubuk, tel kafes; birim hücre; sınır aralığı; bağ tamamlama
+- Deferred hat: PBR, HDRI, GTAO, gölgeler, kenar çizgisi, AgX, TAA/SMAA; toon ve kontur modları
+- GPU picking (ID tamponu), seçim vurgusu, üzerine gelince bilgi; SDF yazı ile etiketler; eksen pusulası
+- **Bitiş kriteri:** 1M atom + ~2M bağ ≥ 60 FPS (referans donanımda); görsel kalite referans görüntülerle onaylanıyor.
+- **Kararlar (2026-12-05):**
+  - Varsayılan renk şeması: Jmol/CPK (şu anki tablo). Diğer şemalar Properties'ten seçilebilecek.
+  - Açılıştaki görünüm: **Gerçekçi** (PBR, ortam ışığı, GTAO, yumuşak gölgeler). Klasik (düz Phong, gölgesiz) ve Stilize (toon + kontur) seçenek olarak gelir.
+  - Bağ bulma: önce element çifti tablosu (sık görülen çiftler için min/maks uzunluk), tabloda olmayan çiftlerde kovalent yarıçaplar: uzaklık < r₁ + r₂ + 0,4 Å ise bağ. Çift başına kural düzenleme arayüzden yapılabilecek.
+  - Faz tek parça kalıyor; bölünmüyor, sonunda tek demo ve onay var.
+  - *Benim kararlarım:*
+    - Bağ tablosu kendi yazdığımız, kaynakları belirtilmiş bir liste olacak; VESTA'nın dosyaları kopyalanmayacak.
+    - Kenar yumuşatma TAA ile yapılacak: deferred hatta MSAA pahalı.
+    - HDRI ortam ışığı programın içinde üretilecek (stüdyo tipi gökyüzü); dışarıdan görüntü indirilmeyecek.
+    - Kısmi doluluk VESTA'daki gibi pasta dilimli kürelerle gösterilecek.
+
+**Faz 2 sonuçları (2026-12-05):**
+
+- **Bitiş kriteri karşılandı.** 1.026.895 atom ve 3.738.594 bağ (hedef ~2M bağdı), RTX 3050, Vulkan, kamera her karede dönerken:
+
+  | Mod | FPS | Kare süresi |
+  |---|---|---|
+  | Ekran dışı 2560×1440 | 71,2 | 14,0 ms (p99 19,7 ms) |
+  | Ekran dışı 1920×1080 | 78,6 | 12,7 ms (p99 19,8 ms) |
+  | Pencere 1600×900, arayüz dahil, vsync yok | 84,4 | 11,9 ms (p99 17,3 ms) |
+
+  - Faz 0'daki 421 FPS yalnızca düz gölgelendirmeli kürelerdi. Şimdiki sayılar tam hattın sayıları: bağlar, GTAO, gölgeler, TAA ve AgX.
+  - Etiketler (20.000'e kadar) ve seçim açıkken 1080p'de 75 FPS.
+  - 135.000 atomluk hücre 2×2×2 sınırla çizildiğinde 1,1M küre ve 3,9M bağ oluyor: 189 ms'de kuruluyor, 74 FPS'te dönüyor.
+  - 1M atomluk demo 0,4 s'de kurulup GPU'ya yükleniyor (94,8 MB).
+- **Renderer** (deferred):
+  - Küre ve silindirler ışın izlenen impostor'lar. Veriler storage buffer'lardan köşe indeksiyle çekiliyor.
+  - G-buffer: albedo, normal + pürüzlülük, nesne kimliği, ters Z derinlik.
+  - İki aşamalı GPU Hi-Z örtme ayıklaması ve indirect draw. Gölge haritası için ayrı bir ayıklama geçişi var.
+  - Üç aydınlatma modu:
+    - Gerçekçi: PBR, program içinde üretilen stüdyo ortam ışığı, GTAO, PCF yumuşak gölgeler, AgX ton eşleme.
+    - Klasik: Phong, gölgesiz.
+    - Stilize: bantlı toon gölgelendirme ve kontur çizgileri.
+  - TAA, Halton titreşimiyle çalışıyor. Kamera durunca 32 kareye kadar biriktiriyor; değişen piksel yalnızca kendini yeniden başlatıyor (seçim ve üzerine gelme işaretleri resmin geri kalanını titretmiyor).
+  - Kısmi dolulukta site pasta dilimli küre olarak çiziliyor; boş kalan pay açık gri dilim.
+- **Seçim ve bilgi:**
+  - GPU picking kimlik tamponundan okunuyor: imlecin çevresindeki 7×7 pencere kareyi durdurmadan geri okunuyor, 3 piksel içindeki en yakın nesne alınıyor.
+  - Seçim: tıklama, Shift/Ctrl ile ekleme, Select aracıyla kutu seçimi, Ctrl+A, Esc, Ctrl+I.
+  - Seçilen atomlar renk tonu ve vurgu halkası alıyor; üzerine gelinen nesne daha soluk bir halka ve bilgi kartı alıyor. Kartta kesirli ve Kartezyen konum, doluluk, Wyckoff, site simetrisi, atom numarası ve görüntü, ya da bağ uzunluğu var.
+  - Output paneli seçimi listeliyor; tam iki atom seçiliyken aralarındaki mesafeyi gösteriyor.
+  - Hide aracı, Ctrl+H ve Ctrl+Shift+H ile atom gizleme ve gösterme.
+  - Çift tıklama atomu (ya da bağın ortasını) döndürme merkezi yapıyor; boşluğa çift tıklama görünümü sığdırıyor.
+  - Etiketler: SDF yazı (Hack fontundan, kendi uzaklık dönüşümümüzle), OFF / SELECTED / ALL. TAA'dan sonra çiziliyor, önündeki atomların arkasında kalıyor, zemin rengine göre açık ya da koyu.
+- **Bağlar ve sınır:**
+  - Bağ arama cell list ile O(N), periyodik sınırlardan geçiyor, rayon ile paralel.
+  - Kurallar: element çifti tablosu (Allen 1987 bağ uzunlukları; metal–oksijen için Brese & O'Keeffe 1991 bağ değerliği R₀ − 0,45 ile R₀ + 0,85 Å arası), tabloda olmayan çiftlerde r₁ + r₂ + 0,4 Å. Anyon varken metal–metal bağı kurulmuyor.
+  - Bonds penceresi: yapıdaki her element çifti için kuralın kaynağı (table, radii, edited, cations), min/maks düzenleme, açma/kapama ve bulunan bağların sayısı ile uzunluk aralığı. Dosyada bağ listesi varsa (MOL/SDF, PDB CONECT) o kullanılıyor; istenirse kurallara geçiliyor.
+  - Boundary penceresi: kesirli koordinat aralığı (hazır: 1×1×1, 2×2×2, 3×3×3, −1 → 2) ve sınır dışı tamamlama (hiçbiri, bağlı komşular, bütün moleküller). Çizilecek atom sayısı önceden tahmin ediliyor; 10 milyonun üstü reddediliyor.
+  - Yeniden kurma arka plan iş parçacığında yapılıyor; yalnızca sınır değiştiyse bağlar yeniden aranmıyor.
+- **Arayüz:**
+  - Style panelinde aydınlatma seçici; BOUNDARY düğmesi ve Bonds satırı artık çalışıyor.
+  - Properties penceresi:
+    - General: zemin rengi, aydınlatma modu, ortam kapatması (şiddet ve erişim), gölgeler, kontur, pozlama, çizgi kalınlığı, TAA.
+    - Atoms: yarıçap ölçeği, renk şeması (Jmol ya da RasMol CPK), element başına renk ve yarıçap.
+    - Bonds: top-çubuk bağ yarıçapı.
+  - Çizgi kalınlığı, seçim halkası ve etiket boyutu ekran ölçeğine göre ayarlanıyor (DPI'a duyarlı).
+  - Komut satırına eklenenler: `--lighting`, `--style`, `--zoom`, `--background`, `--select`, `--labels`, `--boundary`, `--colors`, `--show` (açılışta pencere aç), `--window-shot` (paneller dahil bütün pencerenin görüntüsü).
+- **Referans görüntüler:** `docs/images/` (1280×800 render'lar ve iki tam pencere görüntüsü):
+  - SrTiO₃ üç aydınlatma modunda
+  - seçim ve etiketler
+  - 1M atom
+  - moleküler kristal (COD 7229365, moleküller hücre dışına tamamlanmış)
+  - karışık Fe/Ni siteleri pasta kürelerle (pentlandit, COD 9000076), top-çubuk ve uzay doldurma
+- **Testler:** toplam 184 test geçiyor (Faz 1 sonunda 127), bunların 18'i gerçek GPU'da çizip pikselleri denetliyor: picking, seçim halkaları, değişen pikselin yeniden başlaması, etiketlerin örtülmesi. GPU testleri sürücüyü kilitlememek için tek bir paylaşılan cihazda koşuyor. clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
+- **Notlar:**
+  - Sınır ya da bağ kuralı değişince küre numaraları değiştiği için seçim ve gizlenen atomlar sıfırlanıyor.
+  - Birim hücre çerçevesi, sınır büyüse de yalnızca 0–1 hücresini çiziyor (VESTA'daki varsayılan gibi).
+  - RasMol şeması yalnızca 28 element tanımlıyor; kalanlar RasMol'deki gibi koyu pembe.
+  - Fare ile etkileşim (üzerine gelme, tıklama, pencereler) birim ve GPU testleriyle sınandı; bir tam pencere görüntüsünde gerçek imleçle üzerine gelme kartı da çıktı. Gerçek kullanımda denemesi demo ile kullanıcıda.
+  - Seçim küreleri sayıyor, atomları değil. Kutunun yüzlerindeki atomlar karşı yüzde de çizildiği için "tümünü seç" atom sayısından fazla çıkıyor. 59³ demoda 1.026.895 atoma karşılık 1.047.959 küre var; fark 21.064 (köşe Sr 60³ − 59³ = 10.621, yüz O 3 × 59² = 10.443). Kullanıcı bu davranışın kalmasını istedi (2026-12-05).
+- **Onay (2026-12-05):** Faz 2 onaylandı.
+
+### Faz 3 — Kristalografik gösterim → **v0.1 (MVP)**
+- Polihedra (konveks gövde), termal elipsoitler, ~~kısmi doluluk gösterimi~~ ✔ (Faz 2'de pasta dilimli kürelerle yapıldı), vektörler
+- Kafes düzlemleri, [uvw]/(hkl) görünümleri, mesafe/açı/dihedral ölçümü
+- §4.1'den eklenenler (daha önce bir faza atanmamıştı): hidrojen bağları; kement seçimi; elemente, Wyckoff konumuna ve simetri eşdeğerine göre seçme
+- Paneller: atom tablosu (sanal kaydırma, 1M satır), simetri bilgisi, yapı özeti; çoklu sekme, faz bindirme
+- Proje dosyası kaydet/aç; yüksek çözünürlüklü görüntü dışa aktarma
+- **Bitiş kriteri:** v0.1, yapı görselleştirmede VESTA'nın özellikleriyle eşdeğer ve çok daha hızlı bir görüntüleyici.
+- **Kararlar (2026-12-05):**
+  - Faz iki parçada ilerliyor; 3a sonunda demo ve ara onay var.
+    - **3a — Sahnedeki gösterimler:** şeffaflık, polihedra, elipsoitler, vektörler, kafes düzlemleri, [uvw]/(hkl) görünümleri, ölçümler, hidrojen bağları, yeni seçim yolları.
+    - **3b — Paneller ve dosyalar:** atom tablosu, simetri ve yapı özeti panelleri, çoklu sekme, faz bindirme, `.mergen` proje dosyası, yüksek çözünürlüklü görüntü dışa aktarma.
+  - Sırasız şeffaflık (OIT) Faz 4'ten Faz 3'e çekildi. Polihedra ve kafes düzlemleri yarı saydam çiziliyor; Faz 4'teki izoyüzeyler aynı altyapıyı kullanacak.
+  - Vektörler hem dosyadan hem elle geliyor: extXYZ `forces` sütunu ve manyetik CIF (`.mcif`) momentleri otomatik okunuyor; ayrıca bir Vectors penceresinden siteye elle vektör tanımlanabiliyor.
+  - Ölçümler sahnede kalıcı: çizgi ve değer sahnede kalıyor, bir listeden gizlenip siliniyor, proje dosyasına kaydediliyor.
+  - *Benim kararlarım:*
+    - Polihedra merkezleri: Polyhedral stilinde anyona bağlı katyonlar otomatik merkez oluyor; ligantlar bağ kurallarından ve sınır tamamlamasından geliyor. Merkez elementi başına açılıp kapatılabiliyor. Yüz rengi merkez atomun rengi; kenarlar çizgiyle.
+    - Şeffaflık tekniği: ağırlıklı karışımlı OIT (McGuire & Bavoil 2013). Deferred aydınlatmadan sonra ayrı bir geçişte çiziliyor ve TAA'dan önce birleştiriliyor, böylece saydam yüzlerin kenarları da yumuşuyor. Tıklama, saydam yüzlerin arkasındaki atomu buluyor.
+    - Elipsoitler U_aniso'dan çiziliyor; her simetri kopyasında tensör kendi işlemiyle döndürülüyor (U′ = R U Rᵀ). Varsayılan olasılık %50 (ORTEP geleneği), ayarlanabilir. Yalnızca U_iso'su olan atomlar eşdeğer küre olarak çiziliyor. Elipsoitler ışın izlenen impostor; asal eksen çizgileri isteğe bağlı.
+    - Manyetik momentler eksenel vektör olarak dönüşüyor: m′ = det(R) · R m; işlemde zaman tersinmesi (1′) varsa işaret de dönüyor.
+    - Hidrojen bağları: D–H···A, D ve A ∈ {N, O, F}, H···A ≤ 2,5 Å ve D–H···A açısı ≥ 120°. Kesikli ince çizgiyle çiziliyor; varsayılan kapalı, Bonds penceresinden açılıyor.
+    - Ölçümler küre numarasına değil, atoma ve hücre ötelemesine bağlanıyor; böylece sınır değişince kaybolmuyor. Ölçülen atomlardan biri artık çizilmiyorsa ölçüm gizleniyor.
+    - Görüntü dışa aktarma (3b): PNG (8/16 bit), TIFF (16 bit), EXR; karo render ile 16K'ya kadar; şeffaf zemin ve DPI ayarı.
+- **3b kararları (2026-12-05):**
+  - *Kullanıcının kararları:*
+    - `.mergen` tek dosya ve yapı içine gömülü: ayarlar, ölçümler ve kamera JSON olarak duruyor, yapının kendisi de dosyada; Faz 4'te hacim verisi de aynı kapsayıcıya girecek.
+    - Faz bindirme VESTA'daki gibi hizalamalı: ikinci yapı aynı sahneye ekleniyor, öteleme ve eksen eşleme (dönüş) matrisiyle yerleştiriliyor; her fazın kendi görünürlüğü, stili ve sınırı var.
+    - Atom tablosu salt okunur ve seçimle eşleşiyor: 1M satır sanal kaydırma, sıralama, filtre; tablodan seçmek sahnede seçiyor, sahnede seçilenler tabloda vurgulanıyor. Düzenleme Faz 5'te.
+    - Çoklu sekmede yalnızca etkin sekme GPU'da; diğerleri CPU'da kalıyor ve geçişte yeniden yükleniyor.
+  - *Benim kararlarım:*
+    - Proje dosyası standart bir ZIP (deflate): `project.json` ve her faz için yapı. Yapı, açıldığı dosyanın baytları olarak gömülüyor; böylece yeniden açılınca atom sırası aynı kalıyor ve atomlara bağlı ölçümler, vektörler ve gizlemeler kaymıyor. Demo süperhücresi parametreleriyle saklanıyor. Faz 5'te düzenlenen yapılar için yerel bir yapı kaydı eklenecek. ZIP okuma/yazma `io` içinde, yeni bağımlılık olmadan (flate2 + crc32fast).
+    - Bir proje bir sekmedir (tüm fazlarıyla). Save Project etkin sekmeyi kaydediyor; `.mergen` açmak yeni sekme açıyor.
+    - Görünüm ayarları (aydınlatma, zemin, renkler) sekmeye ait ve projeye kaydediliyor; yeni sekme etkin sekmenin ayarlarını devralıyor.
+    - Atom tablosu, Symmetry ve Summary, Output ve Log'un yanında yeni dock sekmeleri.
+    - Görüntü dışa aktarma `png`, `tiff` ve `exr` crate'leriyle (hepsi saf Rust); `image` crate'i yalnızca `--screenshot` ve `--window-shot` için kalıyor. Karolar kenar payıyla çiziliyor (ortam kapatması karo sınırında kesilmesin diye); piksel tabanlı boyutlar (çizgi kalınlığı, etiketler, kontur) çıktı ölçeğine göre büyütülüyor.
+
+**Faz 3a sonuçları (2026-12-05):**
+- **Hız korunuyor.** 1.026.895 atom ve 3.738.594 bağ, RTX 3050, Vulkan, kamera her karede dönerken (saydamlık geçişi karede):
+
+  | Mod | FPS | Kare süresi | Faz 2 |
+  |---|---|---|---|
+  | Ekran dışı 2560×1440 | 69,9 | 14,3 ms (p99 19,9 ms) | 71,2 |
+  | Ekran dışı 1920×1080 | 77,6 | 12,9 ms (p99 19,1 ms) | 78,6 |
+
+  Fark %1–2; ölçümden ölçüme oynama payı içinde.
+- **Saydamlık:** ağırlıklı karışımlı OIT (McGuire & Bavoil 2013). Deferred aydınlatmadan sonra ayrı bir geçişte çiziliyor, TAA'dan önce birleştiriliyor. Polihedra ve kafes düzlemleri bunu kullanıyor; Faz 4'teki izoyüzeyler de kullanacak. Tıklama saydam yüzün arkasındaki atomu buluyor.
+- **Polihedra:**
+  - Merkeze bağlı ligantların konveks gövdesi. Kare yüz iki üçgen olsa da yalnızca gerçek yüz kenarları çiziliyor.
+  - Ligantlar periyodik bağlardan geliyor, bu yüzden sınırdaki polihedra da tam.
+  - Polyhedral stilinde (`3`) ya da Objects › Polyhedra'dan açılıyor. Merkezler element başına seçiliyor; varsayılan, anyonlara bağlı 3–6 koordinasyonlu katyonlar. Opaklık ve kenarlar ayarlanabiliyor.
+  - Üzerine gelme kartı: CN, şekil adı, hacim, ⟨d⟩, bozulma indeksi (Baur 1974), ⟨λ⟩ (Robinson ve ark. 1971).
+- **Termal elipsoitler:**
+  - CIF'teki U_aniso ya da B'den Kartezyen U hesaplanıyor (Grosse-Kunstleve & Adams 2002). Her simetri kopyasında tensör, kopyayı üreten işlemle döndürülüyor (U′ = R U Rᵀ).
+  - Olasılık %1–99 arası (varsayılan %50, ölçek 1,5382). Ellipsoitler ışın izlenen impostor olarak çiziliyor.
+  - Yalnızca U_iso'su olanlar o U_iso'nun küresi. Pozitif tanımlı olmayan U'lar atlanıp sayıları uyarıyla gösteriliyor.
+- **Vektörler:**
+  - Üç bileşenli her sütun kaynak olabiliyor: extXYZ `forces`, manyetik CIF momentleri ya da başka bir sütun. Ayrıca seçili atomlara elle vektör verilebiliyor (Kartezyen ya da a, b, c boyunca).
+  - Manyetik CIF'te `_space_group_symop_magn_operation` ve `_magn_centering` işlemleri okunuyor. Momentler eksen birim vektörleriyle veriliyor ve m′ = θ · det(R) · R m ile dağıtılıyor (θ zaman tersinmesi). Manyetik grup adı (BNS/OG) özet bilgisine ekleniyor.
+  - Vectors penceresinde kaynak, uzunluk (otomatik ya da Å/birim), yarıçap, renk ve kuyruk/orta bağlama seçiliyor.
+  - Otomatik ölçekte en uzun vektör 1,5 Å oluyor. Momentler atomun ortasına oturduğu için onlarda 3 Å; böylece iki uç da kürenin dışında kalıyor.
+  - Okun üzerine gelince bileşenler, uzunluk ve a, b, c bileşenleri gösteriliyor.
+- **Kafes düzlemleri:** Lattice Planes penceresinde istenen sayıda (hkl). Her birinin aralık katı, rengi ve opaklığı ayrı; d listeleniyor. Düzlemler sınır kutusuna kırpılıyor.
+- **Yönelim:** Orientation penceresinde [u v w] doğrultusu boyunca ya da (h k l) düzlemine dik bakış; geçiş animasyonlu.
+- **Ölçümler:**
+  - Distance/Angle/Dihedral araçları (`D`, `A`, `E`) atomları sırayla topluyor; seçilenler halkayla gösteriliyor.
+  - Sonuç kesikli çizgi ve turuncu değer olarak sahnede kalıyor. Değerler her zaman üstte çiziliyor ve atlasta °, Å gibi işaretler de var.
+  - Measurements penceresinde liste, gizle, sil, tümünü sil ve panoya kopyala var. MEASURE göstergesi ilerlemeyi ya da son değeri gösteriyor.
+  - Ölçümler atoma ve hücre ötelemesine bağlı, bu yüzden sınır değişince kaybolmuyor. Atomlarından biri artık çizilmiyorsa ölçüm gizleniyor, atom geri gelince yeniden görünüyor.
+  - Aynı atom bir ölçümde iki kez seçilemiyor. Dihedral değeri orta bağın biraz dışına yazılıyor, böylece aynı bağın uzaklık değerini örtmüyor.
+  - Dihedral işareti IUPAC kuralıyla belirleniyor.
+- **Hidrojen bağları:** D–H···A (D, A ∈ {N, O, F}, H···A ≤ 2,5 Å, açı ≥ 120°), kesikli ince çizgi. Bonds penceresinden açılıyor; ölçütler ayarlanabiliyor.
+- **Seçim:**
+  - Select aracında Alt + sürükleme kement çiziyor (çift-tek kuralıyla içerideki küreler); Shift/Ctrl ile ekleniyor.
+  - Edit › Select menüsünde element, site, Wyckoff konumu ya da seçililere simetri eşdeğeri seçilebiliyor. Wyckoff harfleri ve yörüngeler uzay grubu analizinden geliyor.
+- **Komut satırına eklenenler:** `--style poly`, `--plane H,K,L[:AT]`, `--hbonds`, `--ellipsoids PCT`, `--vectors COL[:S]` (`moments`, `forces`), `--measure I,J[,K[,L]]`, `--along U,V,W`, `--normal H,K,L`, `--show polyhedra|planes|vectors|measurements|orientation`.
+- **Referans görüntüler** (`docs/images/`, 1280×800):
+  - TiO₆ polihedraları
+  - %50 elipsoitler (COD 7229365)
+  - (1 1 1) ve (1 -1 0) düzlemleri
+  - rutilde uzaklık, açı ve dihedral
+  - CsCl tipi bir antiferromıknatısta manyetik momentler (manyetik CIF)
+- **Testler:** toplam 228 test geçiyor (Faz 2 sonunda 184). Bunların 24'ü gerçek GPU'da çizip pikselleri denetliyor; yeni olanlar opak ve saydam mesh, elipsoit, ok ve noktaya bağlı etiket testleri. clippy ve rustfmt temiz.
+- **Notlar:**
+  - Kement, Select menüleri ve yeni üzerine gelme kartları birim testleriyle sınandı, elle denenmedi. Gerçek kullanımda denemesi demo ile kullanıcıda.
+  - Yeni bir yapı açılınca düzlemler, elle verilen vektörler ve ölçümler sıfırlanıyor. Proje dosyasına kaydedilmeleri 3b'de (`.mergen`).
+  - Elipsoit kipinde yalnızca U_iso'su olan H atomları kendi U_iso küreleriyle çiziliyor (VESTA gibi). ORTEP, Mercury ve Olex2'de bunlar varsayılan olarak küçük, sabit yarıçaplı küreler. İstenirse seçenek olarak eklenebilir.
+  - Manyetik momentte her atomun momenti, siteyi o atoma götüren ilk işlemden hesaplanıyor. Momentin site simetrisiyle uyumlu olup olmadığı denetlenmiyor.
+- **Onay (2026-12-05):** Faz 3a onaylandı; 3b'ye geçildi.
+
+**Faz 3b sonuçları (2026-12-06):**
+- **Hız korunuyor.** 1.026.895 atom ve 3.738.594 bağ, RTX 3050, Vulkan, pencere 1600×900, arayüz dahil, vsync kapalı, kamera her karede dönerken:
+
+  | Durum | FPS | p99 |
+  |---|---|---|
+  | Atoms paneli kapalı | 83,6 | 17,2 ms |
+  | Atoms paneli açık, 1.026.895 satır | 84,2 | 17,1 ms |
+  | Atoms paneli açık, filtre `Ti z>0.5` (100.949 satır) | 83,8 | 17,4 ms |
+
+  Faz 2'de aynı ölçüm 84,4 FPS'ti. Tablo yalnızca görünen satırları çiziyor; sıralama ve filtreleme rayon ile paralel.
+- **Atoms paneli:**
+  - Sütunlar: sıra, site, element, kesirli x y z, Kartezyen X Y Z (Å), doluluk, Wyckoff harfi ve dosyanın atom başına sütunlarından en fazla dördü (üç bileşenlilerin uzunluğu).
+  - Başlığa tıklamak o sütuna göre sıralıyor, ikinci tıklama sırayı ters çeviriyor.
+  - Filtre: adlar ve satır aralıkları kapsamı genişletiyor (`Ti O1`, `#1-100`), koşullar daraltıyor (`z>0.5`, `Z<=3`, `occ<1`). Yapıda olmayan adlar uyarıyla gösteriliyor.
+  - Satıra tıklamak atomu sahnede seçiyor; Shift aralık seçiyor, Ctrl ekleyip çıkarıyor, çift tıklama atomu döndürme merkezi yapıyor. Sahnede seçilenler tabloda işaretleniyor. "Selected only" seçimi süzüyor, SELECT filtredekileri seçiyor, COPY en fazla 200.000 satırı sekmeyle ayrılmış metin olarak kopyalıyor.
+- **Summary paneli:** başlık, dosya ve format, formül ve Z, uzay grubu ve kristal sistemi, hücre parametreleri, hacim ve yoğunluk, atom sayıları; COPY ile metin olarak alınıyor.
+- **Symmetry paneli:** uzay grubunun kısa ve tam H-M sembolü, Hall sembolü, kristal sistemi, sınıfı, Bravais örgüsü; dolu Wyckoff konumları ve site simetrileri; her işlem, uzayda ne yaptığıyla birlikte (dönme ekseni, ayna, kayma, vida, merkez).
+- **Çoklu sekme:**
+  - Her açılan dosya etkin sekmenin yanında yeni bir sekmede açılıyor; çok bloklu bir CIF'in her yapısı (en çok 16) ayrı bir sekme oluyor. Komut satırındaki ek dosyalar da sekmelerde açılıyor.
+  - Görünüm ayarları, kamera, seçim, gizlenen atomlar, fazlar ve proje adı sekmeye ait. Yeni sekme etkin sekmenin ayarlarını devralıyor.
+  - Yalnızca etkin sekme GPU'da. Geçişte sahne yeniden yükleniyor: 1M atom ve 3,7M bağ (94,8 MB) 26 ms sürüyor.
+  - Ctrl+Tab ve Ctrl+Shift+Tab (ya da Ctrl+PageDown ve Ctrl+PageUp) sekme değiştiriyor, Ctrl+W kapatıyor. Arka planda bir iş sürerken sekme değiştirilmiyor.
+- **Faz bindirme:**
+  - Objects › Phases listesindeki ADD PHASE… ile ya da `--phase FILE@X,Y,Z:STYLE` ile ekleniyor. İlk faz belgenin yapısı; Bonds, Boundary ve Symmetry onunla ilgili.
+  - Phase penceresinde görünürlük, stil, yerleştirme ve fazın kendi hücresindeki sınırı ayarlanıyor; fazı kaldırma da burada.
+  - Yerleştirme VESTA'daki gibi: fazın bir [uvw] doğrultusu ilk fazın bir doğrultusuna paralel, ikinci doğrultusu ilk fazın ikinci doğrultusuna doğru; orijin ilk fazın hücresinde kesirli koordinatla. Dönme R = F_hedef · F_kaynakᵀ, burada F, (â, b̂⊥, â×b̂⊥) çatısı. Paralel ya da sıfır doğrultular hata mesajıyla gösteriliyor, faz yerinde kalıyor.
+  - Her faz kendi stiliyle çiziliyor. Top-çubuk ve çubuk fazların bağları silindir; tel kafes fazların bağları iki renkli çizgi; polihedral fazlar kendi polihedralarıyla çiziliyor. Yer değiştirme tensörleri fazla birlikte dönüyor (U′ = R U Rᵀ).
+  - Üzerine gelme kartı atomun hangi fazdan geldiğini ve o fazın hücresindeki kesirli koordinatını gösteriyor. Ölçümler fazlar arasında da yapılabiliyor.
+- **Proje dosyası (`.mergen`):**
+  - Tek bir ZIP: `project.json` ve `structures/` altında fazların geldiği dosyalar, bayt bayt ve her dosya bir kez. Böylece yeniden açılınca atom sırası aynı kalıyor; ölçümler, elle verilen vektörler ve gizlemeler kaymıyor.
+  - `project.json`'da: her fazın kaynağı (dosya ve CIF bloğu ya da demo süperhücresi), sınırı, bağ kuralları, görünürlüğü, stili ve yerleştirmesi; görünüm (kamera, stil, yarıçap ölçeği, renkler ve element başına renk ve yarıçap, aydınlatma, zemin, etiketler, polihedra, düzlemler, hidrojen bağları, elipsoitler, vektörler, ölçümler, tablo filtresi).
+  - ZIP okuma ve yazma `io` içinde yazıldı (flate2 + crc32fast, yeni bağımlılık yok). Python'un `zipfile`'ı bizim arşivlerimizi okuyor; başka araçların yazdığı arşivler de açılıyor.
+  - Kaydederken bir kaynak dosya artık yoksa yapı CIF (hücreliyse) ya da XYZ olarak yazılıyor ve bir not düşülüyor. Açarken eksik ya da hatalı alanlar varsayılanda kalıyor, notlar Log'a gidiyor.
+  - File › Save Project (Ctrl+S), Save Project As…; `.mergen` açmak yeni sekme açıyor ve sekmede projenin adı görünüyor. `--save-project PATH` komut satırından kaydediyor.
+  - Uçtan uca denendi: üç fazlı bir proje kaydedildi, kaynak dosyalar silindi, proje yeniden açıldı. Fazlar, stiller, kamera, etiketler, aydınlatma ve ölçüm aynen geldi.
+- **Görüntü dışa aktarma** (File › Export Image… ya da araç çubuğu):
+  - Boyutlar: görünümün 1, 2 ya da 4 katı, 4K, 8K, 16K ya da elle (her kenar en çok 16.384 piksel). Biçimler: PNG 8 ve 16 bit, TIFF 16 bit, OpenEXR (doğrusal, yarım duyarlıklı).
+  - Karolar 2048 piksel, kenar payıyla çiziliyor; böylece ortam kapatması ve konturlar karo sınırında kesilmiyor. Çizgi, halka, etiket ve kontur gibi piksel tabanlı boyutlar çıktıyla büyüyor.
+  - Şeffaf zemin, her karoyu siyah ve beyaz zemin üzerinde çizip farktan alfa hesaplanarak elde ediliyor. DPI dosyaya yazılıyor (varsayılan 300).
+  - Arayüz donmuyor: karolar kare kare çiziliyor, ilerleme bir pencerede gösteriliyor.
+  - Süreler (8.640 atomluk demo, RTX 3050):
+
+    | Boyut | Biçim | Süre |
+    |---|---|---|
+    | 1920×1080 | TIFF 16 bit / EXR | 0,2 s |
+    | 1920×1080, şeffaf | PNG 8 bit | 0,4 s |
+    | 7680×4320 | PNG 8 bit | 5,3 s |
+    | 16384×9216 | PNG 8 bit | 18,4 s |
+    | 16384×9216 | EXR | 15,8 s |
+
+    16K görüntüde karo birleşim yerlerinde iz yok.
+- **Komut satırına eklenenler:** birden çok dosya (her biri bir sekmede), `--tab output|atoms|summary|symmetry|log`, `--filter QUERY`, `--phase FILE[@X,Y,Z][:STYLE]`, `--save-project PATH`, `--show phase|export`, `--image PATH`, `--image-size WxH`, `--image-format png8|png16|tiff16|exr`, `--transparent`, `--dpi N`.
+- **Referans görüntüler** (`docs/images/`):
+  - `phases.png`: rutil üzerinde polihedral bir rutil fazı ve uzay dolduran bir su molekülü
+  - `window-phases.png`: yeniden açılmış bir proje, Phase penceresi ve Summary paneli
+  - `window-atoms.png`: 1M atomda filtrelenmiş Atoms tablosu
+- **Testler:** toplam 258 test geçiyor (3a sonunda 228). Yenileri arasında ZIP gidiş-dönüşü ve başka araçların arşivleri, proje kaydet/aç (kaynak dosya silinmişken dahil), görünüm ayarlarının JSON gidiş-dönüşü, faz yerleşimi ve bindirme, atom tablosu filtre ve sıralaması, simetri paneli, karo bölme, şeffaflık ve her biçimin geri okunması var. clippy ve rustfmt temiz.
+- **Notlar:**
+  - Dosyanın atom başına sütunları (kuvvetler, momentler ve bunlardan çizilen vektörler) yalnızca ilk fazdan geliyor; diğer fazların atomlarında bu sütunlar boş kalıyor.
+  - Fazlar arasında bağ aranmıyor; her faz yalnızca kendi bağlarıyla çiziliyor. Arayüz bağları gerekirse Faz 5'teki heteroyapı oluşturucuyla gelecek.
+  - Phase penceresindeki düzenlemeler, ADD PHASE…, sekme kısayolları ve Save Project iletişim kutuları birim testleri, komut satırı ve pencere görüntüleriyle sınandı; fareyle elle denenmedi. Gerçek kullanımda denemesi demo ile kullanıcıda.
+  - Proje dosyası şimdilik açılmış dosyaları gömüyor. Faz 5'te arayüzde düzenlenen yapılar için yerel bir yapı kaydı, Faz 4'te hacim verisi eklenecek (`version` alanı bunun için).
+  - Demoda bir fazın sınırı 6 milyon atoma büyütülüp kurulum sürerken pencere zorla kapatıldı; Windows pencereyi "yanıt vermiyor" olarak kaydetti. Bu bir hata sayılmadı. Çok büyük sınırlarda bellek sınırı Faz 4'teki büyük hacimlerle birlikte ele alınacak.
+- **Onay (2026-12-06):** Faz 3b onaylandı; Faz 3 ve v0.1 tamam. Faz 4'e geçildi.
+
+### Faz 4 — Hacimsel veri
+- CHGCAR ailesi (spin blokları dahil), cube, XSF okuyucu/yazıcıları; bellek eşlemeli paralel ayrıştırma
+- GPU marching cubes (çoklu seviye, ± lob, periyodik döşeme, hacimle renklendirme), şeffaf izoyüzeyler (OIT Faz 3'te geliyor)
+- Kesitler, 2D haritalar, konturlar, çizgi profilleri; hacim aritmetiği ve integral
+- Doğrudan hacim render + transfer fonksiyonu düzenleyicisi
+- **Bitiş kriteri:** 300³ CHGCAR 2 saniyenin altında açılıyor, izoyüzey kaydırıcısı gecikmesiz çalışıyor; çıktılar VESTA ile karşılaştırılıyor.
+- **Kararlar (2026-12-06):**
+  - *Kullanıcının kararları:*
+    - Faz iki parçada ilerliyor; 4a sonunda demo ve ara onay var.
+      - **4a — Biçimler ve izoyüzeyler:** CHGCAR ailesi, cube ve XSF okuma/yazma; izoyüzeyler (± lob, çoklu seviye, periyodik döşeme, başka hacimle renklendirme); hacmin projeye gömülmesi.
+      - **4b — Kesitler, aritmetik ve hacim render:** kesitler, 2D haritalar, konturlar, profiller, hacim aritmetiği, integraller, doğrudan hacim render.
+    - Kesitler 3D sahnede renkli bir düzlem olarak çiziliyor; aynı kesit alt paneldeki yeni bir 2D Map sekmesinde konturlar ve çizgi profilleriyle açılıyor.
+    - GPU belleğini aşan ızgaralar otomatik küçültülüyor. Veri CPU'da tam çözünürlükte kalıyor, böylece integraller ve kesitler tam doğrulukta. GPU'ya sığmazsa f16'ya, yine sığmazsa 2× alt örneğe iniliyor; durum çubuğunda yazıyor.
+  - *Benim kararlarım:*
+    - Dosya bir kerede okunuyor, sayılar rayon ile paralel ayrıştırılıyor; yeni crate gerekmiyor. Gerekirse önce sorulacak.
+    - CHGCAR değerleri ρ·V_hücre olarak saklanıyor; VESTA gibi V'ye bölünüp e/Å³ olarak gösteriliyor. ISPIN=2'de toplam ve manyetizasyon blokları, ayrıca yukarı ve aşağı spin ((toplam ± fark)/2) seçilebiliyor. Kolineer olmayan dosyalarda dört blok (toplam, m_x, m_y, m_z).
+    - İzoyüzeyler GPU compute shader'da marching cubes ile çıkarılıyor; periyodik döşeme sınır kutusuna göre. Varsayılan renkler pozitif lob sarı, negatif lob camgöbeği; düzenlenebilir.
+    - Hacim projeye kaynak dosyanın baytları olarak gömülüyor (yapılardaki gibi), deflate ile sıkıştırılıyor.
+
+### Faz 5 — Yapı oluşturucu
+- §4.4'teki tüm özellikler: gizmo'lar, atom işlemleri, hücre işlemleri, slab/heteroyapı/adsorpsiyon, molekül oluşturucu, UFF, selective dynamics
+- **Bitiş kriteri:** Gerçekçi bir iş akışı arayüzde baştan sona yapılabiliyor (ör. TiO₂(110) slab → molekül adsorpsiyonu → alt katmanları sabitle → POSCAR).
+
+### Faz 6 — Bilimsel analiz
+- Simetri paneli, kırınım (XRD/nötron/SAED + deneysel bindirme), Wulff morfolojisi, geometri/koordinasyon analizleri
+- egui_plot ile grafikler; grafiklerin SVG/PDF dışa aktarımı
+- **Bitiş kriteri:** XRD tepe konumları ve şiddetleri referans yazılımlarla (VESTA, pymatgen) eşleşiyor.
+
+### Faz 7 — DFT çıktıları ve kuantum kimya
+- vasprun.xml, OUTCAR (son yapı, kuvvetler, manyetik momentler), QE, CASTEP, FHI-aims
+- Gaussian, ORCA, Molden; GPU'da MO hesabı; IR/Raman spektrumları
+- mmCIF, SHELX, VESTA `.vesta` içe aktarma
+- **Bitiş kriteri:** Her format için örnek korpus ve testler hazır; MO ızgaraları referans cube dosyalarıyla sayısal olarak eşleşiyor.
+
+### Faz 8 — Animasyon ve zaman serileri
+- Yörünge modeli (kare indeksi + bellek eşleme ile diskten akış); XDATCAR, LAMMPS, çok kareli extXYZ
+- Zaman çizelgesi, oynatma, enterpolasyon, NEB; fonon/titreşim modları (phonopy, OUTCAR, Gaussian/ORCA)
+- Kamera anahtar kareleri; video dışa aktarma
+- **Bitiş kriteri:** 1M atomlu, binlerce karelik bir yörünge akıcı oynatılıyor ve videoya aktarılıyor.
+
+### Faz 9 — Path tracer ve ileri stilize render
+- BVH (SAH, paralel kurulum), compute-shader path tracer, malzeme modeli, HDRI, alan derinliği
+- İlerlemeli viewport önizlemesi + karo karo nihai render, OIDN gürültü giderici
+- İllüstrasyon/eskiz stilleri; 3D sahnenin SVG/PDF dışa aktarımı
+- **Bitiş kriteri:** Makale/kapak kalitesinde görüntüler; render süresi hedefleri fazın başında netleşir.
+
+### Faz 10 — Cilalama → **v1.0**
+- Profil çıkarma (Tracy), bellek optimizasyonu, komut paleti, kısayol düzenleyici, tercihler
+- Kullanıcı kılavuzu, örnek galeri, kurulum paketleri (Windows MSI, Linux AppImage)
+- **Bitiş kriteri:** v1.0 yayını.
+
+---
+
+## 6. Kalite ve test stratejisi
+
+- **Birim ve gidiş-dönüş testleri:** Her format için okuma→yazma→okuma tutarlılığı
+- **Özellik tabanlı testler (proptest):** Simetri işlemleri, hücre dönüşümleri, koordinat çevrimleri
+- **Referans görüntü testleri:** Headless render, toleranslı piksel karşılaştırması
+- **Benchmark'lar (criterion):** §3.3'teki hedefler CI'da izlenir, performans gerilemesi yakalanır
+- **Test korpusu:** COD'dan CIF'ler ve gerçek DFT/kuantum kimya çıktı örnekleri
+
+---
+
+## 7. Kapsam dışı (şimdilik)
+
+- Python ve CLI betik desteği (mimari hazır, sonradan eklenebilir)
+- macOS ve Web sürümleri (wgpu sayesinde ileride mümkün)
+- 3D model dışa aktarma (glTF/OBJ/STL), Blender aktarımı
+- Biyomolekül gösterimleri (cartoon/ribbon, moleküler yüzeyler)
+- Türkçe arayüz
+- DFT/MD hesabı yapmak (program hesap motoru değildir; girdi hazırlar, çıktıları görselleştirir)
+
+---
+
+## 8. Riskler ve önlemler
+
+| Risk | Önlem |
+|---|---|
+| wgpu'da donanım ışın izleme desteği deneysel | Path tracer compute shader ve kendi BVH'mizle yazılır; RT çekirdekleri ileride isteğe bağlı |
+| CIF lehçelerinin çeşitliliği, bozuk dosyalar | Hoşgörülü ayrıştırıcı + kullanıcıya uyarı listesi; büyük COD korpusuyla test |
+| 1M satırlık tabloların arayüzü yavaşlatması | Sanal kaydırma (yalnızca görünen satırlar çizilir) |
+| Büyük hacimlerin GPU belleğini aşması (600³ f32 ≈ 864 MB) | f16 doku, alt örnekleme veya bölgesel yükleme |
+| H.264 patentleri | Telifsiz AV1 + GIF yerleşik; H.264 yalnızca sistem ffmpeg'i üzerinden |
+| Bağımlılık lisans uyumu | CI'da `cargo-deny` ile otomatik kontrol |
+
+---
+
+## 9. Açık konular (ilgili faz başlamadan konuşulacak)
+
+1. ~~**Proje adı**~~ ✔ Çözüldü: **MERGEN3D** (Molecular & Electronic Rendering Graphics Engine); crate'ler `mergen3d-*`. Proje dosyası uzantısı: `.mergen` (2026-12-05).
+2. ~~**Performans ölçüm makinesi**~~ ✔ Çözüldü: RTX 3050 + i3-12100F (bkz. §3.3)
+3. ~~**Ayrıntılı arayüz yerleşimi**~~ ✔ Çözüldü: VESTA benzeri yerleşim (üç seçenekli tasarım taslağından seçildi); Faz 0'da uygulandı.
+4. ~~**Varsayılan renk şeması**~~ ✔ Çözüldü: Jmol/CPK; Faz 2'de Properties › Atoms'a RasMol CPK şeması ve element başına renk/yarıçap düzenleme eklendi (2026-12-05).
+5. ~~**Görsel kimlik (arayüz stili)**~~ ✔ Çözüldü: üç taslaktan (A · Gök, B · Cam, C · Enstrüman) **C · Enstrüman** seçildi ve uygulandı (`crates/app/src/ui/theme.rs`, `widgets.rs`).
+   - Görünüm: grafit yüzeyler, 1 px çizgiler, 2 px köşeler, camgöbeği vurgu `#3FD0C9`; ölçümler turuncu.
+   - Öğeler: büyük harf mono başlıklar, numaralı bölümler (01 STYLE…), alt çizgili sekmeler, segmentli düğmeler, kısayol harfli araç şeridi, belge şeridi.
+   - 3D görünüm: Å cetvelleri, köşe göstergeleri (HUD), çerçeveli eksen pusulası.
+   - Fontlar: egui'nin varsayılanları kalıyor (ek font indirilmedi).
+   - Paneller: egui_dock sürükle-bırak yerleşimi korunuyor, yalnızca yeniden stillendirildi.
+   - Henüz arkası olmayan özellikler (belge sekmeleri, Ctrl K komut paleti, RENDER, ölçüm göstergesi) pasif gösteriliyor; ipuçları hangi fazda geleceklerini söylüyor.
+   - **Onay (2026-12-05):** Enstrüman görünümü onaylandı.

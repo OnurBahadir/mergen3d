@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Software GPUs: WARP on Windows, lavapipe on Linux.
+          - os: windows-latest
+            wgpu_backend: dx12
+            adapter: Microsoft Basic Render Driver
+          - os: ubuntu-latest
+            wgpu_backend: vulkan
+            adapter: llvmpipe
+    runs-on: ${{ matrix.os }}
+    env:
+      MERGEN3D_REQUIRE_GPU: "1"
+      WGPU_BACKEND: ${{ matrix.wgpu_backend }}
+      WGPU_ADAPTER_NAME: ${{ matrix.adapter }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install lavapipe
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace
+      - name: Offscreen smoke benchmark
+        run: cargo run --release -p mergen3d -- --supercell 8 --offscreen 640x360 --benchmark 30
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources

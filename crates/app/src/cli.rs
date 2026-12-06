@@ -1,0 +1,753 @@
+//! Command-line options.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use mergen3d_core::ColorScheme;
+use mergen3d_core::demo::Cells;
+use mergen3d_render::Lighting;
+
+use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
+use crate::scene::AtomStyle;
+use crate::ui::LabelMode;
+
+pub const USAGE: &str = "\
+MERGEN3D - Molecular & Electronic Rendering Graphics Engine
+
+USAGE:
+    mergen3d [OPTIONS] [FILE...]
+
+ARGS:
+    <FILE>                Structure file to open (CIF, POSCAR, XYZ/extXYZ, PDB, MOL/SDF,
+                          optionally .gz/.xz/.bz2/.zst); without it the demo supercell is shown.
+                          Further files open in tabs of their own; options apply to the first
+
+OPTIONS:
+    --supercell <N|AxBxC> Demo SrTiO3 supercell: N x N x N cells, or A x B x C cells
+                          along a, b and c (5 atoms per cell) [default: 12]
+    --size <WxH>          Initial window size in logical pixels [default: 1600x900]
+    --no-vsync            Present without waiting for vertical sync
+    --benchmark <FRAMES>  Render FRAMES frames with a turning camera, print timings, exit
+    --screenshot <PATH>   After --benchmark, save the 3D view as a PNG file
+    --offscreen <WxH>     Benchmark without a window, rendering at WxH pixels; with
+                          --screenshot, the still image after the benchmark is saved
+    --lighting <MODE>     realistic, classic or stylized [default: realistic]
+    --style <STYLE>       ball (ball & stick), space (space filling), poly (polyhedral),
+                          wire or stick [default: ball]
+    --zoom <FACTOR>       Start closer (> 1) or farther (< 1) than the framed view
+    --background <RRGGBB> 3D view background as a hex color, e.g. ffffff
+    --select <LABEL>      Select the atoms of a site label, e.g. Ti1
+    --tab <NAME>          Bring a panel to the front: output, atoms, summary, symmetry
+                          or log
+    --filter <QUERY>      Filter the Atoms table, e.g. 'O z>0.5'
+    --phase <FILE[@X,Y,Z][:STYLE]>
+                          Draw the first structure of FILE over the first file's, its origin
+                          at fractional X,Y,Z of that cell [default: 0,0,0], in STYLE
+                          [default: --style]; may be repeated, e.g. b.cif@0.5,0,0:space
+    --labels <MODE>       off, selected or all [default: off]
+    --boundary <LO:HI>    Draw fractional coordinates LO to HI along a, b and c, e.g. -1:2
+                          [default: 0:1]
+    --colors <SCHEME>     Element colors: jmol or rasmol [default: jmol]
+    --plane <H,K,L[:AT]>  Draw the lattice plane (h k l), AT spacings from the origin
+                          [default AT: 1]; may be repeated, e.g. --plane 1,1,1:1.5
+    --hbonds              Draw hydrogen bonds
+    --ellipsoids <PCT>    Draw displacement ellipsoids at PCT % probability, e.g. 50
+    --measure <I,J[,K[,L]]>
+                          Measure between drawn spheres (0-based indices): a distance, an
+                          angle at J, or a dihedral angle; may be repeated
+    --along <U,V,W>       View along the lattice direction [u v w]
+    --normal <H,K,L>      View along the normal of the lattice plane (h k l)
+    --vectors <COL[:S]>   Draw the per-atom vectors of a column as arrows: moments (magnetic
+                          CIF), forces (extended XYZ) or another column's name; S is the
+                          arrow length in Å per unit [default: the longest is 1.5 Å, or
+                          3 Å for moments, which are centered on their atoms]
+    --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
+                          bonds, polyhedra, planes, vectors, measurements, orientation,
+                          phase (the first --phase) or export; may be repeated
+    --save-project <PATH> Save the first tab, as set up by the other options, as a project
+                          (.mergen) once the window opens
+    --window-shot <PATH>  After --benchmark, save the whole window (panels included) as PNG
+    --image <PATH>        With --offscreen, render the final view as an image file, in
+                          tiles up to 16384 pixels a side: PNG, TIFF or EXR by its name
+    --image-size <WxH>    Size of --image [default: the --offscreen size]
+    --image-format <FMT>  png8, png16, tiff16 or exr [default: from the file name]
+    --transparent         Give --image a transparent background
+    --dpi <N>             Pixels per inch stored in --image [default: 300]
+    -h, --help            Print this help
+";
+
+/// Most demo cells along one axis: at most 5 * 120^3 = 8.64 M atoms (173 MB on the GPU).
+pub const MAX_SUPERCELL: u32 = 120;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Args {
+    /// A structure file to open instead of the demo.
+    pub open: Option<PathBuf>,
+    /// Further files, each opened in a tab of its own (the first stays
+    /// shown).
+    pub more: Vec<PathBuf>,
+    /// Demo unit cells along a, b and c.
+    pub supercell: Cells,
+    pub window_size: (u32, u32),
+    pub vsync: bool,
+    pub benchmark_frames: Option<u32>,
+    pub screenshot: Option<PathBuf>,
+    pub offscreen: Option<(u32, u32)>,
+    pub lighting: Lighting,
+    pub style: AtomStyle,
+    pub zoom: f32,
+    pub background: Option<[u8; 3]>,
+    /// Site label whose atoms start selected.
+    pub select: Option<String>,
+    /// Panel brought to the front, one of [`TABS`].
+    pub tab: Option<String>,
+    /// Filter of the Atoms table.
+    pub filter: Option<String>,
+    /// Structures drawn over the first: file, origin (fractional
+    /// coordinates of its cell) and style, if not the first's.
+    pub phases: Vec<PhaseArg>,
+    /// Save the first tab as this project file at start.
+    pub save_project: Option<PathBuf>,
+    pub labels: LabelMode,
+    /// Fractional range drawn along every axis.
+    pub boundary: Option<(f64, f64)>,
+    pub colors: ColorScheme,
+    /// Windows opened at start, by `--show` name.
+    pub show: Vec<String>,
+    pub window_shot: Option<PathBuf>,
+    /// Lattice planes: (h k l) and offset in spacings.
+    pub planes: Vec<([i32; 3], f64)>,
+    pub hydrogen_bonds: bool,
+    /// Displacement ellipsoids at this probability (0 to 1).
+    pub ellipsoids: Option<f32>,
+    /// Arrows of a per-atom vector column, and their scale (Å per unit).
+    pub vectors: Option<(String, Option<f64>)>,
+    /// Measurements between drawn spheres: 2, 3 or 4 indices each.
+    pub measure: Vec<Vec<u32>>,
+    /// View along a lattice direction or onto a lattice plane.
+    pub view: Option<ViewDirection>,
+    /// After an offscreen run, the view rendered as this image file.
+    pub image: Option<PathBuf>,
+    /// The image's size (default: the offscreen size) and format (default:
+    /// from the file name).
+    pub image_size: Option<(u32, u32)>,
+    pub image_format: Option<ImageFormat>,
+    pub transparent: bool,
+    pub dpi: f32,
+}
+
+/// A lattice direction to look along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewDirection {
+    /// [u v w]: along u a + v b + w c.
+    Along([i32; 3]),
+    /// (h k l): along the plane's normal.
+    Normal([i32; 3]),
+}
+
+impl Args {
+    /// The image `--image` asks for, `size` pixels unless `--image-size`
+    /// says otherwise.
+    pub fn image_request(&self, size: (u32, u32)) -> Option<(PathBuf, ExportOptions)> {
+        let path = self.image.clone()?;
+        let (width, height) = self.image_size.unwrap_or(size);
+        let format = self.image_format.or_else(|| ImageFormat::from_path(&path))?;
+        let options = ExportOptions {
+            width,
+            height,
+            format,
+            transparent: self.transparent,
+            dpi: self.dpi,
+            marks: false,
+        };
+        Some((path, options))
+    }
+
+    /// The Cartesian direction `--along` or `--normal` asks to look along
+    /// (toward the viewer); none for molecules.
+    pub fn view_direction(&self, lattice: Option<&mergen3d_core::Lattice>) -> Option<glam::Vec3> {
+        let lattice = lattice?;
+        let direction = match self.view? {
+            ViewDirection::Along(uvw) => {
+                lattice.to_cartesian(glam::DVec3::from(uvw.map(f64::from)))
+            }
+            ViewDirection::Normal(hkl) => {
+                lattice.reciprocal().to_cartesian(glam::DVec3::from(hkl.map(f64::from)))
+            }
+        };
+        Some(direction.as_vec3())
+    }
+}
+
+/// Names `--show` accepts.
+/// Panels `--tab` brings to the front.
+pub const TABS: [&str; 5] = ["output", "atoms", "summary", "symmetry", "log"];
+
+pub const WINDOWS: [&str; 12] = [
+    "properties",
+    "atoms",
+    "bond-style",
+    "boundary",
+    "bonds",
+    "polyhedra",
+    "planes",
+    "vectors",
+    "measurements",
+    "orientation",
+    "phase",
+    "export",
+];
+
+impl Default for Args {
+    fn default() -> Self {
+        Self {
+            open: None,
+            more: Vec::new(),
+            supercell: [12; 3],
+            window_size: (1600, 900),
+            vsync: true,
+            benchmark_frames: None,
+            screenshot: None,
+            offscreen: None,
+            lighting: Lighting::Realistic,
+            style: AtomStyle::BallAndStick,
+            zoom: 1.0,
+            background: None,
+            select: None,
+            tab: None,
+            filter: None,
+            phases: Vec::new(),
+            save_project: None,
+            labels: LabelMode::Off,
+            boundary: None,
+            colors: ColorScheme::Jmol,
+            show: Vec::new(),
+            window_shot: None,
+            planes: Vec::new(),
+            hydrogen_bonds: false,
+            ellipsoids: None,
+            vectors: None,
+            measure: Vec::new(),
+            view: None,
+            image: None,
+            image_size: None,
+            image_format: None,
+            transparent: false,
+            dpi: 300.0,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "parsed once at start")]
+pub enum Command {
+    Run(Args),
+    Help,
+}
+
+pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
+    let mut parsed = Args::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--supercell" => parsed.supercell = parse_cells(&value("--supercell")?)?,
+            "--size" => parsed.window_size = parse_size(&value("--size")?)?,
+            "--no-vsync" => parsed.vsync = false,
+            "--benchmark" => {
+                let frames: u32 = parse_number(&value("--benchmark")?, "--benchmark")?;
+                if frames == 0 {
+                    bail!("--benchmark needs at least one frame");
+                }
+                parsed.benchmark_frames = Some(frames);
+            }
+            "--screenshot" => parsed.screenshot = Some(PathBuf::from(value("--screenshot")?)),
+            "--offscreen" => parsed.offscreen = Some(parse_size(&value("--offscreen")?)?),
+            "--lighting" => {
+                parsed.lighting = match value("--lighting")?.to_lowercase().as_str() {
+                    "realistic" => Lighting::Realistic,
+                    "classic" => Lighting::Classic,
+                    "stylized" => Lighting::Stylized,
+                    other => bail!("--lighting: `{other}` is not realistic, classic or stylized"),
+                }
+            }
+            "--style" => {
+                parsed.style = parse_style(&value("--style")?).context("--style")?;
+            }
+            "--background" => parsed.background = Some(parse_hex_color(&value("--background")?)?),
+            "--select" => parsed.select = Some(value("--select")?),
+            "--tab" => {
+                let tab = value("--tab")?.to_lowercase();
+                if !TABS.contains(&tab.as_str()) {
+                    bail!("--tab: `{tab}` is not one of {}", TABS.join(", "));
+                }
+                parsed.tab = Some(tab);
+            }
+            "--filter" => parsed.filter = Some(value("--filter")?),
+            "--phase" => parsed.phases.push(parse_phase(&value("--phase")?)?),
+            "--save-project" => {
+                parsed.save_project = Some(PathBuf::from(value("--save-project")?));
+            }
+            "--labels" => {
+                parsed.labels = match value("--labels")?.to_lowercase().as_str() {
+                    "off" => LabelMode::Off,
+                    "selected" => LabelMode::Selected,
+                    "all" => LabelMode::All,
+                    other => bail!("--labels: `{other}` is not off, selected or all"),
+                }
+            }
+            "--boundary" => parsed.boundary = Some(parse_range(&value("--boundary")?)?),
+            "--colors" => {
+                parsed.colors = match value("--colors")?.to_lowercase().as_str() {
+                    "jmol" => ColorScheme::Jmol,
+                    "rasmol" => ColorScheme::Rasmol,
+                    other => bail!("--colors: `{other}` is not jmol or rasmol"),
+                }
+            }
+            "--show" => {
+                let window = value("--show")?.to_lowercase();
+                if !WINDOWS.contains(&window.as_str()) {
+                    bail!("--show: `{window}` is not one of {}", WINDOWS.join(", "));
+                }
+                parsed.show.push(window);
+            }
+            "--window-shot" => parsed.window_shot = Some(PathBuf::from(value("--window-shot")?)),
+            "--image" => parsed.image = Some(PathBuf::from(value("--image")?)),
+            "--image-size" => {
+                let (w, h) = parse_size(&value("--image-size")?)?;
+                if w > MAX_SIDE || h > MAX_SIDE {
+                    bail!("--image-size: at most {MAX_SIDE} pixels a side");
+                }
+                parsed.image_size = Some((w, h));
+            }
+            "--image-format" => {
+                let text = value("--image-format")?;
+                parsed.image_format = Some(ImageFormat::parse(&text).with_context(|| {
+                    format!("--image-format: `{text}` is not png8, png16, tiff16 or exr")
+                })?);
+            }
+            "--transparent" => parsed.transparent = true,
+            "--dpi" => {
+                let dpi: f32 = parse_number(&value("--dpi")?, "--dpi")?;
+                if !(1.0..=100_000.0).contains(&dpi) {
+                    bail!("--dpi must be between 1 and 100000");
+                }
+                parsed.dpi = dpi;
+            }
+            "--plane" => parsed.planes.push(parse_plane(&value("--plane")?)?),
+            "--hbonds" => parsed.hydrogen_bonds = true,
+            "--ellipsoids" => {
+                let percent: f32 = parse_number(&value("--ellipsoids")?, "--ellipsoids")?;
+                if !(1.0..=99.0).contains(&percent) {
+                    bail!("--ellipsoids: the probability must be 1 to 99 %");
+                }
+                parsed.ellipsoids = Some(percent / 100.0);
+            }
+            "--vectors" => parsed.vectors = Some(parse_vectors(&value("--vectors")?)?),
+            "--measure" => {
+                let text = value("--measure")?;
+                let spheres: Vec<u32> = text
+                    .split(',')
+                    .map(|n| parse_number(n.trim(), "--measure"))
+                    .collect::<Result<_>>()?;
+                if !(2..=4).contains(&spheres.len()) {
+                    bail!("--measure takes 2, 3 or 4 sphere indices, e.g. 0,1");
+                }
+                parsed.measure.push(spheres);
+            }
+            "--along" => {
+                let uvw = parse_indices(&value("--along")?, "--along")?;
+                parsed.view = Some(ViewDirection::Along(uvw));
+            }
+            "--normal" => {
+                parsed.view =
+                    Some(ViewDirection::Normal(parse_indices(&value("--normal")?, "--normal")?));
+            }
+            "--zoom" => {
+                let zoom: f32 = parse_number(&value("--zoom")?, "--zoom")?;
+                if !(0.01..=100.0).contains(&zoom) {
+                    bail!("--zoom must be between 0.01 and 100");
+                }
+                parsed.zoom = zoom;
+            }
+            other if other.starts_with('-') => bail!("unknown option `{other}`\n\n{USAGE}"),
+            file if parsed.open.is_none() => parsed.open = Some(PathBuf::from(file)),
+            file => parsed.more.push(PathBuf::from(file)),
+        }
+    }
+    if parsed.screenshot.is_some()
+        && parsed.benchmark_frames.is_none()
+        && parsed.offscreen.is_none()
+    {
+        bail!("--screenshot is only used together with --benchmark or --offscreen");
+    }
+    if parsed.window_shot.is_some()
+        && (parsed.benchmark_frames.is_none() || parsed.offscreen.is_some())
+    {
+        bail!("--window-shot needs --benchmark in a window (not --offscreen)");
+    }
+    if let Some(path) = &parsed.image {
+        if parsed.offscreen.is_none() {
+            bail!("--image is only used together with --offscreen");
+        }
+        if parsed.image_format.is_none() && ImageFormat::from_path(path).is_none() {
+            bail!("--image: name the file .png, .tif or .exr, or give --image-format");
+        }
+    }
+    Ok(Command::Run(parsed))
+}
+
+fn parse_number<T: std::str::FromStr>(text: &str, name: &str) -> Result<T> {
+    text.parse().ok().with_context(|| format!("{name}: `{text}` is not a valid number"))
+}
+
+/// Parses `LO:HI`, e.g. `-1:2`, with LO < HI and a range of at most 100 cells.
+/// `1,1,1` or `1,-1,0:1.5`.
+fn parse_plane(text: &str) -> Result<([i32; 3], f64)> {
+    let (indices, at) = text.split_once(':').unwrap_or((text, "1"));
+    let hkl: Vec<i32> =
+        indices.split(',').map(|n| parse_number(n.trim(), "--plane")).collect::<Result<_>>()?;
+    let Ok(hkl) = <[i32; 3]>::try_from(hkl) else {
+        bail!("--plane needs three indices h,k,l, e.g. 1,1,0");
+    };
+    if hkl == [0; 3] {
+        bail!("--plane: (0 0 0) is no plane");
+    }
+    Ok((hkl, parse_number(at.trim(), "--plane")?))
+}
+
+/// `1,1,0`: three integers, not all zero.
+fn parse_indices(text: &str, name: &str) -> Result<[i32; 3]> {
+    let values: Vec<i32> =
+        text.split(',').map(|n| parse_number(n.trim(), name)).collect::<Result<_>>()?;
+    let Ok(indices) = <[i32; 3]>::try_from(values) else {
+        bail!("{name} needs three integers, e.g. 1,1,0");
+    };
+    if indices == [0; 3] {
+        bail!("{name}: 0,0,0 is no direction");
+    }
+    Ok(indices)
+}
+
+/// `moments`, `forces:2.5`: a column and an optional scale.
+fn parse_vectors(text: &str) -> Result<(String, Option<f64>)> {
+    let (name, scale) = match text.split_once(':') {
+        Some((name, scale)) => (name, Some(parse_number::<f64>(scale.trim(), "--vectors")?)),
+        None => (text, None),
+    };
+    if scale.is_some_and(|s| !(s > 0.0 && s.is_finite())) {
+        bail!("--vectors: the scale must be positive");
+    }
+    let name = match name.trim() {
+        "" => bail!("--vectors needs a column name, e.g. moments or forces"),
+        "moments" => mergen3d_io::columns::MAGNETIC_MOMENT,
+        other => other,
+    };
+    Ok((name.to_owned(), scale))
+}
+
+fn parse_range(text: &str) -> Result<(f64, f64)> {
+    let (lo, hi) = text
+        .split_once(':')
+        .with_context(|| format!("--boundary: `{text}` is not LO:HI, like -1:2"))?;
+    let lo: f64 = parse_number(lo.trim(), "--boundary")?;
+    let hi: f64 = parse_number(hi.trim(), "--boundary")?;
+    if !(lo < hi && hi - lo <= 100.0) {
+        bail!("--boundary: `{text}` needs LO < HI, at most 100 apart");
+    }
+    Ok((lo, hi))
+}
+
+/// Parses `N` (N × N × N cells) or `AxBxC`, e.g. `2x4x3`.
+fn parse_cells(text: &str) -> Result<Cells> {
+    let counts: Vec<&str> = text.split(['x', 'X', '×']).map(str::trim).collect();
+    let counts: Vec<u32> =
+        counts.iter().map(|n| parse_number(n, "--supercell")).collect::<Result<_>>()?;
+    let cells = match counts[..] {
+        [n] => [n; 3],
+        [a, b, c] => [a, b, c],
+        _ => bail!("--supercell: `{text}` is neither N nor AxBxC (like 2x4x3)"),
+    };
+    if cells.iter().any(|n| !(1..=MAX_SUPERCELL).contains(n)) {
+        bail!("--supercell: each count must be between 1 and {MAX_SUPERCELL}");
+    }
+    Ok(cells)
+}
+
+/// Parses `RRGGBB` (an optional leading `#` is allowed).
+fn parse_hex_color(text: &str) -> Result<[u8; 3]> {
+    let hex = text.trim_start_matches('#');
+    let channel = |i: usize| {
+        hex.get(i..i + 2)
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            .with_context(|| format!("--background: `{text}` is not a color like ffffff"))
+    };
+    if hex.len() != 6 {
+        bail!("--background: `{text}` is not a color like ffffff");
+    }
+    Ok([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// Parses `WIDTHxHEIGHT`, e.g. `2560x1440`.
+fn parse_size(text: &str) -> Result<(u32, u32)> {
+    let (w, h) = text
+        .split_once(['x', 'X'])
+        .with_context(|| format!("`{text}` is not a size like 1920x1080"))?;
+    let w: u32 = parse_number(w, "width")?;
+    let h: u32 = parse_number(h, "height")?;
+    if w == 0 || h == 0 || w > 16384 || h > 16384 {
+        bail!("size {w}x{h} is out of range (1..=16384)");
+    }
+    Ok((w, h))
+}
+
+/// A structure drawn over the first, from `--phase`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhaseArg {
+    pub path: PathBuf,
+    /// Fractional coordinates of the first cell (Å without one).
+    pub origin: [f64; 3],
+    pub style: Option<AtomStyle>,
+}
+
+/// `FILE[@X,Y,Z][:STYLE]`: a file, where its origin goes and its style.
+fn parse_phase(text: &str) -> Result<PhaseArg> {
+    // A colon belongs to the path (C:\...) unless a style follows it.
+    let (text, style) = match text.rsplit_once(':') {
+        Some((rest, name)) => match parse_style(name) {
+            Ok(style) => (rest, Some(style)),
+            Err(_) => (text, None),
+        },
+        None => (text, None),
+    };
+    if let Some((file, at)) = text.rsplit_once('@') {
+        let numbers: Vec<f64> = at
+            .split(',')
+            .map(|n| n.trim().parse::<f64>())
+            .collect::<Result<_, _>>()
+            .unwrap_or_default();
+        if let [x, y, z] = numbers[..] {
+            return Ok(PhaseArg { path: PathBuf::from(file), origin: [x, y, z], style });
+        }
+        if !file.is_empty() && at.contains(',') {
+            bail!("--phase: `{at}` is not a position X,Y,Z, e.g. a.cif@0.5,0,0");
+        }
+    }
+    Ok(PhaseArg { path: PathBuf::from(text), origin: [0.0; 3], style })
+}
+
+fn parse_style(name: &str) -> Result<AtomStyle> {
+    AtomStyle::from_name(name)
+        .with_context(|| format!("`{name}` is not ball, space, poly, wire or stick"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(args: &[&str]) -> Result<Command> {
+        parse(args.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn no_arguments_gives_defaults() {
+        assert_eq!(run(&[]).unwrap(), Command::Run(Args::default()));
+    }
+
+    #[test]
+    fn planes_and_hydrogen_bonds_parse() {
+        let Command::Run(args) =
+            run(&["--plane", "1,1,1:1.5", "--plane", "1, -1, 0", "--hbonds", "--style", "poly"])
+                .unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.planes, [([1, 1, 1], 1.5), ([1, -1, 0], 1.0)]);
+        assert!(args.hydrogen_bonds);
+        assert_eq!(args.style, AtomStyle::Polyhedral);
+        let Command::Run(args) = run(&["--ellipsoids", "30"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.ellipsoids, Some(0.3));
+        assert!(run(&["--ellipsoids", "100"]).is_err());
+        assert!(run(&["--plane", "0,0,0"]).is_err());
+        assert!(run(&["--plane", "1,1"]).is_err());
+        assert!(run(&["--plane", "1,1,1:x"]).is_err());
+        let Command::Run(args) = run(&["--vectors", "moments"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.vectors, Some(("magnetic_moment".to_owned(), None)));
+        let Command::Run(args) = run(&["--vectors", "forces:2.5"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.vectors, Some(("forces".to_owned(), Some(2.5))));
+        assert!(run(&["--vectors", "forces:-1"]).is_err());
+        assert!(run(&["--vectors", ":1"]).is_err());
+        let Command::Run(args) =
+            run(&["--measure", "0,1", "--measure", "3, 4, 5", "--normal", "1,1,1"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.measure, [vec![0, 1], vec![3, 4, 5]]);
+        assert_eq!(args.view, Some(ViewDirection::Normal([1, 1, 1])));
+        let cubic =
+            mergen3d_core::Lattice::from_parameters(mergen3d_core::LatticeParameters::cubic(4.0))
+                .unwrap();
+        let normal = args.view_direction(Some(&cubic)).unwrap();
+        assert!((normal.normalize() - glam::Vec3::ONE.normalize()).length() < 1e-6);
+        assert!(run(&["--measure", "1"]).is_err());
+        assert!(run(&["--measure", "1,2,3,4,5"]).is_err());
+        assert!(run(&["--along", "0,0,0"]).is_err());
+        assert!(run(&["--along", "1,0"]).is_err());
+    }
+
+    #[test]
+    fn benchmark_options_parse() {
+        let Command::Run(args) = run(&[
+            "--supercell",
+            "59",
+            "--benchmark",
+            "600",
+            "--no-vsync",
+            "--screenshot",
+            "a.png",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.supercell, [59; 3]);
+        assert_eq!(args.benchmark_frames, Some(600));
+        assert!(!args.vsync);
+        assert_eq!(args.screenshot, Some(PathBuf::from("a.png")));
+    }
+
+    #[test]
+    fn look_options_parse() {
+        let Command::Run(args) =
+            run(&["--lighting", "Stylized", "--style", "stick", "--zoom", "2.5"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.lighting, Lighting::Stylized);
+        assert_eq!(args.style, AtomStyle::Stick);
+        assert_eq!(args.zoom, 2.5);
+        assert!(run(&["--lighting", "flat"]).is_err());
+        assert!(run(&["--style", "cartoon"]).is_err());
+        assert!(run(&["--zoom", "0"]).is_err());
+        let Command::Run(args) = run(&["--background", "#FF8000"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.background, Some([255, 128, 0]));
+        assert!(run(&["--background", "fff"]).is_err());
+        assert!(run(&["--background", "gg0000"]).is_err());
+        let Command::Run(args) = run(&["--tab", "Symmetry", "--filter", "O z>0.5"]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            (args.tab.as_deref(), args.filter.as_deref()),
+            (Some("symmetry"), Some("O z>0.5"))
+        );
+        assert!(run(&["--tab", "nowhere"]).is_err());
+        let Command::Run(args) = run(&["--select", "Ti1", "--labels", "Selected"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!((args.select.as_deref(), args.labels), (Some("Ti1"), LabelMode::Selected));
+        assert!(run(&["--labels", "some"]).is_err());
+    }
+
+    #[test]
+    fn drawing_options_parse() {
+        let Command::Run(args) = run(&[
+            "--boundary",
+            "-1:2",
+            "--colors",
+            "RasMol",
+            "--show",
+            "bonds",
+            "--show",
+            "boundary",
+            "--benchmark",
+            "5",
+            "--window-shot",
+            "w.png",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.boundary, Some((-1.0, 2.0)));
+        assert_eq!(args.colors, ColorScheme::Rasmol);
+        assert_eq!(args.show, ["bonds", "boundary"]);
+        assert_eq!(args.window_shot, Some(PathBuf::from("w.png")));
+        assert!(run(&["--boundary", "2:1"]).is_err());
+        assert!(run(&["--boundary", "0:101"]).is_err());
+        assert!(run(&["--boundary", "1"]).is_err());
+        assert!(run(&["--colors", "pastel"]).is_err());
+        assert!(run(&["--show", "settings"]).is_err());
+        assert!(run(&["--window-shot", "w.png"]).is_err(), "needs --benchmark");
+    }
+
+    #[test]
+    fn a_file_argument_opens_it() {
+        let Command::Run(args) = run(&["--no-vsync", "dir/SrTiO3.cif.gz"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.open, Some(PathBuf::from("dir/SrTiO3.cif.gz")));
+        assert!(!args.vsync);
+    }
+
+    #[test]
+    fn sizes_parse_and_validate() {
+        assert_eq!(parse_size("2560x1440").unwrap(), (2560, 1440));
+        assert_eq!(parse_size("800X600").unwrap(), (800, 600));
+        assert!(parse_size("0x10").is_err());
+        assert!(parse_size("1920").is_err());
+    }
+
+    #[test]
+    fn supercells_take_one_or_three_counts() {
+        assert_eq!(parse_cells("12").unwrap(), [12; 3]);
+        assert_eq!(parse_cells("2x4x3").unwrap(), [2, 4, 3]);
+        assert_eq!(parse_cells("2X4X3").unwrap(), [2, 4, 3]);
+        assert_eq!(parse_cells("2×4×3").unwrap(), [2, 4, 3]);
+        assert!(parse_cells("2x4").is_err());
+        assert!(parse_cells("2x0x3").is_err());
+        assert!(parse_cells("2x4x121").is_err());
+        assert!(parse_cells("ax4x3").is_err());
+    }
+
+    #[test]
+    fn bad_input_is_rejected() {
+        assert!(run(&["--supercell", "0"]).is_err());
+        assert!(run(&["--supercell"]).is_err());
+        assert!(run(&["--frobnicate"]).is_err());
+        let Command::Run(args) = run(&["a.cif", "b.cif", "c.xyz"]).unwrap() else { panic!() };
+        assert_eq!(args.open, Some(PathBuf::from("a.cif")));
+        assert_eq!(args.more, [PathBuf::from("b.cif"), PathBuf::from("c.xyz")]);
+        let Command::Run(args) = run(&[
+            "a.cif",
+            "--phase",
+            "b.cif@0.5,0,0.25:space",
+            "--phase",
+            "c@home.cif",
+            "--phase",
+            "C:\\x\\d.cif:wire",
+        ])
+        .unwrap() else {
+            panic!("a run")
+        };
+        let phase =
+            |path: &str, origin, style| PhaseArg { path: PathBuf::from(path), origin, style };
+        assert_eq!(
+            args.phases,
+            [
+                phase("b.cif", [0.5, 0.0, 0.25], Some(AtomStyle::SpaceFilling)),
+                phase("c@home.cif", [0.0; 3], None),
+                phase("C:\\x\\d.cif", [0.0; 3], Some(AtomStyle::Wireframe)),
+            ]
+        );
+        assert!(run(&["a.cif", "--phase", "b.cif@0.5,x,0"]).is_err());
+        assert!(run(&["--screenshot", "x.png"]).is_err());
+        assert_eq!(run(&["--help"]).unwrap(), Command::Help);
+    }
+}

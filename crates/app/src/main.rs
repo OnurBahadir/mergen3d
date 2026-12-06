@@ -1,0 +1,49 @@
+//! MERGEN3D: Molecular & Electronic Rendering Graphics Engine.
+
+mod app;
+mod bench;
+mod cli;
+mod export;
+mod logging;
+mod measure;
+mod palette;
+mod phases;
+mod picking;
+mod planes;
+mod polyhedra;
+mod project;
+mod scene;
+mod selection;
+mod symmetry;
+mod ui;
+mod vectors;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args = match cli::parse(std::env::args().skip(1)) {
+        Ok(cli::Command::Run(args)) => args,
+        Ok(cli::Command::Help) => {
+            print!("{}", cli::USAGE);
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("error: {error:#}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let logs = logging::init();
+    tracing::info!("MERGEN3D {}", env!("CARGO_PKG_VERSION"));
+    let result = match args.offscreen {
+        Some(size) => bench::run_offscreen(&args, size),
+        None => app::run(args, logs),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!("{error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}

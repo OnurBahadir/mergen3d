@@ -1,0 +1,20 @@
+//! MERGEN3D core data model: elements, lattices, symmetry operations,
+//! structures and undoable edits. Has no GUI or GPU dependencies.
+
+pub mod bonds;
+pub mod demo;
+pub mod display;
+pub mod edit;
+pub mod element;
+pub mod lattice;
+pub mod structure;
+pub mod symop;
+
+pub use bonds::{BondRule, BondRules, FoundBond, default_pair, explicit_bonds, find_bonds};
+pub use element::{ColorScheme, Element};
+pub use lattice::{Lattice, LatticeError, LatticeParameters};
+pub use structure::{
+    Atoms, Bond, BondOrder, Column, ColumnData, DeclaredSymmetry, ExpandOptions, Site, Structure,
+    StructureError,
+};
+pub use symop::SymOp;

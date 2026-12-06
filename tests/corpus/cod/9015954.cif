@@ -1,0 +1,261 @@
+#------------------------------------------------------------------------------
+#$Date: 2024-05-29 16:00:33 +0200 (Wed 29 de May de 2024) $
+#$Revision: 292100 $
+#$URL: svn://www.crystallography.net/cod/cif/9/01/59/9015954.cif $
+#------------------------------------------------------------------------------
+#
+# This file is available in the Crystallography Open Database (COD),
+# http://www.crystallography.net/. The original data for this entry
+# were provided the American Mineralogist Crystal Structure Database,
+# http://rruff.geo.arizona.edu/AMS/amcsd.php
+#
+# The file may be used within the scientific community so long as
+# proper attribution is given to the journal article from which the
+# data were obtained.
+#
+data_9015954
+loop_
+_publ_author_name
+'Groult, D.'
+'Michel, C.'
+'Raveau, B.'
+_publ_section_title
+;
+ Sur de Nouveaux Pyrochlores ASbWO6 (A = (H3O), (NH4) et
+ AgSbWO6(H2O)
+ _cod_database_code 1001062
+;
+_journal_name_full               'Journal of Inorganic and Nuclear Chemistry'
+_journal_page_first              3095
+_journal_page_last               3101
+_journal_paper_doi               10.1016/0022-1902(73)80007-7
+_journal_volume                  35
+_journal_year                    1973
+_chemical_formula_sum            'O7 Sb W'
+_space_group_IT_number           227
+_symmetry_space_group_name_Hall  '-F 4vw 2vw 3'
+_symmetry_space_group_name_H-M   'F d -3 m :2'
+_cell_angle_alpha                90
+_cell_angle_beta                 90
+_cell_angle_gamma                90
+_cell_length_a                   10.278
+_cell_length_b                   10.278
+_cell_length_c                   10.278
+_cell_formula_units_Z            8
+_cell_volume                     1085.740
+_database_code_amcsd             0013030
+_exptl_crystal_density_diffrn    5.109
+_cod_duplicate_entry             1001062
+_cod_original_sg_symbol_H-M      'F d 3 m'
+_cod_original_formula_sum        '(Sb W) O7'
+_cod_database_code               9015954
+_amcsd_formula_title             'H3 O7 Sb W'
+loop_
+_space_group_symop_operation_xyz
+x,y,z
+x,1/2+y,1/2+z
+1/2+x,y,1/2+z
+1/2+x,1/2+y,z
+3/4+z,1/2-x,1/4+y
+3/4+z,-x,3/4+y
+1/4+z,1/2-x,3/4+y
+1/4+z,-x,1/4+y
+3/4-y,1/2+z,1/4-x
+3/4-y,+z,3/4-x
+1/4-y,1/2+z,3/4-x
+1/4-y,+z,1/4-x
+3/4+x,1/2-y,1/4+z
+3/4+x,-y,3/4+z
+1/4+x,1/2-y,3/4+z
+1/4+x,-y,1/4+z
+3/4-z,1/2+x,1/4-y
+3/4-z,+x,3/4-y
+1/4-z,1/2+x,3/4-y
+1/4-z,+x,1/4-y
+3/4+y,1/2-z,1/4+x
+3/4+y,-z,3/4+x
+1/4+y,1/2-z,3/4+x
+1/4+y,-z,1/4+x
+3/4-x,1/2+y,1/4-z
+3/4-x,+y,3/4-z
+1/4-x,1/2+y,3/4-z
+1/4-x,+y,1/4-z
+1/2+x,3/4-z,1/4-y
+1/2+x,1/4-z,3/4-y
++x,3/4-z,3/4-y
++x,1/4-z,1/4-y
+1/2-z,3/4+y,1/4+x
+1/2-z,1/4+y,3/4+x
+-z,3/4+y,3/4+x
+-z,1/4+y,1/4+x
+1/2+y,3/4-x,1/4-z
+1/2+y,1/4-x,3/4-z
++y,3/4-x,3/4-z
++y,1/4-x,1/4-z
+1/2-x,3/4+z,1/4+y
+1/2-x,1/4+z,3/4+y
+-x,3/4+z,3/4+y
+-x,1/4+z,1/4+y
+1/2+z,3/4-y,1/4-x
+1/2+z,1/4-y,3/4-x
++z,3/4-y,3/4-x
++z,1/4-y,1/4-x
+1/2-y,3/4+x,1/4+z
+1/2-y,1/4+x,3/4+z
+-y,3/4+x,3/4+z
+-y,1/4+x,1/4+z
+x,1/2+z,1/2+y
+x,+z,+y
+1/2+x,1/2+z,+y
+1/2+x,+z,1/2+y
+-z,1/2-y,1/2-x
+-z,-y,-x
+1/2-z,1/2-y,-x
+1/2-z,-y,1/2-x
+y,1/2+x,1/2+z
+y,+x,+z
+1/2+y,1/2+x,+z
+1/2+y,+x,1/2+z
+-x,1/2-z,1/2-y
+-x,-z,-y
+1/2-x,1/2-z,-y
+1/2-x,-z,1/2-y
+z,1/2+y,1/2+x
+z,+y,+x
+1/2+z,1/2+y,+x
+1/2+z,+y,1/2+x
+-y,1/2-x,1/2-z
+-y,-x,-z
+1/2-y,1/2-x,-z
+1/2-y,-x,1/2-z
+3/4+z,1/4+x,1/2-y
+3/4+z,3/4+x,-y
+1/4+z,1/4+x,-y
+1/4+z,3/4+x,1/2-y
+3/4-y,1/4-z,1/2+x
+3/4-y,3/4-z,+x
+1/4-y,1/4-z,+x
+1/4-y,3/4-z,1/2+x
+3/4+x,1/4+y,1/2-z
+3/4+x,3/4+y,-z
+1/4+x,1/4+y,-z
+1/4+x,3/4+y,1/2-z
+3/4-z,1/4-x,1/2+y
+3/4-z,3/4-x,+y
+1/4-z,1/4-x,+y
+1/4-z,3/4-x,1/2+y
+3/4+y,1/4+z,1/2-x
+3/4+y,3/4+z,-x
+1/4+y,1/4+z,-x
+1/4+y,3/4+z,1/2-x
+3/4-x,1/4-y,1/2+z
+3/4-x,3/4-y,+z
+1/4-x,1/4-y,+z
+1/4-x,3/4-y,1/2+z
+-z,3/4+x,3/4+y
+-z,1/4+x,1/4+y
+1/2-z,3/4+x,1/4+y
+1/2-z,1/4+x,3/4+y
+y,3/4-z,3/4-x
+y,1/4-z,1/4-x
+1/2+y,3/4-z,1/4-x
+1/2+y,1/4-z,3/4-x
+-x,3/4+y,3/4+z
+-x,1/4+y,1/4+z
+1/2-x,3/4+y,1/4+z
+1/2-x,1/4+y,3/4+z
+z,3/4-x,3/4-y
+z,1/4-x,1/4-y
+1/2+z,3/4-x,1/4-y
+1/2+z,1/4-x,3/4-y
+-y,3/4+z,3/4+x
+-y,1/4+z,1/4+x
+1/2-y,3/4+z,1/4+x
+1/2-y,1/4+z,3/4+x
+x,3/4-y,3/4-z
+x,1/4-y,1/4-z
+1/2+x,3/4-y,1/4-z
+1/2+x,1/4-y,3/4-z
+1/4-x,1/2+z,3/4-y
+1/4-x,+z,1/4-y
+3/4-x,1/2+z,1/4-y
+3/4-x,+z,3/4-y
+1/4+z,1/2-y,3/4+x
+1/4+z,-y,1/4+x
+3/4+z,1/2-y,1/4+x
+3/4+z,-y,3/4+x
+1/4-y,1/2+x,3/4-z
+1/4-y,+x,1/4-z
+3/4-y,1/2+x,1/4-z
+3/4-y,+x,3/4-z
+1/4+x,1/2-z,3/4+y
+1/4+x,-z,1/4+y
+3/4+x,1/2-z,1/4+y
+3/4+x,-z,3/4+y
+1/4-z,1/2+y,3/4-x
+1/4-z,+y,1/4-x
+3/4-z,1/2+y,1/4-x
+3/4-z,+y,3/4-x
+1/4+y,1/2-x,3/4+z
+1/4+y,-x,1/4+z
+3/4+y,1/2-x,1/4+z
+3/4+y,-x,3/4+z
+3/4-x,3/4-z,y
+3/4-x,1/4-z,1/2+y
+1/4-x,3/4-z,1/2+y
+1/4-x,1/4-z,y
+3/4+z,3/4+y,-x
+3/4+z,1/4+y,1/2-x
+1/4+z,3/4+y,1/2-x
+1/4+z,1/4+y,-x
+3/4-y,3/4-x,z
+3/4-y,1/4-x,1/2+z
+1/4-y,3/4-x,1/2+z
+1/4-y,1/4-x,z
+3/4+x,3/4+z,-y
+3/4+x,1/4+z,1/2-y
+1/4+x,3/4+z,1/2-y
+1/4+x,1/4+z,-y
+3/4-z,3/4-y,x
+3/4-z,1/4-y,1/2+x
+1/4-z,3/4-y,1/2+x
+1/4-z,1/4-y,x
+3/4+y,3/4+x,-z
+3/4+y,1/4+x,1/2-z
+1/4+y,3/4+x,1/2-z
+1/4+y,1/4+x,-z
+-z,-x,-y
+-z,1/2-x,1/2-y
+1/2-z,-x,1/2-y
+1/2-z,1/2-x,-y
+y,z,x
+y,1/2+z,1/2+x
+1/2+y,z,1/2+x
+1/2+y,1/2+z,x
+-x,-y,-z
+-x,1/2-y,1/2-z
+1/2-x,-y,1/2-z
+1/2-x,1/2-y,-z
+z,x,y
+z,1/2+x,1/2+y
+1/2+z,x,1/2+y
+1/2+z,1/2+x,y
+-y,-z,-x
+-y,1/2-z,1/2-x
+1/2-y,-z,1/2-x
+1/2-y,1/2-z,-x
+loop_
+_atom_site_label
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+Sb1 0.00000 0.00000 0.00000 0.50000
+W1 0.00000 0.00000 0.00000 0.50000
+O1 0.37500 0.37500 0.37500 1.00000
+O2 0.32700 0.12500 0.12500 1.00000
+loop_
+_cod_related_entry_id
+_cod_related_entry_database
+_cod_related_entry_code
+1 AMCSD 0013030

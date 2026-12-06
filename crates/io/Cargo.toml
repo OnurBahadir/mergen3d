@@ -1,0 +1,32 @@
+[package]
+name = "mergen3d-io"
+description = "MERGEN3D file formats: CIF, POSCAR, XYZ/extXYZ, PDB, MOL/SDF, compressed files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+mergen3d-core.workspace = true
+mergen3d-symmetry.workspace = true
+glam.workspace = true
+thiserror.workspace = true
+flate2.workspace = true
+bzip2.workspace = true
+lzma-rust2.workspace = true
+ruzstd.workspace = true
+crc32fast.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "formats"
+harness = false
+
+[lints]
+workspace = true

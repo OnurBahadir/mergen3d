@@ -1,0 +1,318 @@
+# MERGEN3D
+
+[![CI](https://github.com/OnurBahadir/mergen3d/actions/workflows/ci.yml/badge.svg)](https://github.com/OnurBahadir/mergen3d/actions/workflows/ci.yml)
+
+**Molecular & Electronic Rendering Graphics Engine**: a fast 3D program for crystal
+structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
+morphologies. Written in Rust on wgpu and egui. It aims well beyond VESTA in speed and
+visual quality.
+
+> **Status: Phase 3 (crystallographic display) done: v0.1. Phase 4 (volumetric data) is next.** MERGEN3D opens and
+> saves CIF, POSCAR, XYZ/extended XYZ, PDB and MOL/SDF files, detects the space group and
+> Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
+> partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
+> million atoms. It adds coordination polyhedra, displacement ellipsoids, lattice planes,
+> hydrogen bonds, vectors on atoms (forces, magnetic moments), and distance, angle and
+> dihedral measurements; transparent surfaces blend without sorting. Atoms can be picked,
+> selected (also by lasso, element, site, Wyckoff position or symmetry equivalence), hidden
+> and labelled. An Atoms table lists millions of atoms, and Summary and Symmetry panels
+> describe the structure. Structures open in tabs, phases can be drawn over one another, a
+> tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
+> it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
+> and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
+
+![MERGEN3D window: a SrTiO3 supercell with the Ti atoms selected and labelled](docs/images/window.png)
+
+The interface has its own look, "Instrument": graphite panels with hairline borders, a cyan
+accent, and Å rulers, readouts and an axis compass around the 3D view. The panels dock and
+can be dragged around. Controls for features that are not built yet are shown greyed out;
+their tooltips name the phase that brings them.
+
+## Build and run
+
+Requires Rust 1.100+ and a GPU with Vulkan, DirectX 12 or Metal.
+
+```sh
+cargo run --release -p mergen3d                    # 12x12x12 demo (8,640 atoms)
+cargo run --release -p mergen3d -- --supercell 59  # 1,026,895 atoms
+cargo run --release -p mergen3d -- --supercell 2x4x3  # 2 x 4 x 3 cells along a, b, c
+cargo run --release -p mergen3d -- quartz.cif      # open a file
+```
+
+The **Demo supercell** section of the left panel rebuilds the demo with its own count along
+each axis; tick **a = b = c** to change all three together.
+
+`mergen3d --help` lists every option. Among them: `--lighting realistic|classic|stylized`,
+`--style ball|space|wire|stick`, `--boundary -1:2`, `--colors jmol|rasmol`,
+`--select Ti1 --labels selected`, `--background ffffff` and `--zoom 1.5`. Phase 3a adds
+`--style poly`, `--plane 1,1,1:1.5`, `--hbonds`, `--ellipsoids 50`, `--vectors moments`,
+`--measure 3,0,5` (sphere indices), `--along 1,1,0` and `--normal 1,1,1`. Phase 3b adds
+several files at once (each in a tab), `--tab atoms`, `--filter 'O z>0.5'`,
+`--phase water.xyz@0.5,0.5,1:space`, `--save-project out.mergen`, `--show phase` and
+`--image out.png --image-size 7680x4320` (with `--offscreen`).
+
+On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
+
+### Files
+
+Open files with **File → Open** (`Ctrl+O`), the **+** of the tab strip, by dropping them on
+the window, or by naming them on the command line. Each file opens in a tab of its own, and
+each structure of a CIF with several data blocks too (up to 16). **File → Save Structure As**
+(`Ctrl+Shift+S`) writes the structure in the format its extension names; **File → Save
+Project** (`Ctrl+S`) saves the tab as a project (see [Projects](#projects)).
+
+| Format | Extensions | Read | Write |
+|---|---|---|---|
+| CIF 1.1 (and CIF 2.0 syntax) | `.cif` `.mcif` | symmetry from the operation list, Hall or H-M symbol, or IT number; mixed sites; U/B; aniso | asymmetric unit with operations, else P1 |
+| VASP POSCAR/CONTCAR | `.vasp` `.poscar`, `POSCAR*` `CONTCAR*` | VASP 4 and 5, selective dynamics, negative or per-axis scale | VASP 5, Direct |
+| XYZ / extended XYZ | `.xyz` `.extxyz` | several frames; `Lattice`, `pbc`, `Properties` arrays, info keys | extended XYZ |
+| PDB | `.pdb` `.ent` | `CRYST1`, `ATOM`/`HETATM` fields, `MODEL`s, `CONECT`, hybrid-36 serials | same |
+| MDL Molfile / SD file | `.mol` `.sdf` `.sd` | V2000 and V3000, bonds, charges, SD data items | V2000 (V3000 over 999 atoms) |
+
+Any of these may be compressed with gzip, xz, bzip2 or zstd (`quartz.cif.gz`); compression is
+recognized on reading and applied on writing when the name ends in `.gz`, `.xz`, `.bz2` or
+`.zst`. Files whose name says nothing are recognized by their content. Reader notes (skipped
+rows, assumed values) go to the Log panel.
+
+### Display
+
+- **Styles:** ball & stick, space filling, wireframe and stick (keys `1` `2` `4` `5`).
+  Sites with partial occupancy are drawn as pie-sliced spheres.
+- **Lighting** (Style panel, or **Properties → General**):
+  - *Realistic*: physically based light from a generated studio environment, ambient
+    occlusion, soft shadows, AgX tone mapping.
+  - *Classic*: Phong shading without shadows.
+  - *Stylized*: banded toon shading with contour lines.
+
+  Ambient occlusion, shadows, outlines, exposure, line width and temporal anti-aliasing
+  can be adjusted. Still views keep refining for 32 frames.
+- **Properties → Atoms:** radius scale, color scheme (Jmol or RasMol CPK), and the color
+  and radius of each element. **Properties → Bonds:** bond radius.
+- **Boundary** (Style panel or **Objects → Boundary**): the range of fractional coordinates
+  drawn, and what is added beyond it: nothing, bonded neighbours, or whole molecules.
+- **Bonds** (the *Bonds* row of the Objects table, or **Edit → Bonds**): for every element
+  pair of the structure, whether it bonds and over which distances, where the rule comes
+  from, and how many bonds were found at which lengths. Default rules: a pair table (bond
+  lengths after Allen et al. 1987; metal–oxygen ranges from bond-valence parameters of Brese
+  & O'Keeffe 1991), else covalent radii r₁ + r₂ + 0.4 Å, with no metal–metal bonds when
+  anions are present. Bonds a file lists (MOL/SDF, PDB `CONECT`) are used as they are.
+- **Labels:** off, on the selected atoms, or on all atoms (up to 20,000).
+- **Polyhedra** (*Polyhedral* style, key `3`, or **Objects → Polyhedra**): convex hulls of
+  the ligands bonded to each center, translucent, with their true face edges. Centers are
+  switched on per element; by default cations bonded to anions. The hover card gives the
+  coordination, shape, volume, mean bond length, distortion index (Baur 1974) and quadratic
+  elongation (Robinson et al. 1971).
+- **Displacement ellipsoids** (**Properties → Atoms**): ORTEP-style ellipsoids from the
+  file's anisotropic U or B, turned by the symmetry operation of each copy, at a chosen
+  probability (50 % by default); isotropic atoms are spheres of their U_iso.
+- **Lattice planes** (**Objects → Lattice Planes**): any number of (h k l) planes cut to
+  the boundary, each at its own spacing, color and opacity, with d listed.
+- **Hydrogen bonds** (**Edit → Bonds**): D–H···A with D, A ∈ {N, O, F}, H···A ≤ 2.5 Å and an
+  angle of at least 120°, drawn as dashed lines.
+- **Vectors** (**Objects → Vectors**): arrows on atoms from any three-component column
+  (`forces` of extended XYZ, magnetic moments of `.mcif` files) or set by hand on the
+  selected atoms, in Cartesian or crystal-axis components. Moments follow the magnetic
+  operations, time reversal included, and sit centered on their atom. Length, radius,
+  color and anchor can be set; the hover card gives the components and length.
+- **Measurements** (tools `D` `A` `E`, **Objects → Measurements**): distances, angles and
+  dihedral angles stay in the scene as dashed lines with their values, are listed,
+  copied and removed in their window, and follow their atoms when the boundary changes.
+- **Transparency:** polyhedra and planes are blended order-independently (weighted
+  blended OIT, McGuire & Bavoil 2013) before anti-aliasing; clicks reach the atoms behind
+  them.
+- **Orientation** (**Objects → Orientation**): look along a lattice direction [u v w] or onto
+  a plane (h k l).
+
+### Panels and tabs
+
+Next to Output and Log, the bottom panel has three more tabs:
+
+- **Atoms:** every atom in one table: site, element, fractional and Cartesian coordinates,
+  occupancy, Wyckoff letter, and up to four per-atom columns of the file. Only the rows in
+  view are laid out, so a million rows scroll smoothly. Click a header to sort, again to
+  reverse. The filter takes names and row ranges, which widen it (`Ti O1`, `#1-100`), and
+  conditions, which narrow it (`z>0.5` fractional, `Z<=3` in Å, `occ<1`). Clicking a row
+  selects the atom in the 3D view (`Shift` a range, `Ctrl` toggles, double click centers
+  on it); atoms selected in the view are marked in the table. **COPY** copies the rows as
+  tab-separated text, **SELECT** selects the rows shown.
+- **Summary:** title, file, formula and Z, space group, cell, volume, density and atom
+  counts.
+- **Symmetry:** space-group symbols (short and full Hermann–Mauguin, Hall), crystal system,
+  class and Bravais lattice, the Wyckoff positions occupied with their site symmetry, and
+  every operation with what it does in space (rotation axis, mirror, glide, screw, center).
+
+Each tab of the document strip keeps its own view: camera, style, colors, lighting,
+selection, hidden atoms, phases and objects. A new tab starts with the settings of the one
+shown. Only the shown tab is on the GPU; switching uploads it again (26 ms for a million
+atoms and 3.7 million bonds). `Ctrl+Tab` and `Ctrl+Shift+Tab` (or `Ctrl+PageDown` and
+`Ctrl+PageUp`) switch tabs, `Ctrl+W` closes one.
+
+![Atoms table filtered to 100,949 of 1,026,895 atoms](docs/images/window-atoms.png)
+
+### Phases
+
+**ADD PHASE...** in **Objects → Phases** (or `--phase` on the command line) draws another
+structure in the same scene. The **Phase** window places it as VESTA does: a direction
+[uvw] of the phase lies along a direction of the first structure, a second direction of the
+phase turns toward a second direction of the first, and the phase's origin sits at
+fractional coordinates of the first cell. Each phase has its own visibility, style (ball &
+stick, space filling, polyhedral, wireframe, stick) and boundary in its own cell. Hover
+cards name the phase of an atom and give its coordinates in that phase's cell; measurements
+work across phases. The first phase is the structure the tab opened with: the Bonds,
+Boundary and Symmetry windows are about it. Bonds are not searched between phases, and
+per-atom file columns (forces, moments) come from the first phase only.
+
+![A project with three phases, its Phase window and the Summary panel](docs/images/window-phases.png)
+
+### Projects
+
+A project file (`.mergen`) holds one tab: a ZIP archive of `project.json` and the structure
+files the phases came from, byte for byte, so it opens on any machine and atoms keep their
+order. `project.json` keeps each phase's source, boundary, bond rules, visibility, style and
+placement, and the view: camera, style, radii, colors (per element too), lighting,
+background, labels, polyhedra, lattice planes, hydrogen bonds, ellipsoids, vectors,
+measurements and the Atoms filter. A source file that is gone when saving is written as CIF
+(or XYZ without a cell) instead. Opening a project opens a new tab named after it. Settings
+a project lacks or gets wrong keep their current value, with a note in the Log panel.
+
+### Exporting images
+
+**File → Export Image** (or the toolbar's export button) renders the 3D view at 1, 2 or 4
+times its size, at 4K, 8K or 16K width, or at any size up to 16,384 pixels a side, as PNG
+(8 or 16 bit), TIFF (16 bit) or OpenEXR (linear half float). The image is rendered in tiles
+of 2048 pixels with margins, so ambient occlusion and outlines run across tile edges
+without seams; lines, rings, labels and outlines grow with the image. A transparent
+background and the DPI stored in the file (300 by default) can be set. The window stays
+responsive and shows the progress.
+
+### Mouse
+
+| Action | Effect |
+|---|---|
+| Left drag | Tool on the left strip: rotate (default), magnify, translate; box select with the Select tool, lasso with `Alt` |
+| Click | Select the atom (or both atoms of a bond); `Shift` or `Ctrl` adds to the selection. With a measuring tool, pick the atoms to measure |
+| Hover | Card with the atom's site, position, occupancy and Wyckoff position, or the bond length |
+| Double click | Turn around the atom (or bond) clicked; on empty space, fit to window |
+| Right or middle drag | Translate |
+| Wheel | Zoom |
+| Toolbar `a` `b` `c` | View along an axis (animated) |
+
+The Output panel lists the selection, with the distance when exactly two atoms are selected.
+
+### Keys
+
+| Key | Effect |
+|---|---|
+| `R` `Z` `T` `S` `H` | Rotate, magnify, translate, select and hide tools |
+| `D` `A` `E` | Distance, angle and dihedral tools |
+| `1` `2` `3` `4` `5` | Ball & stick, space filling, polyhedral, wireframe, stick |
+| `Ctrl+A`, `Esc`, `Ctrl+I` | Select all, none, invert the selection |
+| `Ctrl+H`, `Ctrl+Shift+H` | Hide the selected atoms, show all |
+| `Home` | Fit to window |
+| `Ctrl+O` | Open a file in a new tab |
+| `Ctrl+S` | Save the project |
+| `Ctrl+Shift+S` | Save the structure as… |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next, previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`) |
+| `Ctrl+W` | Close the tab |
+
+The letters on the tool strip show each tool's key. **View → Rulers** hides or shows the Å
+rulers. **Edit → Select** picks the atoms of an element, a site, a Wyckoff position, or those
+equivalent by symmetry to the selected ones.
+
+### Gallery
+
+Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images).
+
+| | |
+|---|---|
+| ![Realistic lighting](docs/images/srtio3-realistic.png) Realistic | ![Classic lighting](docs/images/srtio3-classic.png) Classic |
+| ![Stylized lighting](docs/images/srtio3-stylized.png) Stylized | ![Selection and labels](docs/images/labels-selection.png) Selection and labels |
+| ![1,026,895 atoms](docs/images/million-atoms.png) 1,026,895 atoms | ![Molecular crystal](docs/images/molecular-crystal.png) Whole molecules beyond the cell (COD 7229365) |
+| ![Mixed Fe/Ni sites](docs/images/mixed-sites.png) Mixed Fe/Ni sites as pies (pentlandite, COD 9000076) | ![Space filling](docs/images/space-filling.png) Space filling |
+| ![TiO6 polyhedra](docs/images/polyhedra.png) TiO₆ polyhedra (`--style poly`) | ![Displacement ellipsoids](docs/images/ellipsoids.png) 50 % displacement ellipsoids (COD 7229365) |
+| ![Lattice planes](docs/images/lattice-planes.png) (1 1 1) and (1 -1 0) planes through bonds | ![Measurements](docs/images/measurements.png) Distance, angle and dihedral in rutile |
+| ![Magnetic moments](docs/images/magnetic-moments.png) Antiferromagnetic moments from a magnetic CIF | ![Phases](docs/images/phases.png) Rutile with a polyhedral rutile phase and a space-filling water molecule over it |
+
+## Benchmarks
+
+```sh
+mergen3d --supercell 59 --benchmark 600 --no-vsync          # windowed, with the UI
+mergen3d --supercell 59 --offscreen 2560x1440 --benchmark 600 # no window
+mergen3d --benchmark 60 --show bonds --window-shot window.png  # screenshot of the whole window
+```
+
+Phase 2 results on the reference machine (RTX 3050 8 GB, i3-12100F, Vulkan), realistic
+lighting, camera turning every frame (Phase 3a, with the transparency pass in the frame:
+77.6 FPS at 1080p and 69.9 at 1440p, within run-to-run spread):
+
+| Scene | Mode | FPS |
+|---|---|---|
+| 1,026,895 atoms, 3,738,594 bonds | offscreen 2560x1440 | 71.2 (14.0 ms/frame) |
+| 1,026,895 atoms, 3,738,594 bonds | offscreen 1920x1080 | 78.6 |
+| 1,026,895 atoms, 3,738,594 bonds | window 1600x900, UI included, no vsync | 84.4 (p99 17.3 ms) |
+| 135,000 atoms drawn 2x2x2 (1.1 M spheres, 3.9 M bonds) | offscreen 1920x1080 | 74.2 |
+
+With the Atoms table open on all 1,026,895 rows (Phase 3b), the window runs at 84.2 FPS
+(83.6 with it closed).
+
+The target was 60 FPS with 1M atoms and about 2M bonds. Phase 0 drew plainly shaded spheres
+only (421 FPS at 1440p); these numbers include bonds, ambient occlusion, shadows, temporal
+anti-aliasing and tone mapping.
+
+Reading large files (`cargo bench -p mergen3d-io`), 1,026,895 atoms:
+
+| Format | Size | Read |
+|---|---|---|
+| extended XYZ | 55.5 MB | 182 ms |
+| POSCAR | 71.9 MB | 270 ms |
+| CIF (P1) | 59.6 MB | 1.33 s |
+
+Writing the same structure as extended XYZ takes 283 ms. Opening a 1M-atom XYZ file in the
+app (read, build, GPU upload) takes about 0.2 s; the target is under 2 s.
+
+Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x4320 PNG in
+5.3 s, 16384x9216 PNG in 18.4 s and EXR in 15.8 s.
+
+## Layout
+
+```
+crates/
+  core/      data model: elements and color schemes, lattice, sites and atoms, symmetry
+             operations, bond search, display model (boundary, completion), undo history
+  symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
+  geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
+             lattice planes, hydrogen bonds, measurements
+  io/        file formats, format detection, compression, ZIP archives (project files)
+  render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
+             culling, ambient occlusion, shadows, TAA, picking, SDF labels
+  app/       the mergen3d binary: window, egui UI, tabs, phases, projects, image export,
+             benchmarks
+docs/images/       reference renders and window screenshots
+tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
+tools/             corpus download and spglib reference scripts (Python)
+```
+
+## Development
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo deny check licenses bans sources
+```
+
+The corpus tests (`crates/io/tests/corpus.rs`) read every file in `tests/corpus/cod`, write
+and read each structure in every format, and compare the detected symmetry with spglib's
+answers stored in `tests/corpus/cod/spglib-reference.json`. Python and spglib are needed only
+to regenerate that file; [tests/corpus/cod/README.md](tests/corpus/cod/README.md) explains how.
+
+The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
+picking, selection rings, labels hidden behind atoms. They skip when no adapter exists,
+unless `MERGEN3D_REQUIRE_GPU=1` is set.
+Use a software adapter with `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
+on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (lavapipe).
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at
+your option.

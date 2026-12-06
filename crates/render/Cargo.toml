@@ -1,0 +1,26 @@
+[package]
+name = "mergen3d-render"
+description = "MERGEN3D GPU renderer (wgpu): impostor atoms and bonds, picking, labels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+wgpu.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ab_glyph.workspace = true
+epaint_default_fonts.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+# Same version wgpu 30 uses internally; validates shaders without a GPU.
+naga = { version = "30", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

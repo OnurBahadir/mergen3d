@@ -1,0 +1,373 @@
+//! Frame-time statistics and the windowless benchmark.
+
+use std::fmt;
+use std::path::Path;
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+use mergen3d_geometry::{HydrogenBondCriteria, probability_scale};
+use mergen3d_render::{
+    ACCUMULATED_FRAMES, GpuContext, OrbitCamera, RenderSettings, Renderer, ViewportTarget,
+};
+
+use crate::cli::Args;
+use crate::export::{self, ExportJob, Progress};
+use crate::measure::{self, MeasureKind, Measurement};
+use crate::palette::Palette;
+use crate::phases::{Overlay, Phase, PhaseSettings, Placement};
+use crate::planes::{self, LatticePlane};
+use crate::polyhedra::{self, PolyhedraStyle};
+use crate::scene::{AtomStyle, BALL_AND_STICK_BOND, Scene, cell_color, group_thousands};
+use crate::selection::{SphereSet, labelled};
+use crate::ui::{BACKGROUND, UiState};
+use crate::vectors::{self, VectorStyle};
+
+/// Frames rendered before measuring, so pipeline creation and first-use
+/// costs don't skew the numbers.
+pub const WARMUP_FRAMES: u32 = 30;
+/// Camera yaw step per benchmark frame (one turn every ~630 frames).
+pub const BENCH_YAW_STEP: f32 = 0.01;
+
+#[derive(Clone, Debug, Default)]
+pub struct FrameStats {
+    samples_ms: Vec<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Summary {
+    pub frames: usize,
+    pub mean_ms: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub max_ms: f64,
+}
+
+impl Summary {
+    pub fn fps(&self) -> f64 {
+        1000.0 / self.mean_ms
+    }
+}
+
+impl fmt::Display for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} frames: {:.1} FPS (mean {:.2} ms, p50 {:.2}, p95 {:.2}, p99 {:.2}, max {:.2} ms)",
+            self.frames,
+            self.fps(),
+            self.mean_ms,
+            self.p50_ms,
+            self.p95_ms,
+            self.p99_ms,
+            self.max_ms
+        )
+    }
+}
+
+impl FrameStats {
+    pub fn push(&mut self, ms: f64) {
+        self.samples_ms.push(ms);
+    }
+
+    pub fn len(&self) -> usize {
+        self.samples_ms.len()
+    }
+
+    pub fn summary(&self) -> Option<Summary> {
+        if self.samples_ms.is_empty() {
+            return None;
+        }
+        let mut sorted = self.samples_ms.clone();
+        sorted.sort_by(f64::total_cmp);
+        let pick = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
+        Some(Summary {
+            frames: sorted.len(),
+            mean_ms: sorted.iter().sum::<f64>() / sorted.len() as f64,
+            p50_ms: pick(0.50),
+            p95_ms: pick(0.95),
+            p99_ms: pick(0.99),
+            max_ms: sorted[sorted.len() - 1],
+        })
+    }
+}
+
+/// Saves tightly packed sRGB RGBA8 pixels as PNG.
+pub fn save_png(path: &Path, pixels: &[u8], (width, height): (u32, u32)) -> Result<()> {
+    image::save_buffer(path, pixels, width, height, image::ExtendedColorType::Rgba8)
+        .with_context(|| format!("could not write {}", path.display()))
+}
+
+/// Renders the scene (the file given, else the demo) into an offscreen
+/// target and reports GPU throughput.
+pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
+    let ctx = pollster::block_on(GpuContext::headless())?;
+    let info = ctx.adapter.get_info();
+    tracing::info!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
+
+    let build = Instant::now();
+    let mut scene = match &args.open {
+        Some(path) => Scene::open(path)?,
+        None => Scene::demo(args.supercell),
+    };
+    if let Some(range) = args.boundary {
+        crate::app::apply_boundary(&mut scene, range);
+    }
+    let mut phase_centers = Vec::new();
+    if !args.phases.is_empty() {
+        let mut phases = Vec::new();
+        for arg in &args.phases {
+            let mut phase = Scene::open(&arg.path)?;
+            if let Some(range) = args.boundary {
+                crate::app::apply_boundary(&mut phase, range);
+            }
+            let placement = Placement { origin: arg.origin, ..Placement::default() };
+            let style = arg.style.unwrap_or(args.style);
+            let settings = PhaseSettings { style, placement, ..PhaseSettings::default() };
+            phases.push(Phase { scene: phase, settings });
+        }
+        let overlay = Overlay { first: scene, first_visible: true, phases };
+        let first = if args.style == AtomStyle::Polyhedral {
+            polyhedra::default_centers(&overlay.first.coordination)
+        } else {
+            Default::default()
+        };
+        phase_centers = overlay.polyhedron_centers(first);
+        scene = overlay.merged(args.style);
+    }
+    for warning in &scene.warnings {
+        tracing::warn!("{warning}");
+    }
+    let background = args.background.unwrap_or(BACKGROUND);
+    let palette = Palette::new(args.colors);
+    let mut gpu = scene.gpu_scene(cell_color(background), &palette);
+    scene.apply_phase_radii(&mut gpu, args.style, 1.0);
+    gpu.lines.extend(scene.phase_bond_lines(&palette, |_| false));
+    if let Some(probability) = args.ellipsoids {
+        scene.apply_ellipsoids(&mut gpu, probability_scale(f64::from(probability)));
+    }
+    let mut renderer = Renderer::new(&ctx.device);
+    let mut settings = RenderSettings::for_lighting(args.lighting);
+    settings.background = background;
+    if scene.phase_layout().is_some() {
+        args.style.apply_to_phases(&mut settings, BALL_AND_STICK_BOND);
+    } else {
+        args.style.apply(&mut settings, 1.0, BALL_AND_STICK_BOND);
+    }
+    renderer.set_settings(settings);
+    renderer.set_scene(&ctx.device, &ctx.queue, &gpu.geometry());
+    drop(gpu);
+    // Polyhedra of the default centers, then the planes asked for.
+    let mut triangles = Vec::new();
+    if scene.phase_layout().is_some() {
+        let style = PolyhedraStyle::default();
+        let mesh = polyhedra::phase_mesh(&scene, &phase_centers, &style, &palette, |_| false);
+        tracing::info!("{} polyhedra", group_thousands(mesh.centers.len()));
+        triangles = mesh.triangles;
+    } else if args.style == AtomStyle::Polyhedral {
+        let style = PolyhedraStyle {
+            centers: polyhedra::default_centers(&scene.coordination),
+            ..PolyhedraStyle::default()
+        };
+        let mesh = polyhedra::build_mesh(
+            &scene.structure,
+            &scene.display,
+            &scene.ligands,
+            &style,
+            &palette,
+            |_| false,
+        );
+        tracing::info!("{} polyhedra", group_thousands(mesh.centers.len()));
+        triangles = mesh.triangles;
+    }
+    if let Some(lattice) = scene.structure.lattice {
+        for (i, &(hkl, offset)) in args.planes.iter().enumerate() {
+            let plane = LatticePlane { offset, ..LatticePlane::new(hkl, i) };
+            // Nothing is picked here, so object numbers need not be unique.
+            triangles.extend(plane.triangles(&lattice, &scene.options.boundary, i as u32));
+        }
+    }
+    if !triangles.is_empty() {
+        renderer.set_triangles(&ctx.device, &ctx.queue, &triangles);
+    }
+    let measurements: Vec<Measurement> = args
+        .measure
+        .iter()
+        .filter_map(|spheres| {
+            let kind = MeasureKind::with_atoms(spheres.len())?;
+            let label = |s| scene.sphere_label(s);
+            let position = |a: measure::AtomImage| scene.image_position(a.atom, a.image);
+            let m = Measurement::new(kind, spheres, position, &scene.display, label);
+            if m.is_none() {
+                tracing::warn!("--measure {spheres:?}: the spheres must be drawn and different");
+            }
+            m
+        })
+        .collect();
+    if args.hydrogen_bonds || !measurements.is_empty() {
+        let mut lines = scene.cell_lines(cell_color(background));
+        lines.extend(scene.phase_bond_lines(&palette, |_| false));
+        if args.hydrogen_bonds {
+            let bonds = scene.hydrogen_bonds(&HydrogenBondCriteria::default());
+            tracing::info!("{} hydrogen bonds", group_thousands(bonds.len()));
+            lines.extend(planes::hydrogen_bond_lines(
+                &bonds,
+                |i| scene.sphere_position(i),
+                |_| false,
+                1.0,
+            ));
+        }
+        let mut labels = Vec::new();
+        for m in &measurements {
+            tracing::info!("{} {}: {}", m.kind.name(), m.label, m.text());
+            let Some(points) = m.points(|a| scene.image_position(a.atom, a.image)) else {
+                continue;
+            };
+            lines.extend(measure::lines(&points, settings.point_label_color, 5.0));
+            labels.push((measure::anchor(m.kind, &points).as_vec3(), m.text()));
+        }
+        renderer.set_lines(&ctx.device, &ctx.queue, &lines);
+        let labels = labels.iter().map(|(p, text)| (*p, text.as_str()));
+        renderer.set_point_labels(&ctx.device, &ctx.queue, labels);
+    }
+    // As in the window, magnetic moments show unless other vectors are asked for.
+    let moments = mergen3d_io::columns::MAGNETIC_MOMENT;
+    let shown_moments = scene.structure.column(moments).map(|_| (moments.to_owned(), None));
+    if let Some((source, scale)) = &args.vectors.clone().or(shown_moments) {
+        let none = std::collections::BTreeMap::new();
+        match vectors::vectors(&scene.structure, source, &none) {
+            Some(found) => {
+                let mut style =
+                    VectorStyle::for_source(source, found.longest(scene.structure.atoms.len()));
+                if let Some(scale) = scale {
+                    style.scale = *scale;
+                }
+                let mesh = vectors::build_arrows(&scene.display, &found, &style, |_| false);
+                tracing::info!("{} arrows", group_thousands(mesh.arrows.len()));
+                renderer.set_arrows(&ctx.device, &ctx.queue, &mesh.arrows);
+            }
+            None => tracing::warn!("--vectors: no per-atom vectors named {source:?}"),
+        }
+    }
+    let mut selection = SphereSet::new(scene.sphere_count());
+    if let Some(label) = &args.select {
+        selection.assign(|i| scene.sphere_label(i) == *label);
+    }
+    renderer.set_selection(selection.words());
+    let hidden = SphereSet::new(scene.sphere_count());
+    let (labelled, _) = labelled(args.labels, &selection, &hidden);
+    let texts: Vec<(u32, String)> = labelled.iter().map(|&i| (i, scene.sphere_label(i))).collect();
+    renderer.set_labels(&ctx.device, &ctx.queue, texts.iter().map(|(i, t)| (*i, t.as_str())));
+    tracing::info!(
+        "scene: {} atoms, {} spheres, {} bonds built and uploaded in {:.0} ms ({:.1} MB on GPU)",
+        group_thousands(scene.atom_count()),
+        group_thousands(renderer.sphere_count() as usize),
+        group_thousands(renderer.bond_count() as usize),
+        build.elapsed().as_secs_f64() * 1e3,
+        renderer.gpu_bytes() as f64 / 1e6
+    );
+
+    let target = ViewportTarget::new(&ctx.device, width, height);
+    let mut camera = UiState::initial_camera();
+    if let Some(direction) = args.view_direction(scene.structure.lattice.as_ref()) {
+        camera.look_along(direction);
+    }
+    camera.frame_sphere(scene.center(), scene.view_radius(args.style, &palette), target.aspect());
+    camera.distance /= args.zoom;
+
+    let mut draw = |camera: &OrbitCamera| {
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        renderer.render(&ctx.device, &ctx.queue, &mut encoder, &target, camera);
+        ctx.queue.submit([encoder.finish()]);
+    };
+    let wait = || ctx.device.poll(wgpu::PollType::wait_indefinitely()).map(|_| ());
+
+    for _ in 0..WARMUP_FRAMES {
+        draw(&camera);
+    }
+    wait()?;
+
+    // Throughput: frames queued back to back, as a real render loop does.
+    let frames = args.benchmark_frames.unwrap_or(300);
+    let start = Instant::now();
+    for _ in 0..frames {
+        camera.orbit(BENCH_YAW_STEP, 0.0);
+        draw(&camera);
+    }
+    wait()?;
+    let elapsed = start.elapsed().as_secs_f64();
+    let fps = f64::from(frames) / elapsed;
+
+    // Latency: each frame waited on individually.
+    let mut stats = FrameStats::default();
+    for _ in 0..frames.min(120) {
+        camera.orbit(BENCH_YAW_STEP, 0.0);
+        let t = Instant::now();
+        draw(&camera);
+        wait()?;
+        stats.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+
+    let atoms = group_thousands(scene.atom_count());
+    println!("offscreen {width}x{height}, {atoms} atoms on {}", info.name);
+    println!(
+        "  throughput: {frames} frames in {elapsed:.2} s = {fps:.1} FPS ({:.2} ms/frame)",
+        1e3 / fps
+    );
+    if let Some(summary) = stats.summary() {
+        println!("  latency:    {summary}");
+    }
+
+    if let Some(path) = &args.screenshot {
+        // A still view, accumulated to full quality.
+        for _ in 0..=ACCUMULATED_FRAMES {
+            draw(&camera);
+        }
+        let pixels = target.read_rgba8(&ctx.device, &ctx.queue);
+        save_png(path, &pixels, target.size())?;
+        println!("  screenshot: {}", path.display());
+    }
+    if let Some((path, options)) = args.image_request((width, height)) {
+        let started = Instant::now();
+        let settings = *renderer.settings();
+        let mut job = ExportJob::new(path.clone(), options, &camera, settings, height)?;
+        while job.step(&ctx.device, &ctx.queue, &mut renderer) != Progress::Done {}
+        job.restore(&mut renderer);
+        let image = job.into_image();
+        export::write(&image, &path, &options)?;
+        println!(
+            "  image: {} ({} x {}, {}, {:.1} s)",
+            path.display(),
+            options.width,
+            options.height,
+            options.format.name(),
+            started.elapsed().as_secs_f64()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_percentiles() {
+        let mut stats = FrameStats::default();
+        for ms in 1..=100 {
+            stats.push(f64::from(ms));
+        }
+        let s = stats.summary().unwrap();
+        assert_eq!(s.frames, 100);
+        assert!((s.mean_ms - 50.5).abs() < 1e-9);
+        assert_eq!(s.p50_ms, 51.0);
+        assert_eq!(s.p99_ms, 99.0);
+        assert_eq!(s.max_ms, 100.0);
+        assert!((s.fps() - 1000.0 / 50.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn empty_stats_have_no_summary() {
+        assert!(FrameStats::default().summary().is_none());
+    }
+}

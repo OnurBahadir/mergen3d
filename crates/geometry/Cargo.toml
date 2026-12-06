@@ -1,0 +1,20 @@
+[package]
+name = "mergen3d-geometry"
+description = "MERGEN3D geometry: convex hulls, coordination polyhedra, lattice planes, hydrogen bonds, measurements"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+mergen3d-core.workspace = true
+glam.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

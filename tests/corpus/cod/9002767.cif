@@ -1,0 +1,116 @@
+#------------------------------------------------------------------------------
+#$Date: 2024-04-25 16:59:02 +0200 (Thu 25 de Apr de 2024) $
+#$Revision: 291351 $
+#$URL: svn://www.crystallography.net/cod/cif/9/00/27/9002767.cif $
+#------------------------------------------------------------------------------
+#
+# This file is available in the Crystallography Open Database (COD),
+# http://www.crystallography.net/. The original data for this entry
+# were provided the American Mineralogist Crystal Structure Database,
+# http://rruff.geo.arizona.edu/AMS/amcsd.php
+#
+# The file may be used within the scientific community so long as
+# proper attribution is given to the journal article from which the
+# data were obtained.
+#
+data_9002767
+loop_
+_publ_author_name
+'Liebscher, A.'
+'Gottschalk, M.'
+'Franz, G.'
+_publ_section_title
+;
+ The substitution Fe-Al and the isosymmetric displacive phase transition
+ in synthetic zoisite: A powder X-ray and infrared spectroscopic study
+ Sample: Zo1, X(Fe/(Fe+Al-2)) = 0.035
+;
+_journal_name_full               'American Mineralogist'
+_journal_page_first              909
+_journal_page_last               921
+_journal_volume                  87
+_journal_year                    2002
+_chemical_formula_sum            'Al2.965 Ca2 Fe0.035 H O13 Si3'
+_chemical_name_mineral           Zoisite
+_space_group_IT_number           62
+_symmetry_space_group_name_Hall  '-P 2ac 2n'
+_symmetry_space_group_name_H-M   'P n m a'
+_cell_angle_alpha                90
+_cell_angle_beta                 90
+_cell_angle_gamma                90
+_cell_length_a                   16.1900
+_cell_length_b                   5.5511
+_cell_length_c                   10.0332
+_cell_formula_units_Z            4
+_cell_volume                     901.707
+_database_code_amcsd             0002856
+_exptl_crystal_density_diffrn    3.354
+_cod_original_formula_sum        'Ca2 Al2.965 Fe.035 Si3 O13 H'
+_cod_database_code               9002767
+loop_
+_space_group_symop_operation_xyz
+x,y,z
+x,1/2-y,z
+-x,1/2+y,-z
+1/2-x,1/2+y,1/2+z
+1/2+x,1/2-y,1/2-z
+1/2+x,y,1/2-z
+1/2-x,-y,1/2+z
+-x,-y,-z
+loop_
+_atom_site_aniso_label
+_atom_site_aniso_U_11
+_atom_site_aniso_U_22
+_atom_site_aniso_U_33
+_atom_site_aniso_U_12
+_atom_site_aniso_U_13
+_atom_site_aniso_U_23
+CaA1 0.00740 0.00980 0.00690 0.00000 0.00090 0.00000
+CaA2 0.01250 0.01100 0.00770 0.00000 -0.00010 0.00000
+AlM1,2 0.00470 0.00400 0.00600 -0.00010 0.00020 -0.00030
+AlM3 0.00350 0.00610 0.00740 0.00000 -0.00050 0.00000
+FeM3 0.00350 0.00610 0.00740 0.00000 -0.00050 0.00000
+SiT1 0.00390 0.00430 0.00530 0.00000 -0.00060 0.00000
+SiT2 0.00440 0.00490 0.00510 0.00000 -0.00030 0.00000
+SiT3 0.00490 0.00430 0.00470 0.00000 0.00050 0.00000
+O1 0.00590 0.00550 0.01070 0.00030 -0.00190 -0.00030
+O2 0.00730 0.00780 0.00830 -0.00190 0.00160 -0.00060
+O3 0.00670 0.00420 0.01180 -0.00040 -0.00170 0.00010
+O4 0.00760 0.00340 0.00820 0.00000 -0.00090 0.00000
+O5 0.00620 0.00470 0.00500 0.00000 0.00100 0.00000
+O6 0.00450 0.00730 0.00500 0.00000 -0.00090 0.00000
+O7 0.00600 0.01000 0.01280 0.00000 0.00110 0.00000
+O8 0.00800 0.01260 0.01410 0.00000 -0.00260 0.00000
+O9 0.01900 0.02300 0.00730 0.00000 -0.00020 0.00000
+O10 0.01300 0.00580 0.00630 0.00000 0.00140 0.00000
+loop_
+_atom_site_label
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_U_iso_or_equiv
+CaA1 0.36710 0.25000 0.43800 1.00000 ?
+CaA2 0.45150 0.25000 0.11230 1.00000 ?
+AlM1,2 0.25090 0.99570 0.18990 1.00000 ?
+AlM3 0.10390 0.75000 0.30150 0.96500 ?
+FeM3 0.10390 0.75000 0.30150 0.03500 ?
+SiT1 0.08170 0.25000 0.10380 1.00000 ?
+SiT2 0.41060 0.75000 0.28410 1.00000 ?
+SiT3 0.16100 0.25000 0.43580 1.00000 ?
+O1 0.13230 -0.00600 0.14240 1.00000 ?
+O2 0.10340 0.01200 0.42940 1.00000 ?
+O3 0.36010 0.99600 0.24430 1.00000 ?
+O4 0.22120 0.75000 0.30300 1.00000 ?
+O5 0.22570 0.25000 0.31300 1.00000 ?
+O6 0.27180 0.75000 0.06200 1.00000 ?
+O7 0.99160 0.25000 0.16500 1.00000 ?
+O8 0.99600 0.75000 0.29900 1.00000 ?
+O9 0.42030 0.75000 0.43900 1.00000 ?
+O10 0.26640 0.25000 0.07010 1.00000 ?
+H 0.26000 0.25000 0.95000 1.00000 0.05000
+loop_
+_cod_related_entry_id
+_cod_related_entry_database
+_cod_related_entry_code
+1 AMCSD 0002856
