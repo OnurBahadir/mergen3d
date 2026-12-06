@@ -371,6 +371,14 @@ fn site_table(ui: &mut Ui, state: &mut UiState) {
         {
             state.windows.isosurfaces = true;
         }
+        let shown = state.slices.iter().filter(|s| s.visible).count();
+        let count = if state.slices.is_empty() { "none".to_owned() } else { shown.to_string() };
+        if link_row(ui, "slices_row", "Slices", &count)
+            .on_hover_text("Slices through the volumetric data and the 2D map (slices shown)")
+            .clicked()
+        {
+            state.windows.slices = true;
+        }
     }
 }
 

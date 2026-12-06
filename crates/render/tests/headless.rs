@@ -1162,3 +1162,100 @@ fn isosurfaces_of_a_256_cubed_grid_recompute_in_under_30_ms() {
         assert!(median < 30.0, "median {median:.1} ms");
     }
 }
+
+// Slices.
+
+use mergen3d_render::{SliceSpec, SliceStyle};
+
+/// Red below the middle of the range, blue above.
+fn two_color_map(range: [f32; 2]) -> ColorMap {
+    let mut colors = [0u32; 256];
+    for (k, c) in colors.iter_mut().enumerate() {
+        let [r, g, b] = if k < 128 { RED } else { BLUE };
+        *c = u32::from_le_bytes([r, g, b, 255]);
+    }
+    ColorMap { range, colors }
+}
+
+fn slice_frame(ctx: &GpuContext, spheres: &[SphereInstance], styles: &[SliceStyle]) -> Frame {
+    // A square in the plane y = 0 facing the front camera, its values
+    // running with x from −1.5 to 1.5.
+    let corners =
+        [(-1.5, -1.5), (1.5, -1.5), (1.5, 1.5), (-1.5, 1.5)].map(|(x, z)| Vec3::new(x, 0.0, z));
+    let values = [-1.5f32, 1.5, -1.5, 1.5];
+    let target = ViewportTarget::new(&ctx.device, SIZE, SIZE);
+    let mut renderer = Renderer::new(&ctx.device);
+    renderer.set_settings(RenderSettings { line_width: 3.0, ..plain(Lighting::Realistic) });
+    renderer.set_scene(&ctx.device, &ctx.queue, &atoms(spheres));
+    let spec = SliceSpec {
+        corners: &corners,
+        origin: corners[0],
+        sides: [Vec3::X * 3.0, Vec3::Z * 3.0],
+        counts: [2, 2],
+        values: &values,
+        style: styles[0].clone(),
+    };
+    renderer.set_slices(&ctx.device, &ctx.queue, &[spec]);
+    assert_eq!(renderer.slice_count(), 1);
+    renderer.set_slice_styles(&ctx.queue, &styles[styles.len() - 1..]);
+    let camera = framed_camera(Projection::Orthographic);
+    let mut encoder = ctx.device.create_command_encoder(&Default::default());
+    renderer.render(&ctx.device, &ctx.queue, &mut encoder, &target, &camera);
+    ctx.queue.submit([encoder.finish()]);
+    Frame {
+        pixels: target.read_rgba8(&ctx.device, &ctx.queue),
+        ids: target.read_ids(&ctx.device, &ctx.queue),
+    }
+}
+
+#[test]
+fn slices_are_unlit_mapped_contoured_and_blended() {
+    let Some(ctx) = context() else { return };
+    let style = SliceStyle {
+        color_map: two_color_map([-1.5, 1.5]),
+        logarithmic: false,
+        opacity: 1.0,
+        contours: 0,
+        contour_color: [GREEN[0], GREEN[1], GREEN[2], 255],
+    };
+    let mid = SIZE / 2;
+    // Unlit: the map's own colors, red left of x = 0 and blue right of it.
+    let frame = slice_frame(&ctx, &[], std::slice::from_ref(&style));
+    assert_near(frame.rgb(mid - 10, mid), RED);
+    assert_near(frame.rgb(mid + 10, mid - 20), BLUE);
+    assert_near(frame.rgb(2, mid), BACKGROUND);
+    assert!(frame.ids.iter().all(|&id| id == 0), "slices are not picked");
+
+    // One contour line, at the middle of the range: x = 0.
+    let contoured = SliceStyle { contours: 1, ..style.clone() };
+    let frame = slice_frame(&ctx, &[], &[style.clone(), contoured]);
+    let line: Vec<u32> = (mid - 6..mid + 6).filter(|&x| frame.rgb(x, mid) == GREEN).collect();
+    assert!(!line.is_empty() && line.len() <= 4, "a thin line at the middle: {line:?}");
+    assert_near(frame.rgb(mid - 10, mid), RED);
+    assert_near(frame.rgb(mid + 10, mid), BLUE);
+
+    // A logarithmic scale over 0.1 to 10 puts 1 in the middle: x = 1 is
+    // past it, x = 0.5 before.
+    let log =
+        SliceStyle { color_map: two_color_map([0.1, 10.0]), logarithmic: true, ..style.clone() };
+    let frame = slice_frame(&ctx, &[], &[log]);
+    let column = |x: f32| (mid as f32 + x / 1.5 * (frame_half_width())) as u32;
+    assert_near(frame.rgb(column(1.3), mid), BLUE);
+    assert_near(frame.rgb(column(0.6), mid), RED);
+
+    // Translucent: an atom behind shows through and stays clickable.
+    let behind = [SphereInstance::new(Vec3::new(0.0, 1.0, 0.0), 0.5, GREEN)];
+    let glass = SliceStyle { opacity: 0.4, ..style };
+    let frame = slice_frame(&ctx, &behind, &[glass]);
+    assert_eq!(frame.id(mid, mid), 1);
+    let [r, g, b] = frame.rgb(mid - 3, mid);
+    assert!(g > 60 && r > 40 && b < 120, "red over green: {:?}", [r, g, b]);
+}
+
+/// Pixels from the middle of the frame to x = 1.5 Å with the framed camera.
+fn frame_half_width() -> f32 {
+    let camera = framed_camera(Projection::Orthographic);
+    let view_proj = camera.projection_matrix(1.0) * camera.view_matrix();
+    let p = view_proj * glam::Vec4::new(1.5, 0.0, 0.0, 1.0);
+    p.x / p.w * SIZE as f32 / 2.0
+}

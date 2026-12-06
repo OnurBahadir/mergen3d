@@ -116,7 +116,7 @@ pub fn field_named(volume: &Volume, name: &str) -> Option<FieldChoice> {
 }
 
 /// The total and magnetization fields, if both are there (ISPIN = 2).
-fn spin_pair(volume: &Volume) -> Option<(usize, usize)> {
+pub(crate) fn spin_pair(volume: &Volume) -> Option<(usize, usize)> {
     let at = |name: &str| volume.fields.iter().position(|f| f.name == name);
     Some((at("total")?, at("magnetization")?))
 }

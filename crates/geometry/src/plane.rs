@@ -30,7 +30,31 @@ pub fn lattice_plane(
     if hkl == [0; 3] {
         return Vec::new();
     }
-    let h = DVec3::from_array(hkl.map(f64::from));
+    box_plane(lattice, DVec3::from_array(hkl.map(f64::from)), offset, min, max)
+}
+
+/// Unit normal, in Cartesian coordinates, of the planes h · x = constant
+/// in fractional coordinates x, toward increasing h · x; `h` need not be
+/// whole numbers.
+pub fn fractional_normal(lattice: &Lattice, h: DVec3) -> DVec3 {
+    let reciprocal = lattice.reciprocal();
+    (reciprocal.a() * h.x + reciprocal.b() * h.y + reciprocal.c() * h.z).normalize_or_zero()
+}
+
+/// Corners in Å, in order around the polygon (counterclockwise seen from
+/// the side [`fractional_normal`] points to), of the plane h · x = `offset`
+/// in fractional coordinates x, cut to the box of fractional coordinates
+/// from `min` to `max`. Empty when they do not meet or `h` is zero.
+pub fn box_plane(
+    lattice: &Lattice,
+    h: DVec3,
+    offset: f64,
+    min: [f64; 3],
+    max: [f64; 3],
+) -> Vec<DVec3> {
+    if !h.is_finite() || h == DVec3::ZERO || !offset.is_finite() {
+        return Vec::new();
+    }
     let corner = |i: u32| {
         DVec3::new(
             if i & 1 == 0 { min[0] } else { max[0] },
@@ -69,7 +93,7 @@ pub fn lattice_plane(
     }
     let cartesian: Vec<DVec3> = points.iter().map(|&p| lattice.to_cartesian(p)).collect();
     let center = cartesian.iter().copied().sum::<DVec3>() / cartesian.len() as f64;
-    let normal = plane_normal(lattice, hkl).normalize();
+    let normal = fractional_normal(lattice, h);
     let u = normal.any_orthonormal_vector();
     let w = normal.cross(u);
     let mut ordered = cartesian;

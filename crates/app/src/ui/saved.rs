@@ -1,6 +1,6 @@
 //! The view settings a project file keeps (see [`crate::project`]): camera,
-//! style, colors, lighting, objects, isosurfaces and measurements. What a
-//! file lacks or gets wrong keeps its current value.
+//! style, colors, lighting, objects, isosurfaces, slices and measurements.
+//! What a file lacks or gets wrong keeps its current value.
 
 use glam::{DVec3, Vec3};
 use mergen3d_core::{ColorScheme, Element};
@@ -13,6 +13,7 @@ use crate::measure::{AtomImage, MeasureKind, Measurement};
 use crate::planes::LatticePlane;
 use crate::project::{color_from, color_hex, numbers};
 use crate::scene::AtomStyle;
+use crate::slices::{Slice, SlicePlane};
 use crate::vectors::Anchor;
 
 impl UiState {
@@ -132,7 +133,110 @@ impl UiState {
             "measurements": measurements,
             "atoms_filter": self.atoms.filter,
             "isosurfaces": self.isosurfaces_json(),
+            "slices": self.slices_json(),
+            "map_slice": self.map_slice,
         })
+    }
+
+    /// The slices, fields by name; planes through atoms by the atoms'
+    /// positions.
+    fn slices_json(&self) -> Value {
+        let Some(info) = &self.volume else { return Value::Null };
+        let name =
+            |c: FieldChoice| info.choices.iter().find(|(f, _)| *f == c).map(|(_, n)| n.clone());
+        let slices: Vec<Value> = self
+            .slices
+            .iter()
+            .map(|slice| {
+                let plane = match &slice.plane {
+                    SlicePlane::Lattice { hkl, offset } => json!({ "hkl": hkl, "offset": offset }),
+                    SlicePlane::Atoms { points, labels } => json!({
+                        "atoms": points.map(|p| [p.x, p.y, p.z]),
+                        "labels": labels,
+                    }),
+                };
+                let [r, g, b, a] = slice.contour_color;
+                json!({
+                    "plane": plane,
+                    "field": name(slice.field),
+                    "color_scale": slice.gradient.key(),
+                    "range": slice.range,
+                    "logarithmic": slice.logarithmic,
+                    "contours": slice.contours,
+                    "contour_color": color_hex([r, g, b]),
+                    "contour_opacity": f32::from(a) / 255.0,
+                    "opacity": slice.opacity,
+                    "visible": slice.visible,
+                })
+            })
+            .collect();
+        Value::Array(slices)
+    }
+
+    /// Takes saved slices, finding fields by name; their values are sampled
+    /// when the view is drawn.
+    fn apply_slices(&mut self, saved: &Value, map_slice: &Value, notes: &mut Vec<String>) {
+        let Some(info) = &self.volume else { return };
+        let Some(saved) = saved.as_array() else { return };
+        let float = |v: &Value| v.as_f64().filter(|x| x.is_finite());
+        let mut slices = Vec::new();
+        for item in saved {
+            let p = &item["plane"];
+            let plane = if let Some(hkl) = numbers::<3>(&p["hkl"]) {
+                let hkl = hkl.map(|x| x.round() as i32);
+                let Some(offset) = float(&p["offset"]).filter(|_| hkl != [0; 3]) else { continue };
+                SlicePlane::Lattice { hkl, offset }
+            } else if let Some(atoms) = p["atoms"].as_array().filter(|a| a.len() == 3) {
+                let points: Option<Vec<DVec3>> =
+                    atoms.iter().map(|a| numbers::<3>(a).map(DVec3::from_array)).collect();
+                let Some(points) = points else { continue };
+                let labels: [String; 3] = std::array::from_fn(|i| {
+                    p["labels"][i].as_str().map_or_else(|| format!("#{}", i + 1), str::to_owned)
+                });
+                SlicePlane::Atoms { points: [points[0], points[1], points[2]], labels }
+            } else {
+                notes.push("a slice without a plane was left out".to_owned());
+                continue;
+            };
+            let field = match item["field"].as_str() {
+                Some(name) => match info.choices.iter().find(|(_, n)| n == name) {
+                    Some((c, _)) => *c,
+                    None => {
+                        notes.push(format!("the data has no field {name:?} for a slice"));
+                        continue;
+                    }
+                },
+                None => FieldChoice::Stored(0),
+            };
+            let mut slice = Slice::new(plane, field);
+            if let Some(gradient) = item["color_scale"].as_str().and_then(Gradient::named) {
+                slice.gradient = gradient;
+            }
+            slice.logarithmic = item["logarithmic"].as_bool().unwrap_or(false);
+            if let Some([lo, hi]) = numbers::<2>(&item["range"]).map(|r| r.map(|x| x as f32))
+                && lo < hi
+                && (!slice.logarithmic || lo > 0.0)
+            {
+                slice.range = [lo, hi];
+            }
+            if let Some(n) = item["contours"].as_u64() {
+                slice.contours = n.min(64) as u32;
+            }
+            let [_, _, _, alpha] = slice.contour_color;
+            let [r, g, b] = color_from(&item["contour_color"]).unwrap_or([16, 16, 20]);
+            let alpha = float(&item["contour_opacity"])
+                .map_or(alpha, |a| (a.clamp(0.0, 1.0) * 255.0).round() as u8);
+            slice.contour_color = [r, g, b, alpha];
+            if let Some(o) = float(&item["opacity"]) {
+                slice.opacity = o.clamp(0.0, 1.0) as f32;
+            }
+            slice.visible = item["visible"].as_bool().unwrap_or(true);
+            slices.push(slice);
+        }
+        self.slices = slices;
+        self.slice_samples.clear();
+        self.map_slice =
+            map_slice.as_u64().map_or(0, |i| i as usize).min(self.slices.len().saturating_sub(1));
     }
 
     /// The isosurface settings, fields by name.
@@ -450,6 +554,7 @@ impl UiState {
             self.atoms.set_filter(filter);
         }
         self.apply_isosurfaces(&view["isosurfaces"], notes);
+        self.apply_slices(&view["slices"], &view["map_slice"], notes);
     }
 }
 
@@ -566,5 +671,56 @@ mod tests {
         assert!(plain.project_view()["isosurfaces"].is_null());
         plain.apply_project_view(&view, 1, &mut notes);
         assert_eq!(plain.isosurfaces, isosurfaces::IsosurfaceStyle::default());
+    }
+
+    #[test]
+    fn slices_round_trip_with_their_planes_and_colors() {
+        use crate::isosurfaces::IsosurfaceStyle;
+        let (_, density) = mergen3d_core::demo::perovskite_density(8, true);
+        let new = || {
+            let mut ui =
+                UiState::new(egui::TextureId::default(), LogBuffer::default(), String::new());
+            let (style, info) = IsosurfaceStyle::for_volume(&density, None);
+            (ui.isosurfaces, ui.volume) = (style, Some(info));
+            ui
+        };
+        let mut ui = new();
+        let mut lattice =
+            Slice::new(SlicePlane::Lattice { hkl: [1, 1, 0], offset: 0.75 }, FieldChoice::SpinUp);
+        lattice.gradient = Gradient::Spectrum;
+        lattice.range = [0.01, 5.0];
+        lattice.logarithmic = true;
+        lattice.contours = 12;
+        lattice.contour_color = [250, 250, 250, 128];
+        lattice.opacity = 0.5;
+        let mut atoms = Slice::new(
+            SlicePlane::Atoms {
+                points: [DVec3::ZERO, DVec3::X, DVec3::new(0.5, 2.0, 0.25)],
+                labels: ["Sr1".into(), "Ti1".into(), "O2".into()],
+            },
+            FieldChoice::Stored(1),
+        );
+        atoms.visible = false;
+        atoms.range = [-0.2, 0.2];
+        ui.slices = vec![lattice, atoms];
+        ui.map_slice = 1;
+        let view = ui.project_view();
+        assert_eq!(view["slices"][0]["field"], "spin up");
+        assert_eq!(view["slices"][1]["plane"]["labels"][2], "O2");
+
+        let mut back = new();
+        let mut notes = Vec::new();
+        back.apply_project_view(&view, 5, &mut notes);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(back.slices, ui.slices);
+        assert_eq!(back.map_slice, 1);
+        // A slice of a field the data lacks is left out, with a note.
+        let mut view = view;
+        view["slices"][0]["field"] = json!("ELF");
+        let mut back = new();
+        back.apply_project_view(&view, 5, &mut notes);
+        assert_eq!(back.slices.len(), 1);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(back.map_slice, 0);
     }
 }

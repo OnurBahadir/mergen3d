@@ -39,6 +39,7 @@ use crate::scene::{
 };
 use crate::selection::inside_polygon;
 use crate::selection::{MAX_LABELS, SphereSet, labelled};
+use crate::slices::{self, Region, Slice, SlicePlane, SliceSamples};
 use crate::ui::{
     self, Action, DocumentTab, DocumentView, LabelMode, Tab, Tool, UiState, ViewClick,
 };
@@ -53,6 +54,8 @@ const JOB_POLL: Duration = Duration::from_millis(40);
 const PICK_POLL: Duration = Duration::from_millis(2);
 /// Dash and gap length of measurement lines, in points.
 const MEASURE_DASH: f32 = 5.0;
+/// Longer side of map images, pixels, at least.
+const MAP_IMAGE_SIDE: usize = 1600;
 
 /// Reading or writing a file, or finding bonds, on a worker thread.
 struct Job {
@@ -264,6 +267,8 @@ struct Running {
     uploaded_volume: Option<(Arc<Volume>, FieldChoice)>,
     /// The volume and field whose grid the GPU colors isosurfaces by.
     uploaded_color: Option<(Arc<Volume>, FieldChoice)>,
+    /// Slices the renderer draws, by index into the UI's, in its order.
+    drawn_slices: Vec<usize>,
 }
 
 /// Rendering an image takes at most this long a frame, so the window stays
@@ -434,10 +439,12 @@ impl Running {
             export_write: None,
             uploaded_volume: None,
             uploaded_color: None,
+            drawn_slices: Vec::new(),
         };
         running.ui.labels = args.labels;
         running.show_scene();
         running.apply_isosurface_args(&args.isosurfaces);
+        running.apply_slice_args(&args.slices);
         if let Some((rest, path)) = startup_project {
             running.finish_project(rest, path);
         }
@@ -542,6 +549,7 @@ impl Running {
         self.selection_changed();
         self.update_title();
         self.upload_isosurfaces();
+        self.upload_slices();
     }
 
     /// The window title: the project, else the structure.
@@ -597,6 +605,7 @@ impl Running {
         if boundary_changed {
             self.ui.fit();
             self.upload_isosurfaces();
+            self.upload_slices();
         }
         self.selection_changed();
         let message = format!(
@@ -1456,6 +1465,42 @@ impl Running {
                 self.upload_isosurfaces();
             }
             Action::OpenColorVolume => self.color_volume_dialog(),
+            Action::SlicesChanged => self.upload_slices(),
+            Action::SliceStylesChanged => self.restyle_slices(),
+            Action::AddLatticeSlice(hkl) => {
+                if let Some(region) = self.slice_region() {
+                    // Through the middle of the boundary.
+                    let middle: f64 = (0..3)
+                        .map(|a| f64::from(hkl[a]) * 0.5 * (region.min[a] + region.max[a]))
+                        .sum();
+                    self.add_slice(SlicePlane::Lattice { hkl, offset: middle });
+                }
+            }
+            Action::AddSliceThroughSelection => match self.selected_plane() {
+                Some(plane) => self.add_slice(plane),
+                None => {
+                    self.ui.status.message =
+                        "Select three atoms that do not lie on one line".to_owned();
+                }
+            },
+            Action::SliceField(index, field) => {
+                if let Some(slice) = self.ui.slices.get_mut(index) {
+                    slice.field = field;
+                    self.upload_slices();
+                    let samples = self.ui.slice_samples.get(index).cloned().flatten();
+                    if let (Some(slice), Some(samples)) = (self.ui.slices.get_mut(index), samples) {
+                        slice.fit(&samples);
+                        self.restyle_slices();
+                    }
+                }
+            }
+            Action::ExportMapImage => self.export_map(false),
+            Action::ExportMapData => self.export_map(true),
+            Action::ShowMap => {
+                if let Some(path) = self.dock.find_tab(&ui::Tab::Map) {
+                    let _ = self.dock.set_active_tab(path);
+                }
+            }
             Action::DefaultIsosurfaceLevel => {
                 if let Some(volume) = self.volume_scene().volume.clone() {
                     self.ui.isosurfaces.default_levels(&volume);
@@ -1662,6 +1707,7 @@ impl Running {
             self.update_title();
         }
         self.upload_isosurfaces();
+        self.upload_slices();
         for note in &notes {
             tracing::warn!("{note}");
         }
@@ -1790,6 +1836,7 @@ impl Running {
             self.upload_lines();
         }
         self.upload_isosurfaces();
+        self.upload_slices();
         self.selection_changed();
         self.update_title();
         self.ui.status.message = format!(
@@ -2199,6 +2246,225 @@ impl Running {
         }
         self.ui.status.gpu_mb = self.renderer.gpu_bytes() as f64 / 1e6;
         self.window.request_redraw();
+    }
+
+    /// Where slices are cut: the boundary of the structure the volume
+    /// belongs to (its grid's box without a cell).
+    fn slice_region(&self) -> Option<Region> {
+        let scene = self.volume_scene();
+        let volume = scene.volume.as_ref()?;
+        Region::new(volume, scene.structure.lattice.as_ref(), &scene.options.boundary)
+    }
+
+    /// Samples the slices whose plane, field or boundary changed, then
+    /// draws the visible ones.
+    fn upload_slices(&mut self) {
+        let volume = self.volume_scene().volume.clone();
+        let (Some(volume), Some(region)) = (volume, self.slice_region()) else {
+            self.ui.slice_samples.clear();
+            self.draw_slices();
+            return;
+        };
+        let started = Instant::now();
+        let ui = &mut self.ui;
+        ui.slice_samples.resize(ui.slices.len(), None);
+        let mut sampled = 0;
+        for (slice, samples) in ui.slices.iter().zip(&mut ui.slice_samples) {
+            let fresh = samples
+                .as_ref()
+                .is_some_and(|s| s.is_of(&volume, slice.field, &region, &slice.plane));
+            if !fresh {
+                *samples =
+                    SliceSamples::new(&volume, slice.field, &region, &slice.plane).map(Arc::new);
+                sampled += 1;
+            }
+        }
+        if sampled > 0 {
+            tracing::debug!(
+                "sampled {sampled} slices in {:.1} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        self.draw_slices();
+    }
+
+    /// Gives the renderer the visible slices that meet the boundary.
+    fn draw_slices(&mut self) {
+        let ui = &self.ui;
+        let drawn: Vec<(usize, &SliceSamples)> = ui
+            .slices
+            .iter()
+            .zip(&ui.slice_samples)
+            .enumerate()
+            .filter(|(_, (slice, _))| slice.visible)
+            .filter_map(|(i, (_, samples))| Some((i, samples.as_deref()?)))
+            .collect();
+        let corners: Vec<Vec<glam::Vec3>> = drawn
+            .iter()
+            .map(|(_, s)| s.cut.corners.iter().map(|p| p.as_vec3()).collect())
+            .collect();
+        let mut specs = Vec::new();
+        let mut indices = Vec::new();
+        for ((i, samples), corners) in drawn.iter().zip(&corners) {
+            if let Some(spec) = samples.draw_spec(corners, &ui.slices[*i]) {
+                specs.push(spec);
+                indices.push(*i);
+            }
+        }
+        self.renderer.set_slices(&self.device, &self.queue, &specs);
+        self.drawn_slices = indices;
+        self.ui.status.gpu_mb = self.renderer.gpu_bytes() as f64 / 1e6;
+        self.window.request_redraw();
+    }
+
+    /// Recolors the slices drawn without sampling them again.
+    fn restyle_slices(&mut self) {
+        let styles: Vec<_> = self
+            .drawn_slices
+            .iter()
+            .filter_map(|&i| self.ui.slices.get(i))
+            .map(Slice::draw_style)
+            .collect();
+        if styles.len() == self.renderer.slice_count() {
+            self.renderer.set_slice_styles(&self.queue, &styles);
+            self.window.request_redraw();
+        } else {
+            self.draw_slices();
+        }
+    }
+
+    /// Adds a slice of the field the isosurfaces show through `plane`,
+    /// colored to fit it, and shows it on the 2D map.
+    fn add_slice(&mut self, plane: SlicePlane) {
+        let name = plane.name();
+        self.ui.slices.push(Slice::new(plane, self.ui.isosurfaces.field));
+        let index = self.ui.slices.len() - 1;
+        self.ui.map_slice = index;
+        self.upload_slices();
+        match self.ui.slice_samples.get(index).cloned().flatten() {
+            Some(samples) => {
+                self.ui.slices[index].fit(&samples);
+                self.restyle_slices();
+                let [nu, nv] = samples.counts;
+                self.ui.status.message = format!("Slice {name}: {nu} × {nv} samples");
+            }
+            None => self.ui.status.message = format!("The slice {name} misses the boundary"),
+        }
+    }
+
+    /// The plane through the three selected atoms, if three are selected
+    /// and they do not lie on one line.
+    fn selected_plane(&self) -> Option<SlicePlane> {
+        let spheres: Vec<u32> = self.selection.iter().collect();
+        let [a, b, c] = spheres.as_slice() else { return None };
+        let scene = &self.scene;
+        let at = |s: u32| -> Option<(DVec3, String)> {
+            let atom = AtomImage::of_sphere(&scene.display, s)?;
+            Some((scene.image_position(atom.atom, atom.image)?, scene.sphere_label(s)))
+        };
+        let [(pa, la), (pb, lb), (pc, lc)] = [at(*a)?, at(*b)?, at(*c)?];
+        let plane = SlicePlane::Atoms { points: [pa, pb, pc], labels: [la, lb, lc] };
+        self.slice_region()?.fractional_plane(&plane)?;
+        Some(plane)
+    }
+
+    /// Asks for a file name, then writes the map the 2D map shows: as a
+    /// PNG image, or its values as text.
+    fn export_map(&mut self, as_text: bool) {
+        let index = self.ui.map_slice;
+        let (Some(slice), Some(samples)) = (
+            self.ui.slices.get(index).cloned(),
+            self.ui.slice_samples.get(index).cloned().flatten(),
+        ) else {
+            return;
+        };
+        let stem: String = slice
+            .plane
+            .name()
+            .chars()
+            .filter_map(|c| match c {
+                '0'..='9' | 'a'..='z' | 'A'..='Z' => Some(c),
+                '-' | '.' => Some(c),
+                ' ' | '·' | '–' => Some('_'),
+                _ => None,
+            })
+            .collect::<String>()
+            .split('_')
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join("_");
+        let (extension, filter) = if as_text { ("txt", "Text") } else { ("png", "PNG image") };
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(if as_text { "Save the map's values as" } else { "Save the map as" })
+            .set_file_name(format!("slice_{stem}.{extension}"))
+            .add_filter(filter, &[extension]);
+        if let Some(folder) = self.dialog_folder() {
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(path) = dialog.save_file() else { return };
+        let field = self
+            .volume_scene()
+            .volume
+            .as_ref()
+            .map_or_else(|| "values".to_owned(), |v| slice.field.name(v));
+        let result = if as_text {
+            std::fs::write(&path, samples.text(&slice, &field))
+                .with_context(|| format!("writing {}", path.display()))
+        } else {
+            slices::write_map_png(&samples, &slice, &path, MAP_IMAGE_SIDE)
+        };
+        match result {
+            Ok(()) => {
+                let message = format!("Saved the map to {}", path.display());
+                tracing::info!("{message}");
+                self.ui.status.message = message;
+            }
+            Err(error) => self.fail_dialog("Could not save the map", &format!("{error:#}")),
+        }
+    }
+
+    /// Adds the slices the command line asks for, and saves the first's
+    /// map if it asks.
+    fn apply_slice_args(&mut self, args: &crate::cli::SliceArgs) {
+        if *args == crate::cli::SliceArgs::default() {
+            return;
+        }
+        let scene = self.volume_scene();
+        let (Some(volume), Some(region)) = (scene.volume.clone(), self.slice_region()) else {
+            tracing::warn!("slice options given, but the file has no volumetric data");
+            return;
+        };
+        let structure = scene.structure.clone();
+        let field = self.ui.isosurfaces.field;
+        let slices = match slices::from_args(args, &volume, &structure, &region, field) {
+            Ok(slices) => slices,
+            Err(error) => {
+                tracing::error!("{error:#}");
+                self.ui.error = Some(("Slice options".into(), format!("{error:#}")));
+                return;
+            }
+        };
+        for (slice, samples) in slices {
+            if samples.is_none() {
+                tracing::warn!("the slice {} misses the boundary", slice.plane.name());
+            }
+            self.ui.slices.push(slice);
+            self.ui.slice_samples.push(samples);
+        }
+        self.draw_slices();
+        if let Some(path) = &args.map_image {
+            let first =
+                self.ui.slices.first().zip(self.ui.slice_samples.first().cloned().flatten());
+            match first {
+                Some((slice, samples)) => {
+                    match slices::write_map_png(&samples, slice, path, MAP_IMAGE_SIDE) {
+                        Ok(()) => tracing::info!("saved the 2D map to {}", path.display()),
+                        Err(error) => tracing::error!("{error:#}"),
+                    }
+                }
+                None => tracing::warn!("--map-image: there is no slice to draw"),
+            }
+        }
     }
 
     /// Sets up the isosurfaces as the command line asks.

@@ -7,7 +7,8 @@
 //! labels go on top. Polyhedra and planes are triangle meshes: opaque ones
 //! join the G-buffer, translucent ones are blended order-independently.
 //! Isosurfaces of volumetric data are made by marching cubes in a compute
-//! pass and drawn the same way. Cameras and offscreen targets are shared
+//! pass and drawn the same way; slices through it are polygons colored
+//! from sampled values, with contour lines. Cameras and offscreen targets are shared
 //! with the GUI, which shows the result as a texture and reads object ids
 //! back for picking.
 
@@ -21,6 +22,7 @@ mod pick;
 mod renderer;
 mod scene;
 mod settings;
+mod slice;
 mod target;
 mod text;
 
@@ -37,6 +39,7 @@ pub use scene::{
     TriangleInstance,
 };
 pub use settings::{Lighting, RenderSettings};
+pub use slice::{MAX_SLICE_CORNERS, SliceSpec, SliceStyle};
 pub use target::{
     COLOR_FORMAT, DEPTH_FORMAT, DISPLAY_FORMAT, EXPORT_FORMAT, ViewportTarget, read_texture_rgba8,
 };

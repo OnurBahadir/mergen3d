@@ -15,6 +15,7 @@ mod polyhedra;
 mod project;
 mod scene;
 mod selection;
+mod slices;
 mod symmetry;
 mod ui;
 mod vectors;

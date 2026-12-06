@@ -10,7 +10,7 @@ use mergen3d_render::{
     ACCUMULATED_FRAMES, GpuContext, OrbitCamera, RenderSettings, Renderer, ViewportTarget,
 };
 
-use crate::cli::Args;
+use crate::cli::{Args, SliceArgs};
 use crate::export::{self, ExportJob, Progress};
 use crate::isosurfaces::{self, ColorSource, IsosurfaceStyle};
 use crate::measure::{self, MeasureKind, Measurement};
@@ -20,6 +20,7 @@ use crate::planes::{self, LatticePlane};
 use crate::polyhedra::{self, PolyhedraStyle};
 use crate::scene::{AtomStyle, BALL_AND_STICK_BOND, Scene, cell_color, group_thousands};
 use crate::selection::{SphereSet, labelled};
+use crate::slices;
 use crate::ui::{BACKGROUND, UiState};
 use crate::vectors::{self, VectorStyle};
 
@@ -117,6 +118,7 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     // Isosurfaces are of the first structure's data, also under phases.
     let volume = scene.volume.clone();
     let (volume_lattice, volume_boundary) = (scene.structure.lattice, scene.options.boundary);
+    let structure = scene.structure.clone();
     let mut phase_centers = Vec::new();
     if !args.phases.is_empty() {
         let mut phases = Vec::new();
@@ -230,6 +232,42 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
                 info.stored_text().unwrap_or_default(),
                 group_thousands(triangles as usize),
             );
+        }
+        let region = slices::Region::new(volume, lattice, &volume_boundary);
+        if let (Some(region), true) = (region, args.slices != SliceArgs::default()) {
+            let started = Instant::now();
+            let made = slices::from_args(&args.slices, volume, &structure, &region, style.field)?;
+            let sampled = started.elapsed().as_secs_f64() * 1e3;
+            let corners: Vec<Vec<glam::Vec3>> = made
+                .iter()
+                .map(|(_, s)| {
+                    s.iter().flat_map(|s| s.cut.corners.iter().map(|p| p.as_vec3())).collect()
+                })
+                .collect();
+            let specs: Vec<_> = made
+                .iter()
+                .zip(&corners)
+                .filter_map(|((slice, samples), corners)| {
+                    samples.as_ref()?.draw_spec(corners, slice)
+                })
+                .collect();
+            renderer.set_slices(&ctx.device, &ctx.queue, &specs);
+            let points: usize = specs.iter().map(|s| s.counts[0] * s.counts[1]).sum();
+            println!(
+                "  slices: {} drawn of {}, {} samples, sampled in {sampled:.1} ms",
+                specs.len(),
+                made.len(),
+                group_thousands(points)
+            );
+            if let Some(path) = &args.slices.map_image {
+                match made.first() {
+                    Some((slice, Some(samples))) => {
+                        slices::write_map_png(samples, slice, path, 1600)?;
+                        println!("  2D map saved to {}", path.display());
+                    }
+                    _ => tracing::warn!("--map-image: the first slice misses the boundary"),
+                }
+            }
         }
     }
     let measurements: Vec<Measurement> = args

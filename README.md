@@ -6,8 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 4a (volumetric data formats and isosurfaces) done; Phase 4b (slices,
-> volume arithmetic, volume rendering) under way. Latest release: v0.1.** MERGEN3D opens and saves CIF, POSCAR,
+> **Status: Phases 4a (volumetric data formats and isosurfaces) and 4b (slices and 2D maps)
+> done; Phase 4c (volume arithmetic, integrals, volume rendering) under way. Latest release:
+> v0.1.** MERGEN3D opens and saves CIF, POSCAR,
 > XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube and XSF files, detects the space group and
 > Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
@@ -18,7 +19,8 @@ morphologies. Written in Rust on wgpu and egui.
 > and labelled. An Atoms table lists millions of atoms, and Summary and Symmetry panels
 > describe the structure. Volumetric data draws as isosurfaces computed on the GPU, with
 > several levels, positive and negative lobes, periodic tiling and colors from another
-> field or file. Structures open in tabs, phases can be drawn over one another, a
+> field or file, and as slices: colored, contoured planes in the scene, each also open as a
+> 2D map with a value readout, line profiles and image or text export. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -54,7 +56,10 @@ several files at once (each in a tab), `--tab atoms`, `--filter 'O z>0.5'`,
 `--image out.png --image-size 7680x4320` (with `--offscreen`). Phase 4a adds
 `--isosurface 0.05,0.2`, `--iso-field up`, `--iso-opacity 0.8`, `--no-isosurfaces`,
 `--color-by LOCPOT` (or a field such as `magnetization`), `--color-scale spectrum` and
-`--color-range -2:2`.
+`--color-range -2:2`. Phase 4b adds `--slice 1,1,0:0.5` (a plane and how far out, in
+spacings), `--slice-atoms 1,2,5`, `--slice-field up`, `--slice-scale heat`,
+`--slice-range 0.01:3`, `--slice-log` or `--slice-linear`, `--contours 12`,
+`--slice-opacity 0.7` and `--map-image map.png` (the first slice's 2D map).
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
 
@@ -159,6 +164,39 @@ value, and the status bar's *Grid* cell says how the GPU holds it (`300×300×30
 
 ![Isosurfaces of a synthetic SrTiO3 charge density colored by its magnetization, with the Isosurfaces window](docs/images/window-isosurfaces.png)
 
+### Slices and 2D maps
+
+**Objects → Slices** (or the *Slices* row of the Objects table) cuts the volumetric data
+with planes:
+
+- **Planes:** a lattice plane (h k l) at a distance from the origin, in spacings d (the
+  *At* slider runs over the boundary), or the plane through three selected atoms. A plane
+  is cut at the boundary box, or at the grid's box for molecules, and drawn in the scene,
+  unlit, so its colors read like the map's.
+- **Colors:** any field of the file (spin up and down too), through the blue–white–red,
+  spectrum, heat or gray scale, on a linear or logarithmic range. **Fit** picks a scale
+  and range from the values on the slice: symmetric blue–white–red for signed data, a
+  logarithmic heat scale for densities that span decades.
+- **Contours:** any number of lines, evenly spaced in the scale between the range's ends,
+  in a color and opacity of their own. They keep their width in pixels at any zoom.
+- **Opacity:** translucent slices blend with isosurfaces, polyhedra and planes without
+  sorting; atoms behind them can still be clicked.
+
+The **2D MAP** tab of the bottom panel shows one slice flat, with Å axes, a color bar with
+its contour levels, and the outline of the polygon. The wheel zooms, the right (or middle)
+button pans, a double click resets. Hovering reads out the position (in the plane and in
+fractional coordinates) and the value interpolated from the grid there. Dragging with the
+left button draws a line profile, plotted under the map and copied with **Copy profile**;
+a right click clears it. **PNG…** writes the map as an image, enlarged to about 1600 pixels
+on its longer side (at most eight times), **Data…** the sampled values as a text matrix.
+
+The slice is sampled once, in parallel, at three quarters of the finest grid step (up to
+2048 samples a side), and only again when its plane, field or boundary changes; colors,
+range and contours change on the GPU. Three slices through 2×2×2 cells of a 300³ grid
+(2.66 million samples) take 42 ms.
+
+![A (1 1 0) slice through a silicon charge density with the Slices window and the 2D map](docs/images/window-slices.png)
+
 ### Panels and tabs
 
 Next to Output and Log, the bottom panel has three more tabs:
@@ -207,7 +245,8 @@ files the phases came from, byte for byte, so it opens on any machine and atoms 
 order. `project.json` keeps each phase's source, boundary, bond rules, visibility, style and
 placement, and the view: camera, style, radii, colors (per element too), lighting,
 background, labels, polyhedra, lattice planes, hydrogen bonds, ellipsoids, vectors,
-measurements, the Atoms filter and the isosurfaces (field, levels, colors). Volumetric data
+measurements, the Atoms filter, the isosurfaces (field, levels, colors) and the slices
+(planes, fields, colors, contours) with the slice shown in the 2D map. Volumetric data
 travels in its source file; a second file the isosurfaces are colored by is kept too. A
 source file that is gone when saving is written as CIF (or XYZ without a cell) instead, or
 as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
@@ -271,7 +310,8 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 | ![Lattice planes](docs/images/lattice-planes.png) (1 1 1) and (1 -1 0) planes through bonds | ![Measurements](docs/images/measurements.png) Distance, angle and dihedral in rutile |
 | ![Magnetic moments](docs/images/magnetic-moments.png) Antiferromagnetic moments from a magnetic CIF | ![Phases](docs/images/phases.png) Rutile with a polyhedral rutile phase and a space-filling water molecule over it |
 | ![Bond charge in silicon](docs/images/isosurface-density.png) Translucent charge density isosurface of silicon, filling the boundary | ![Positive and negative lobes](docs/images/isosurface-lobes.png) Positive and negative lobes of a magnetization, cut at the boundary (`--style stick`) |
-| ![Colored isosurface](docs/images/isosurface-colored.png) A charge density isosurface colored by the magnetization (`--color-by magnetization`) | |
+| ![Colored isosurface](docs/images/isosurface-colored.png) A charge density isosurface colored by the magnetization (`--color-by magnetization`) | ![Slices](docs/images/slices-3d.png) (1 1 0) and (0 0 1) slices on a logarithmic heat scale under a translucent isosurface (`--slice 1,1,0 --slice 0,0,1:0`) |
+| ![2D map](docs/images/slice-map.png) The (1 1 0) slice as a 2D map with eight contours (`--map-image`) | |
 
 ## Benchmarks
 
@@ -320,6 +360,7 @@ Volumetric data (synthetic charge densities written by
 | Open a spin-polarized CHGCAR in the app (983 MB: read, bonds, GPU upload) | 300³ × 2 | about 1 s |
 | Recompute an isosurface (555,000–865,000 triangles) | 256³ | 12.4 ms (median) |
 | Recompute an isosurface filling 2×2×2 cells (7.6 million triangles) | 300³ | 135 ms |
+| Sample three slices through 2×2×2 cells (2,658,825 samples) | 300³ × 2 | 42 ms |
 
 The targets were under 2 s to open a 300³ CHGCAR and under 30 ms to recompute a 256³
 isosurface. `cargo test --release -p mergen3d-io --test large_grids -- --ignored` and
@@ -337,10 +378,12 @@ crates/
              volumetric grids
   symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
   geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
-             lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference)
+             lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),
+             slice planes and frames, contour lines
   io/        file formats, format detection, compression, ZIP archives (project files)
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
-             culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces
+             culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
+             slices
   app/       the mergen3d binary: window, egui UI, tabs, phases, projects, image export,
              benchmarks
 docs/images/       reference renders and window screenshots
@@ -364,7 +407,7 @@ to regenerate that file; [tests/corpus/cod/README.md](tests/corpus/cod/README.md
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU
-reference. They skip when no adapter exists,
+reference, slice colors, contours and blending. They skip when no adapter exists,
 unless `MERGEN3D_REQUIRE_GPU=1` is set.
 Use a software adapter with `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
 on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (lavapipe).

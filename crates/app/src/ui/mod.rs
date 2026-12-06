@@ -1,9 +1,10 @@
 //! Main window in the Enstrüman look: menu bar, document strip, toolbar, tool
 //! strip and status bar around the docked panels (Style & Objects, 3D view,
-//! Output, Log). The panel arrangement follows VESTA; the styling is our own.
+//! Output, 2D map, Log). The panel arrangement follows VESTA; the styling is our own.
 
 mod atoms;
 mod icons;
+mod map;
 mod panels;
 mod saved;
 pub mod theme;
@@ -29,6 +30,7 @@ use widgets::Segment;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::export::{ExportOptions, MAX_SIDE};
 use crate::isosurfaces::{ColorSource, ColorVolume, FieldChoice, IsosurfaceStyle, VolumeInfo};
@@ -42,6 +44,7 @@ use crate::scene::{
     AtomStyle, BALL_AND_STICK_BOND, BondSettings, InfoCard, PairStats, Scene, SceneInfo,
     group_thousands,
 };
+use crate::slices::{Slice, SliceSamples};
 use crate::vectors::{self, VectorStyle};
 
 /// Default 3D background (sRGB).
@@ -59,6 +62,7 @@ pub enum Tab {
     Summary,
     Symmetry,
     Log,
+    Map,
 }
 
 /// Mouse tools of the left strip, as in VESTA.
@@ -230,6 +234,24 @@ pub enum Action {
     FitIsosurfaceColors,
     /// Pick another file's volumetric data to color isosurfaces by.
     OpenColorVolume,
+    /// Slices were added, removed, moved or shown or hidden: sample and
+    /// draw them again.
+    SlicesChanged,
+    /// Slice colors, ranges, contour lines or opacity changed.
+    SliceStylesChanged,
+    /// Add a slice through the plane (h k l) at the middle of the
+    /// boundary, colored to fit its values.
+    AddLatticeSlice([i32; 3]),
+    /// Add a slice through the three selected atoms.
+    AddSliceThroughSelection,
+    /// Show this field on slice `n`, colored to fit it.
+    SliceField(usize, FieldChoice),
+    /// Ask for a file name, then write the map shown as a PNG image.
+    ExportMapImage,
+    /// Ask for a file name, then write the map's values as text.
+    ExportMapData,
+    /// Bring the 2D map to the front.
+    ShowMap,
     /// Measurements were removed, or shown or hidden.
     MeasurementsChanged,
     /// Select the drawn atoms that match.
@@ -350,6 +372,7 @@ struct OpenWindows {
     planes: bool,
     vectors: bool,
     isosurfaces: bool,
+    slices: bool,
     measurements: bool,
     export: bool,
     about: bool,
@@ -501,6 +524,9 @@ document_view! {
     volume: Option<VolumeInfo>,
     isosurface_triangles: u64,
     color_volume: Option<ColorVolume>,
+    slices: Vec<Slice>,
+    slice_samples: Vec<Option<Arc<SliceSamples>>>,
+    map_slice: usize,
 }
 
 impl DocumentView {
@@ -586,6 +612,17 @@ pub struct UiState {
     pub isosurface_triangles: u64,
     /// Another file's volumetric data the isosurfaces may be colored by.
     pub color_volume: Option<ColorVolume>,
+    /// Slices through the volumetric data, as edited in the Slices window.
+    pub slices: Vec<Slice>,
+    /// Their values, one entry per slice, sampled by the application
+    /// (`None`: the plane misses the boundary).
+    pub slice_samples: Vec<Option<Arc<SliceSamples>>>,
+    /// The slice the Slices window edits and the 2D map shows.
+    pub map_slice: usize,
+    /// (h k l) of the next slice added.
+    slice_hkl: [i32; 3],
+    /// The 2D map's zoom, profile line and texture.
+    map: map::MapState,
     /// The phases drawn over the first structure, if any, as edited in
     /// the Objects panel and the Phase window.
     pub phases: Vec<PhaseRow>,
@@ -717,6 +754,11 @@ impl UiState {
             volume: None,
             isosurface_triangles: 0,
             color_volume: None,
+            slices: Vec::new(),
+            slice_samples: Vec::new(),
+            map_slice: 0,
+            slice_hkl: [0, 0, 1],
+            map: map::MapState::default(),
             phase_draft: None,
             labels: LabelMode::Off,
             label_note: None,
@@ -793,6 +835,9 @@ impl UiState {
         };
         self.isosurface_triangles = 0;
         self.color_volume = None;
+        self.slices.clear();
+        self.slice_samples.clear();
+        self.map_slice = 0;
         if let Some(n) = self.info.demo_supercell {
             self.supercell_input = n;
         }
@@ -856,6 +901,7 @@ impl UiState {
             "planes" => w.planes = true,
             "vectors" => w.vectors = true,
             "isosurfaces" => w.isosurfaces = true,
+            "slices" => w.slices = true,
             "measurements" => w.measurements = true,
             "orientation" => w.orientation = true,
             // The first phase over the first structure, once there is one.
@@ -1050,7 +1096,7 @@ fn vector_sources(scene: &Scene) -> Vec<VectorSource> {
     sources
 }
 
-/// The panel `--tab` names: output, atoms, summary, symmetry or log.
+/// The panel `--tab` names: output, atoms, summary, symmetry, log or map.
 pub fn tab_named(name: &str) -> Option<Tab> {
     match name {
         "output" => Some(Tab::Output),
@@ -1058,6 +1104,7 @@ pub fn tab_named(name: &str) -> Option<Tab> {
         "summary" => Some(Tab::Summary),
         "symmetry" => Some(Tab::Symmetry),
         "log" => Some(Tab::Log),
+        "map" => Some(Tab::Map),
         _ => None,
     }
 }
@@ -1066,7 +1113,7 @@ pub fn default_dock() -> DockState<Tab> {
     let mut dock = DockState::new(vec![Tab::Viewport]);
     let tree = dock.main_surface_mut();
     // The fraction is the share of the top (or left) node.
-    let bottom = vec![Tab::Output, Tab::Atoms, Tab::Summary, Tab::Symmetry, Tab::Log];
+    let bottom = vec![Tab::Output, Tab::Atoms, Tab::Summary, Tab::Symmetry, Tab::Map, Tab::Log];
     let [top, _output] = tree.split_below(NodeIndex::root(), 0.72, bottom);
     let [_viewport, _objects] = tree.split_left(top, 0.21, vec![Tab::Objects]);
     dock
@@ -1222,6 +1269,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Summary => "SUMMARY",
             Tab::Symmetry => "SYMMETRY",
             Tab::Log => "LOG",
+            Tab::Map => "2D MAP",
         };
         // No color: the dock tints active and inactive titles.
         RichText::new(title).font(theme::mono(10.5)).extra_letter_spacing(1.2).into()
@@ -1236,6 +1284,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Summary => panels::summary(ui, self.state),
             Tab::Symmetry => panels::symmetry(ui, self.state),
             Tab::Log => panels::log(ui, self.state),
+            Tab::Map => map::show(ui, self.state),
         }
     }
 
@@ -1256,9 +1305,13 @@ impl egui_dock::TabViewer for Viewer<'_> {
     fn scroll_bars(&self, tab: &Tab) -> [bool; 2] {
         match tab {
             Tab::Objects => [false, true],
-            Tab::Viewport | Tab::Output | Tab::Atoms | Tab::Summary | Tab::Symmetry | Tab::Log => {
-                [false, false]
-            }
+            Tab::Viewport
+            | Tab::Output
+            | Tab::Atoms
+            | Tab::Summary
+            | Tab::Symmetry
+            | Tab::Log
+            | Tab::Map => [false, false],
         }
     }
 }
@@ -1388,6 +1441,13 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
             .clicked()
         {
             state.windows.isosurfaces = true;
+        }
+        if ui
+            .add_enabled(state.volume.is_some(), Button::new("Slices..."))
+            .on_disabled_hover_text("Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid")
+            .clicked()
+        {
+            state.windows.slices = true;
         }
         if ui.button("Measurements...").clicked() {
             state.windows.measurements = true;

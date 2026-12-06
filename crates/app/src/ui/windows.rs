@@ -1,7 +1,7 @@
 //! Floating windows: Properties (general and lighting, atoms, bonds),
 //! Boundary, Bonds (search rules and hydrogen bonds), Polyhedra, Lattice
-//! Planes, Vectors, Isosurfaces, Measurements, Orientation, Export Image,
-//! About and error dialogs.
+//! Planes, Vectors, Isosurfaces, Slices, Measurements, Orientation, Export
+//! Image, About and error dialogs.
 
 use egui::{Grid, RichText, ScrollArea, Slider, Ui, vec2};
 use mergen3d_core::display::{Boundary, Completion, DisplayOptions};
@@ -20,6 +20,7 @@ use crate::phases::Placement;
 use crate::planes::{HydrogenBonds, LatticePlane};
 use crate::polyhedra::{PolyhedraStyle, default_centers};
 use crate::scene::{AtomStyle, BALL_AND_STICK_BOND, BondSettings, PairStats, group_thousands};
+use crate::slices::SlicePlane;
 use crate::vectors::{self, Anchor, MANUAL, VectorStyle};
 
 /// Spheres a boundary may draw at most, as estimated before building.
@@ -37,6 +38,7 @@ pub fn show(ctx: &egui::Context, state: &mut UiState, now: f64) {
     planes(ctx, state);
     vector_window(ctx, state);
     isosurface_window(ctx, state);
+    slices_window(ctx, state);
     measurements(ctx, state);
     orientation(ctx, state, now);
     phase_window(ctx, state);
@@ -1042,6 +1044,239 @@ fn isosurface_window(ctx: &egui::Context, state: &mut UiState) {
     state.windows.isosurfaces = open;
     if changed {
         state.actions.push(Action::IsosurfacesChanged);
+    }
+}
+
+fn slices_window(ctx: &egui::Context, state: &mut UiState) {
+    let mut open = state.windows.slices;
+    // Planes or visibility changed: sample again; or only the colors.
+    let (mut changed, mut restyled) = (false, false);
+    place(egui::Window::new("Slices"), 120.0).open(&mut open).resizable(false).show(ctx, |ui| {
+        ui.set_width(410.0);
+        let Some(info) = state.volume.clone() else {
+            note(ui, "The open file has no volumetric data: open a CHGCAR,");
+            note(ui, "LOCPOT, ELFCAR, cube or XSF file with a grid.");
+            return;
+        };
+        let field_name = |field: FieldChoice| {
+            info.choices.iter().find(|(c, _)| *c == field).map_or("—", |(_, n)| n.as_str())
+        };
+        let mut remove = None;
+        Grid::new("slices").num_columns(4).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+            for (i, slice) in state.slices.iter_mut().enumerate() {
+                changed |= widgets::check(ui, &mut slice.visible, "", true).changed();
+                let outside = matches!(state.slice_samples.get(i), Some(None));
+                let mut name = slice.plane.name();
+                if outside {
+                    name.push_str("  (outside)");
+                }
+                let text = RichText::new(name).font(mono(11.0));
+                if ui
+                    .selectable_label(state.map_slice == i, text)
+                    .on_hover_text("Edit this slice below and show it on the 2D map")
+                    .clicked()
+                {
+                    state.map_slice = i;
+                }
+                ui.label(RichText::new(field_name(slice.field)).font(mono(10.5)).color(TEXT_MUTED));
+                if ui.small_button("Remove").clicked() {
+                    remove = Some(i);
+                }
+                ui.end_row();
+            }
+        });
+        if let Some(i) = remove {
+            state.slices.remove(i);
+            if i < state.slice_samples.len() {
+                state.slice_samples.remove(i);
+            }
+            if state.map_slice >= i && state.map_slice > 0 {
+                state.map_slice -= 1;
+            }
+            changed = true;
+        }
+        if state.slices.is_empty() {
+            note(ui, "No slices yet: add a lattice plane or a plane through three atoms.");
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(caps("h k l", 9.5, TEXT_MUTED));
+            for index in &mut state.slice_hkl {
+                widgets::number_field(ui, index, -12..=12, 0.05, 0, 36.0);
+            }
+            let hkl = state.slice_hkl;
+            if ui
+                .add_enabled(hkl != [0; 3], egui::Button::new("Add plane"))
+                .on_hover_text("The plane (h k l) through the middle of the boundary")
+                .clicked()
+            {
+                state.actions.push(Action::AddLatticeSlice(hkl));
+            }
+            let three = state.status.selected == 3;
+            if ui
+                .add_enabled(three, egui::Button::new("Through 3 atoms"))
+                .on_hover_text("The plane through the three selected atoms; the map runs from the first to the second")
+                .on_disabled_hover_text("Select exactly three atoms")
+                .clicked()
+            {
+                state.actions.push(Action::AddSliceThroughSelection);
+            }
+        });
+        let index = state.map_slice;
+        let samples = state.slice_samples.get(index).cloned().flatten();
+        let Some(slice) = state.slices.get_mut(index) else { return };
+        heading(ui, "Selected slice");
+        let unit = info.quantity.unit();
+        Grid::new("slice_settings").num_columns(2).spacing(vec2(12.0, 5.0)).show(ui, |ui| {
+            let key = |ui: &mut Ui, text: &str| {
+                ui.label(caps(text, 9.5, TEXT_MUTED));
+            };
+            key(ui, "Plane");
+            match &mut slice.plane {
+                SlicePlane::Lattice { hkl, offset } => {
+                    ui.horizontal(|ui| {
+                        for index in hkl.iter_mut() {
+                            changed |=
+                                widgets::number_field(ui, index, -12..=12, 0.05, 0, 36.0).changed();
+                        }
+                        if *hkl == [0; 3] {
+                            hkl[2] = 1;
+                        }
+                    });
+                    ui.end_row();
+                    key(ui, "At");
+                    let boundary = state.built.options.boundary;
+                    let (min, max) = if state.built.lattice.is_some() {
+                        (boundary.min, boundary.max)
+                    } else {
+                        ([0.0; 3], [1.0; 3])
+                    };
+                    let reach = |pick: fn(f64, f64) -> f64| -> f64 {
+                        (0..3).map(|a| pick(f64::from(hkl[a]) * min[a], f64::from(hkl[a]) * max[a])).sum()
+                    };
+                    let (lo, hi) = (reach(f64::min), reach(f64::max));
+                    ui.horizontal(|ui| {
+                        let slider = Slider::new(offset, lo..=hi.max(lo + 1e-6))
+                            .step_by(0.0)
+                            .custom_formatter(|v, _| format!("{v:.3}"));
+                        changed |= ui
+                            .add(slider)
+                            .on_hover_text("h x + k y + l z = this, so 1 is one spacing d from the origin")
+                            .changed();
+                        if let Some(lattice) = state.built.lattice {
+                            let d = mergen3d_geometry::d_spacing(&lattice, *hkl);
+                            if d.is_finite() {
+                                note(
+                                    ui,
+                                    format!("d = {d:.4} Å · {:.3} Å from the origin", *offset * d),
+                                );
+                            }
+                        }
+                    });
+                }
+                SlicePlane::Atoms { labels, .. } => {
+                    ui.label(RichText::new(labels.join(" – ")).font(mono(11.0)).color(TEXT));
+                }
+            }
+            ui.end_row();
+            key(ui, "Field");
+            egui::ComboBox::from_id_salt("slice_field")
+                .selected_text(field_name(slice.field))
+                .show_ui(ui, |ui| {
+                    for (choice, name) in &info.choices {
+                        let selected = *choice == slice.field;
+                        if ui.selectable_label(selected, name).clicked() && !selected {
+                            state.actions.push(Action::SliceField(index, *choice));
+                        }
+                    }
+                });
+            ui.end_row();
+            key(ui, "Scale");
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("slice_gradient")
+                    .selected_text(slice.gradient.name())
+                    .width(130.0)
+                    .show_ui(ui, |ui| {
+                        for gradient in Gradient::ALL {
+                            restyled |= ui
+                                .selectable_value(&mut slice.gradient, gradient, gradient.name())
+                                .changed();
+                        }
+                    });
+                gradient_bar(ui, slice.gradient, vec2(110.0, 12.0));
+            });
+            ui.end_row();
+            key(ui, "Range");
+            ui.horizontal(|ui| {
+                let [lo, hi] = &mut slice.range;
+                let speed = f64::from((*hi - *lo).abs().max(1e-12)) * 0.005;
+                fn drag(v: &mut f32, speed: f64) -> egui::DragValue<'_> {
+                    egui::DragValue::new(v).speed(speed).custom_formatter(|v, _| level_text(v))
+                }
+                restyled |= ui.add(drag(lo, speed)).changed();
+                ui.label("…");
+                restyled |= ui.add(drag(hi, speed)).changed();
+                if ui.button("Fit").on_hover_text("Span the values on the slice").clicked()
+                    && let Some(samples) = &samples
+                {
+                    slice.fit_range(samples);
+                    restyled = true;
+                }
+                let log = widgets::check(ui, &mut slice.logarithmic, "Log", true)
+                    .on_hover_text("A logarithmic scale, for densities spanning decades");
+                if log.changed() {
+                    if let Some(samples) = &samples {
+                        slice.fit_range(samples);
+                    }
+                    restyled = true;
+                }
+            });
+            ui.end_row();
+            key(ui, "Contours");
+            ui.horizontal(|ui| {
+                restyled |= widgets::number_field(ui, &mut slice.contours, 0..=64, 0.1, 0, 40.0)
+                    .on_hover_text("Lines evenly spaced in the scale between the range's ends")
+                    .changed();
+                let [r, g, b, a] = slice.contour_color;
+                let mut color = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                let response = egui::widgets::color_picker::color_edit_button_srgba(
+                    ui,
+                    &mut color,
+                    egui::widgets::color_picker::Alpha::OnlyBlend,
+                );
+                if response.changed() {
+                    slice.contour_color = color.to_srgba_unmultiplied();
+                    restyled = true;
+                }
+            });
+            ui.end_row();
+            key(ui, "Opacity");
+            restyled |= ui.add(Slider::new(&mut slice.opacity, 0.0..=1.0).show_value(false)).changed();
+            ui.end_row();
+        });
+        ui.add_space(4.0);
+        match &samples {
+            Some(samples) => {
+                let range = format!(
+                    "{} … {}",
+                    level_text(f64::from(samples.min)),
+                    level_text(f64::from(samples.max))
+                );
+                let [nu, nv] = samples.counts;
+                note(ui, format!("Values on the slice: {range} {unit}; {nu} × {nv} samples"));
+            }
+            None => note(ui, "The plane misses the boundary."),
+        }
+        ui.add_space(2.0);
+        if ui.button("Show the 2D map").clicked() {
+            state.actions.push(Action::ShowMap);
+        }
+    });
+    state.windows.slices = open;
+    if changed {
+        state.actions.push(Action::SlicesChanged);
+    } else if restyled {
+        state.actions.push(Action::SliceStylesChanged);
     }
 }
 

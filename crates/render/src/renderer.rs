@@ -18,6 +18,7 @@ use crate::pick::Picked;
 use crate::scene::{
     ArrowInstance, BondInstance, LineInstance, SceneGeometry, SphereInstance, TriangleInstance,
 };
+use crate::slice::{Slice, SliceSpec, SliceStyle};
 
 /// Arrow heads are this many shaft radii wide (as in `geometry.wgsl`).
 const ARROW_HEAD_RADIUS: f32 = 2.2;
@@ -32,6 +33,7 @@ const SHADING: &str = include_str!("shading.wgsl");
 const GEOMETRY: &str = include_str!("geometry.wgsl");
 const MESH: &str = include_str!("mesh.wgsl");
 const SURFACE: &str = include_str!("surface.wgsl");
+const SLICE: &str = include_str!("slice.wgsl");
 const AO: &str = include_str!("ao.wgsl");
 const LIGHTING: &str = include_str!("lighting.wgsl");
 const OIT: &str = include_str!("oit.wgsl");
@@ -43,7 +45,7 @@ const TAA: &str = include_str!("taa.wgsl");
 pub(crate) fn shader_sources(conservative_depth: bool) -> [(&'static str, String); 5] {
     let marker = "/*conservative depth*/";
     let attribute = if conservative_depth { "@early_depth_test(less_equal)" } else { "" };
-    let geometry = format!("{SHADING}\n{GEOMETRY}\n{MESH}\n{SURFACE}");
+    let geometry = format!("{SHADING}\n{GEOMETRY}\n{MESH}\n{SURFACE}\n{SLICE}");
     let lighting = format!("{SHADING}\n{LIGHTING}");
     [
         ("geometry", geometry.as_str()),
@@ -103,6 +105,8 @@ struct Pipelines {
     surface: wgpu::RenderPipeline,
     surface_shadow: wgpu::RenderPipeline,
     surface_translucent: wgpu::RenderPipeline,
+    slice: wgpu::RenderPipeline,
+    slice_translucent: wgpu::RenderPipeline,
     ao: wgpu::RenderPipeline,
     lighting: wgpu::RenderPipeline,
     translucent_composite: wgpu::RenderPipeline,
@@ -116,6 +120,8 @@ struct Layouts {
     geometry: wgpu::BindGroupLayout,
     /// Group 1 of the isosurface pipelines.
     surface: wgpu::BindGroupLayout,
+    /// Group 1 of the slice pipelines.
+    slice: wgpu::BindGroupLayout,
     ao: wgpu::BindGroupLayout,
     lighting: wgpu::BindGroupLayout,
     translucency: wgpu::BindGroupLayout,
@@ -152,6 +158,7 @@ struct Bounds {
     meshes: Extent,
     arrows: Extent,
     surfaces: Extent,
+    slices: Extent,
     /// Largest unscaled sphere radius.
     max_radius: f32,
     /// Largest radius of ellipsoids and of spheres with a fixed radius.
@@ -248,6 +255,7 @@ pub struct Renderer {
     /// Background the label colors are chosen for, if not the one drawn.
     label_backdrop: Option<[u8; 3]>,
     isosurfaces: Isosurfaces,
+    slices: Vec<Slice>,
 }
 
 /// A rectangle of a larger image, as one tile of it is rendered: the
@@ -371,6 +379,7 @@ impl Renderer {
             pixel_scale: 1.0,
             label_backdrop: None,
             isosurfaces: Isosurfaces::new(device),
+            slices: Vec::new(),
         }
     }
 
@@ -567,6 +576,42 @@ impl Renderer {
         self.isosurfaces.read_vertices(device, queue, index)
     }
 
+    /// Draws `slices` from now on, replacing those drawn.
+    pub fn set_slices(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, slices: &[SliceSpec]) {
+        self.slices = slices
+            .iter()
+            .filter_map(|spec| Slice::new(device, queue, &self.layouts.slice, spec))
+            .collect();
+        self.bounds.slices = self.slices.iter().map(|s| s.extent).fold(None, union);
+        self.temporal.reset = true;
+    }
+
+    /// Recolors the slices drawn, one style each in the order they were
+    /// set, without sampling them again.
+    pub fn set_slice_styles(&mut self, queue: &wgpu::Queue, styles: &[SliceStyle]) {
+        for (slice, style) in self.slices.iter_mut().zip(styles) {
+            slice.set_style(queue, style);
+        }
+        self.temporal.reset = true;
+    }
+
+    /// Slices drawn.
+    pub fn slice_count(&self) -> usize {
+        self.slices.len()
+    }
+
+    fn has_slices(&self, opaque: bool) -> bool {
+        self.slices.iter().any(|s| s.opaque == opaque)
+    }
+
+    /// Draws the opaque or the translucent slices with the pipeline set.
+    fn draw_slices(&self, pass: &mut wgpu::RenderPass<'_>, opaque: bool) {
+        for slice in self.slices.iter().filter(|s| s.opaque == opaque) {
+            pass.set_bind_group(1, &slice.bind, &[]);
+            pass.draw(0..slice.vertex_count, 0..1);
+        }
+    }
+
     fn has_surfaces(&self, opaque: bool) -> bool {
         self.isosurfaces.surfaces.iter().any(|s| s.opaque == opaque && s.vertex_count > 0)
     }
@@ -712,6 +757,7 @@ impl Renderer {
             + b.lines.size()
             + b.triangles.size()
             + self.isosurfaces.gpu_bytes()
+            + self.slices.iter().map(|s| s.gpu_bytes()).sum::<u64>()
             + b.arrows.size()
             + self.camera_cull.gpu_bytes()
             + self.light_cull.gpu_bytes()
@@ -860,7 +906,10 @@ impl Renderer {
         self.geometry_passes(device, queue, encoder, target);
         self.ao_pass(device, encoder, target);
         self.lighting_pass(device, encoder, target);
-        if s.show_meshes && self.buffers.translucent_triangles > 0 || self.has_surfaces(false) {
+        if s.show_meshes && self.buffers.translucent_triangles > 0
+            || self.has_surfaces(false)
+            || self.has_slices(false)
+        {
             self.translucent_passes(device, encoder, target);
         }
         self.taa_pass(device, encoder, target, history_in, history_out);
@@ -1065,6 +1114,10 @@ impl Renderer {
                 pass.set_pipeline(&self.pipelines.surface);
                 self.draw_surfaces(&mut pass, true);
             }
+            if second && self.has_slices(true) {
+                pass.set_pipeline(&self.pipelines.slice);
+                self.draw_slices(&mut pass, true);
+            }
             if second && s.show_arrows && b.arrow_count > 0 {
                 pass.set_pipeline(&self.pipelines.arrow);
                 pass.draw(0..b.arrow_count * 6, 0..1);
@@ -1183,6 +1236,10 @@ impl Renderer {
                 pass.set_pipeline(&self.pipelines.surface_translucent);
                 self.draw_surfaces(&mut pass, false);
             }
+            if self.has_slices(false) {
+                pass.set_pipeline(&self.pipelines.slice_translucent);
+                self.draw_slices(&mut pass, false);
+            }
         }
         let view = wgpu::BindingResource::TextureView;
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1247,7 +1304,7 @@ impl Renderer {
 impl Bounds {
     /// Center and radius of a sphere around everything.
     fn sphere(&self) -> (Vec3, f32) {
-        [self.lines, self.meshes, self.arrows, self.surfaces]
+        [self.lines, self.meshes, self.arrows, self.surfaces, self.slices]
             .into_iter()
             .fold(self.spheres, union)
             .unwrap_or((Vec3::ZERO, 0.0))
@@ -1480,6 +1537,7 @@ impl Layouts {
         };
         Self {
             surface: crate::isosurface::draw_layout(device),
+            slice: crate::slice::draw_layout(device),
             geometry: layout(
                 "geometry",
                 &[
@@ -1553,6 +1611,11 @@ impl Pipelines {
         let surface_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("isosurfaces"),
             bind_group_layouts: &[Some(&layouts.geometry), Some(&layouts.surface)],
+            immediate_size: 0,
+        });
+        let slice_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("slices"),
+            bind_group_layouts: &[Some(&layouts.geometry), Some(&layouts.slice)],
             immediate_size: 0,
         });
         let target = |format| {
@@ -1701,6 +1764,25 @@ impl Pipelines {
                     ..depth_state.clone()
                 }),
             ),
+            slice: make(
+                "slices",
+                &slice_layout,
+                &geometry,
+                ("vs_slice", "fs_slice"),
+                &gbuffer,
+                depth.clone(),
+            ),
+            slice_translucent: make(
+                "translucent slices",
+                &slice_layout,
+                &geometry,
+                ("vs_slice", "fs_slice_translucent"),
+                &translucent_targets(),
+                Some(wgpu::DepthStencilState {
+                    depth_write_enabled: Some(false),
+                    ..depth_state.clone()
+                }),
+            ),
             ao: fullscreen("ambient occlusion", &layouts.ao, &ao, "fs_ao", &[target(AO_FORMAT)]),
             lighting: fullscreen(
                 "lighting",
@@ -1828,6 +1910,7 @@ mod tests {
             meshes: extent(mesh.iter().copied()),
             arrows: extent([Vec3::new(0.0, -7.0, 0.0)].into_iter()),
             surfaces: None,
+            slices: None,
             max_radius: 1.5,
             max_fixed_radius: 0.0,
         };

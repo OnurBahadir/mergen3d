@@ -39,8 +39,8 @@ OPTIONS:
     --zoom <FACTOR>       Start closer (> 1) or farther (< 1) than the framed view
     --background <RRGGBB> 3D view background as a hex color, e.g. ffffff
     --select <LABEL>      Select the atoms of a site label, e.g. Ti1
-    --tab <NAME>          Bring a panel to the front: output, atoms, summary, symmetry
-                          or log
+    --tab <NAME>          Bring a panel to the front: output, atoms, summary, symmetry,
+                          map or log
     --filter <QUERY>      Filter the Atoms table, e.g. 'O z>0.5'
     --phase <FILE[@X,Y,Z][:STYLE]>
                           Draw the first structure of FILE over the first file's, its origin
@@ -75,9 +75,23 @@ OPTIONS:
                           or by another file's data over the same box (e.g. LOCPOT)
     --color-scale <NAME>  diverging, spectrum, heat or gray [default: diverging]
     --color-range <LO:HI> Values at the color scale's ends [default: those on the surfaces]
+    --slice <H,K,L[:AT]>  Slice the volumetric data along the lattice plane (h k l), AT
+                          spacings from the origin [default: the middle of the boundary];
+                          may be repeated, e.g. --slice 1,1,0:1
+    --slice-atoms <I,J,K> Slice through three atoms, numbered from 1 as in the Atoms table;
+                          its map runs from I to J; may be repeated
+    --slice-field <NAME>  Field slices show [default: the isosurfaces' field]
+    --slice-scale <NAME>  diverging, spectrum, heat or gray [default: chosen from the values]
+    --slice-range <LO:HI> Values at the slices' color scale ends [default: those on each]
+    --slice-log           Color slices on a logarithmic scale (--slice-linear: a linear one)
+                          [default: logarithmic for densities spanning decades]
+    --contours <N>        Contour lines on slices, 0 for none [default: 8]
+    --slice-opacity <A>   Slice opacity, 0 to 1 [default: 1]
+    --map-image <PATH>    Save the first slice's 2D map as a PNG image at start
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
-                          bonds, polyhedra, planes, vectors, isosurfaces, measurements,
-                          orientation, phase (the first --phase) or export; may be repeated
+                          bonds, polyhedra, planes, vectors, isosurfaces, slices,
+                          measurements, orientation, phase (the first --phase) or export;
+                          may be repeated
     --save-project <PATH> Save the first tab, as set up by the other options, as a project
                           (.mergen) once the window opens
     --window-shot <PATH>  After --benchmark, save the whole window (panels included) as PNG
@@ -149,6 +163,7 @@ pub struct Args {
     pub transparent: bool,
     pub dpi: f32,
     pub isosurfaces: IsoArgs,
+    pub slices: SliceArgs,
 }
 
 /// Isosurface options.
@@ -162,6 +177,24 @@ pub struct IsoArgs {
     pub color_by: Option<String>,
     pub gradient: Option<Gradient>,
     pub color_range: Option<(f32, f32)>,
+}
+
+/// Slice options.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SliceArgs {
+    /// Lattice planes (h k l), and where (`None`: the middle of the
+    /// boundary), in spacings from the origin.
+    pub planes: Vec<([i32; 3], Option<f64>)>,
+    /// Planes through three atoms, numbered from 1.
+    pub atoms: Vec<[usize; 3]>,
+    pub field: Option<String>,
+    pub gradient: Option<Gradient>,
+    pub range: Option<(f32, f32)>,
+    pub logarithmic: Option<bool>,
+    pub contours: Option<u32>,
+    pub opacity: Option<f32>,
+    /// The first slice's map, saved as a PNG image.
+    pub map_image: Option<PathBuf>,
 }
 
 /// A lattice direction to look along.
@@ -208,10 +241,10 @@ impl Args {
 }
 
 /// Panels `--tab` brings to the front.
-pub const TABS: [&str; 5] = ["output", "atoms", "summary", "symmetry", "log"];
+pub const TABS: [&str; 6] = ["output", "atoms", "summary", "symmetry", "map", "log"];
 
 /// Names `--show` accepts.
-pub const WINDOWS: [&str; 13] = [
+pub const WINDOWS: [&str; 14] = [
     "properties",
     "atoms",
     "bond-style",
@@ -221,6 +254,7 @@ pub const WINDOWS: [&str; 13] = [
     "planes",
     "vectors",
     "isosurfaces",
+    "slices",
     "measurements",
     "orientation",
     "phase",
@@ -264,6 +298,7 @@ impl Default for Args {
             transparent: false,
             dpi: 300.0,
             isosurfaces: IsoArgs::default(),
+            slices: SliceArgs::default(),
         }
     }
 }
@@ -403,17 +438,62 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 })?);
             }
             "--color-range" => {
-                let text = value("--color-range")?;
-                let (lo, hi) = text
-                    .rsplit_once(':')
-                    .with_context(|| format!("--color-range: `{text}` is not LO:HI"))?;
-                let lo: f32 = parse_number(lo.trim(), "--color-range")?;
-                let hi: f32 = parse_number(hi.trim(), "--color-range")?;
-                if !(lo.is_finite() && hi.is_finite()) || lo >= hi {
-                    bail!("--color-range: `{text}` needs LO < HI");
-                }
-                parsed.isosurfaces.color_range = Some((lo, hi));
+                parsed.isosurfaces.color_range =
+                    Some(parse_value_range(&value("--color-range")?, "--color-range")?);
             }
+            "--slice" => {
+                let text = value("--slice")?;
+                let (indices, at) = match text.split_once(':') {
+                    Some((indices, at)) => (indices, Some(parse_number(at.trim(), "--slice")?)),
+                    None => (text.as_str(), None),
+                };
+                if at.is_some_and(|a: f64| !a.is_finite()) {
+                    bail!("--slice: the plane's place must be a finite number");
+                }
+                parsed.slices.planes.push((parse_indices(indices, "--slice")?, at));
+            }
+            "--slice-atoms" => {
+                let text = value("--slice-atoms")?;
+                let numbers: Vec<usize> = text
+                    .split(',')
+                    .map(|n| parse_number(n.trim(), "--slice-atoms"))
+                    .collect::<Result<_>>()?;
+                let Ok(atoms) = <[usize; 3]>::try_from(numbers) else {
+                    bail!("--slice-atoms needs three atom numbers, e.g. 1,2,5");
+                };
+                if atoms.contains(&0) {
+                    bail!("--slice-atoms: atoms are numbered from 1");
+                }
+                parsed.slices.atoms.push(atoms);
+            }
+            "--slice-field" => parsed.slices.field = Some(value("--slice-field")?),
+            "--slice-scale" => {
+                let name = value("--slice-scale")?;
+                parsed.slices.gradient = Some(Gradient::named(&name).with_context(|| {
+                    format!("--slice-scale: `{name}` is not diverging, spectrum, heat or gray")
+                })?);
+            }
+            "--slice-range" => {
+                parsed.slices.range =
+                    Some(parse_value_range(&value("--slice-range")?, "--slice-range")?);
+            }
+            "--slice-log" => parsed.slices.logarithmic = Some(true),
+            "--slice-linear" => parsed.slices.logarithmic = Some(false),
+            "--contours" => {
+                let n: u32 = parse_number(&value("--contours")?, "--contours")?;
+                if n > 64 {
+                    bail!("--contours: at most 64 lines");
+                }
+                parsed.slices.contours = Some(n);
+            }
+            "--slice-opacity" => {
+                let opacity: f32 = parse_number(&value("--slice-opacity")?, "--slice-opacity")?;
+                if !(0.0..=1.0).contains(&opacity) {
+                    bail!("--slice-opacity: the opacity must be 0 to 1");
+                }
+                parsed.slices.opacity = Some(opacity);
+            }
+            "--map-image" => parsed.slices.map_image = Some(PathBuf::from(value("--map-image")?)),
             "--measure" => {
                 let text = value("--measure")?;
                 let spheres: Vec<u32> = text
@@ -484,6 +564,18 @@ fn parse_plane(text: &str) -> Result<([i32; 3], f64)> {
         bail!("--plane: (0 0 0) is no plane");
     }
     Ok((hkl, parse_number(at.trim(), "--plane")?))
+}
+
+/// `LO:HI`, two finite numbers with LO < HI.
+fn parse_value_range(text: &str, name: &str) -> Result<(f32, f32)> {
+    let (lo, hi) =
+        text.rsplit_once(':').with_context(|| format!("{name}: `{text}` is not LO:HI"))?;
+    let lo: f32 = parse_number(lo.trim(), name)?;
+    let hi: f32 = parse_number(hi.trim(), name)?;
+    if !(lo.is_finite() && hi.is_finite()) || lo >= hi {
+        bail!("{name}: `{text}` needs LO < HI");
+    }
+    Ok((lo, hi))
 }
 
 /// `1,1,0`: three integers, not all zero.
@@ -709,6 +801,60 @@ mod tests {
         assert!(run(&["--color-scale", "jet"]).is_err());
         assert!(run(&["--color-range", "1:1"]).is_err());
         assert!(run(&["--color-range", "1"]).is_err());
+    }
+
+    #[test]
+    fn slice_options_parse() {
+        let Command::Run(args) = run(&[
+            "CHGCAR",
+            "--slice",
+            "1,1,0",
+            "--slice",
+            "0,0,1:0.25",
+            "--slice-atoms",
+            "1, 2,5",
+            "--slice-field",
+            "magnetization",
+            "--slice-scale",
+            "spectrum",
+            "--slice-range",
+            "1e-3:2",
+            "--slice-log",
+            "--contours",
+            "0",
+            "--slice-opacity",
+            "0.5",
+            "--map-image",
+            "map.png",
+            "--tab",
+            "map",
+            "--show",
+            "slices",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let s = &args.slices;
+        assert_eq!(s.planes, [([1, 1, 0], None), ([0, 0, 1], Some(0.25))]);
+        assert_eq!(s.atoms, [[1, 2, 5]]);
+        assert_eq!(s.field.as_deref(), Some("magnetization"));
+        assert_eq!(s.gradient, Some(Gradient::Spectrum));
+        assert_eq!(s.range, Some((1e-3, 2.0)));
+        assert_eq!((s.logarithmic, s.contours, s.opacity), (Some(true), Some(0), Some(0.5)));
+        assert_eq!(s.map_image.as_deref(), Some(std::path::Path::new("map.png")));
+        for bad in [
+            &["--slice", "0,0,0"][..],
+            &["--slice", "1,1"],
+            &["--slice", "1,0,0:x"],
+            &["--slice-atoms", "1,2"],
+            &["--slice-atoms", "0,1,2"],
+            &["--slice-scale", "jet"],
+            &["--slice-range", "2:1"],
+            &["--contours", "100"],
+            &["--slice-opacity", "2"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

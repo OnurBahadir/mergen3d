@@ -5,8 +5,8 @@ from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
 ## v0.2.0 (unreleased) — Phase 4: volumetric data
 
-Phase 4a (formats and isosurfaces) is done; Phase 4b (slices, volume arithmetic, volume
-rendering) is under way.
+Phases 4a (formats and isosurfaces) and 4b (slices and 2D maps) are done; Phase 4c (volume
+arithmetic, integrals, volume rendering) is under way.
 
 ### Files
 - Reads and writes the VASP CHGCAR family (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR),
@@ -40,9 +40,30 @@ rendering) is under way.
   `--color-by`, `--color-scale`, `--color-range`; isosurfaces also appear in `--offscreen`
   renders and `--image` exports.
 
+### Slices and 2D maps
+- **Objects → Slices** cuts the data with lattice planes (h k l) at a distance from the
+  origin, or with the plane through three selected atoms. Each slice is cut at the
+  boundary box and drawn in the scene, unlit, colored through a linear or logarithmic
+  scale, with contour lines that keep their width at any zoom; translucent slices blend
+  with isosurfaces and planes without sorting.
+- **Fit** chooses the scale from the values on the slice: symmetric blue–white–red for
+  signed data, a logarithmic heat scale for densities spanning decades.
+- The **2D MAP** tab shows a slice flat with Å axes, a color bar and its contour levels:
+  zoom, pan, a readout of the position and the interpolated value under the pointer, and
+  line profiles drawn with the mouse, plotted under the map and copied as text.
+- **PNG…** and **Data…** export the map as an image or as a text matrix of the values.
+- Slices are sampled in parallel and only when their plane, field or boundary changes:
+  three slices through 2×2×2 cells of a 300³ grid (2.66 million samples) in 42 ms. Colors
+  and contours change on the GPU.
+- Projects keep the slices and the one shown in the 2D map.
+- Command-line options: `--slice`, `--slice-atoms`, `--slice-field`, `--slice-scale`,
+  `--slice-range`, `--slice-log`, `--slice-linear`, `--contours`, `--slice-opacity`,
+  `--map-image`; `--tab map` and `--show slices` open the tab and the window.
+
 ### Development
-- 285 tests (27 more), with GPU tests that compare the GPU surfaces with the CPU reference
-  and check tiling, cutting, blending and colors. Benchmarks for large grids run with
+- 300 tests (42 more than v0.1), with GPU tests that compare the GPU surfaces with the CPU
+  reference and check tiling, cutting, blending and colors, and slice colors, contours and
+  translucency. Benchmarks for large grids run with
   `--ignored`, and `cargo run --release -p mergen3d-io --example synthetic_chgcar -- 300 CHGCAR`
   writes a synthetic charge density of any size to try them.
 

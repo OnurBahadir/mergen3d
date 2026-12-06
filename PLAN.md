@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler, aritmetik, hacim render) başlıyor. Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-06
+> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı, onay bekliyor (bkz. §5 Faz 4b sonuçları); ardından Faz 4c (aritmetik, integraller, hacim render). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-06
 >
 > Yapılanların ve yapılacakların kısa listesi §0'da.
 
@@ -76,14 +76,21 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Hacim projeye kaynak dosyasıyla gömülüyor; izoyüzey ayarları ve renklendirme dosyası da projede~~ ✔
 - ~~285 test; referans görüntüler, README, CHANGELOG~~ ✔
 
+**Faz 4b — Kesitler ve 2D harita** (onay bekliyor; v0.2.0 içinde, henüz yayımlanmadı)
+- ~~Kesit düzlemi (hkl) ve uzaklıkla ya da seçili üç atomdan geçen düzlem olarak; sahnede ışıksız renkli çokgen, sınır kutusuyla kesilmiş~~ ✔
+- ~~Doğrusal ya da logaritmik renk skalası, Fit ile otomatik skala; ekranda sabit kalınlıkta konturlar; şeffaf kesitler OIT ile~~ ✔
+- ~~Alt paneldeki 2D MAP sekmesi: Å eksenleri, renk çubuğu, yakınlaştırma ve kaydırma, değer okuma, çizgi profilleri, PNG ve metin dışa aktarma~~ ✔
+- ~~Slices penceresi, projede kesitler, komut satırı (`--slice`, `--slice-atoms`, `--map-image` …), ekran dışı render~~ ✔
+- ~~300³ ızgarada üç kesit (2,66 milyon örnek) 42 ms; 300 test; referans görüntüler, README, CHANGELOG~~ ✔
+
 ### 0.2 Yapılacaklar
 
-**Faz 4 — Hacimsel veri** ← 4a bitti ve onaylandı (yukarıda); 4b başlıyor
-- *4b — Kesitler, aritmetik ve hacim render:*
-  - Kesitler sahnede renkli düzlem, aynı kesit dock'lu 2D Map panelinde; konturlar, çizgi profilleri
-  - Hacim aritmetiği, yeniden örnekleme, küre ve bölge integrali
+**Faz 4 — Hacimsel veri** ← 4a onaylandı, 4b bitti ve onay bekliyor (yukarıda); sonra 4c
+- *4c — Aritmetik, integraller ve hacim render:*
+  - Formül alanıyla hacim aritmetiği (`A - B - C`, sabitler, + − × ÷, abs, sqrt, exp, log), farklı ızgaralarda yeniden örnekleme
+  - Atom ya da nokta merkezli küre integrali
   - Doğrudan hacim render ve transfer fonksiyonu düzenleyicisi
-- *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (4b sonunda, gerçek VASP dosyalarıyla)
+- *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (gerçek VASP dosyaları bulununca)
 
 **Faz 5 — Yapı oluşturucu**
 - Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma); geri al/yinele arayüze açılıyor
@@ -670,6 +677,13 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - CHGCAR değerleri ρ·V_hücre olarak saklanıyor; VESTA gibi V'ye bölünüp e/Å³ olarak gösteriliyor. ISPIN=2'de toplam ve manyetizasyon blokları, ayrıca yukarı ve aşağı spin ((toplam ± fark)/2) seçilebiliyor. Kolineer olmayan dosyalarda dört blok (toplam, m_x, m_y, m_z).
     - İzoyüzeyler GPU compute shader'da marching cubes ile çıkarılıyor; periyodik döşeme sınır kutusuna göre. Varsayılan renkler pozitif lob sarı, negatif lob camgöbeği; düzenlenebilir.
     - Hacim projeye kaynak dosyanın baytları olarak gömülüyor (yapılardaki gibi), deflate ile sıkıştırılıyor.
+- **Kararlar (2026-12-06, Faz 4a onayından sonra):**
+  - *Kullanıcının kararları:*
+    - Kalan iş iki parçada, ara onaylı: **4b** kesitler ve 2D harita; **4c** hacim aritmetiği, integraller ve doğrudan hacim render.
+    - Kesit düzlemi (hkl) ve uzaklıkla ya da seçili üç atomdan geçen düzlem olarak tanımlanıyor.
+    - Hacim aritmetiği bir formül alanıyla: açık hacimler A, B, C… harfleriyle; sonuç yeni bir alan olarak çiziliyor ve kaydedilebiliyor.
+    - İntegral: atom ya da nokta merkezli küre. Bader analizi Faz 6'ya kaldı.
+    - Sürümler her fazda yayımlanmıyor; yalnızca kullanıcı istediğinde.
 
 **Faz 4a sonuçları (2026-12-06):**
 - **Ölçümler** (RTX 3050, i3-12100F, Vulkan; sentetik SrTiO₃ yük yoğunluğu, `cargo run --release -p mergen3d-io --example synthetic_chgcar -- N CHGCAR [--spin]` ile yazıldı):
@@ -713,6 +727,38 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
   - Proje ZIP'i ZIP64 kullanmıyor; tek bir gömülü dosya 4 GiB'ı aşamaz (yaklaşık 470³'lük spinli bir CHGCAR). Aşarsa kayıt hata mesajıyla duruyor.
   - İlk sentetik silisyum verisinde Gauss katkıları 3σ'da kesildiği için yüzeyde halkalar görüldü; sebep veri üreticisiydi, çizici değil. Üretici düzeltildi.
 - **Onay (2026-12-06):** Faz 4a onaylandı; Faz 4b'ye geçildi. Kullanıcının kararıyla sürüm her fazda yayımlanmıyor: 4a yerelde commit edildi, push, etiket ve GitHub sürümü yok.
+
+**Faz 4b sonuçları (2026-12-06):**
+- **Ölçümler** (RTX 3050, i3-12100F, Vulkan; sentetik veriler):
+
+  | İş | Izgara | Süre |
+  |---|---|---|
+  | Üç kesiti örnekleme, sınır 2×2×2 hücre (2.658.825 örnek) | 300³ × 2 (spinli) | 41,8 ms |
+  | Silisyumda (1 1 0) kesiti (152 × 108 = 16.416 örnek) | 80³ | 0,4–0,7 ms |
+
+  Renk, aralık, kontur ve opaklık değişince yeniden örnekleme yok; yalnız GPU'daki tek bir uniform yazılıyor. Pencere bu sahnede 144 FPS'de (ekran yenileme hızı) kalıyor.
+- **Geometri** (`mergen3d-geometry::slice`):
+  - Düzlem kesirli koordinatlarda h·x = uzaklık olarak tutuluyor; (hkl) için h tam sayı, üç atom için h = (x₂−x₁)×(x₃−x₁), en büyük bileşenine bölünmüş. Kartezyen normal ters örgüden; çokgen sınır kutusuyla kesiliyor (`box_plane`, kafes düzlemleriyle ortak kod). Doğrusal atomlar reddediliyor.
+  - Kesit çerçevesi: düzlem içinde u ve v = n × u; çokgeni içine alan en küçük dikdörtgen. u yönü: l = 0 ise c × n (c haritada yukarı bakıyor; (100) için b, (110) için [−1 1 0]), değilse düzlemdeki en kısa örgü vektörü ((001) için a, (111) için [1 −1 0]); üç atomda birinciden ikinciye.
+  - Konturlar marching squares ile, satırlar rayon ile paralel; eyer hücreleri hücre ortalamasıyla çözülüyor, maske dışındaki ve sonlu olmayan hücreler atlanıyor.
+- **Örnekleme** (`app::slices`): aralık en ince ızgara adımının 0,75'i; kenar başına en çok 2048, toplam en çok 4 Mi örnek (sığmazsa aralık 1,25 kat büyüyor). Tüm örnekler rayon ile paralel, hacmin üç doğrusal enterpolasyonuyla; çokgen dışı örnekler maskeleniyor. Spin yukarı/aşağı toplam ve manyetizasyondan ±0,5 ağırlıkla okunuyor. Moleküllerde bölge ızgaranın kutusu.
+- **Renk skalası:** doğrusal ya da logaritmik; konturlar skalada eşit aralıklı, uçlar hariç. Fit: işaret değiştiren veride (negatif kısım tepe değerin en az %5'i) simetrik mavi-beyaz-kırmızı; potansiyelde spektrum; yoğunlukta en küçük değer en büyüğün %1'inin altındaysa logaritmik ısı (alt uç en büyüğün 1e-4'ü), değilse doğrusal ısı.
+- **Çizim** (`render::slice`, `slice.wgsl`): değerler R32Float dokuda, gölgelendiricide elle çift doğrusal okunuyor (filtrelenebilir float dokusu gerektirmeden). Çokgen ilk köşeden yelpaze; konturlar `fwidth` ile piksel cinsinden ölçülüyor, her yakınlaştırmada aynı kalınlıkta. Kesitler ışıksız (G-buffer'a çizgiler gibi); opaklar ikinci geometri geçişinde, şeffaflar OIT geçişinde (alfa = max(opaklık, kontur örtüsü)). Kesitler seçilemiyor; şeffaf kesitin arkasındaki atoma tıklanabiliyor.
+- **Arayüz:**
+  - Objects › Slices… (ve Objects tablosundaki *Slices* satırı): liste (görünürlük, ad, alan, kaldır; düzlem sınırı ıskalıyorsa "(outside)"), h k l ile *Add plane*, üç atom seçiliyken *Through 3 atoms*. Seçili kesitte düzlem (hkl ve sınır boyunca *At* kaydırıcısı, d ve orijine uzaklık), alan, skala, aralık, Fit, Log, kontur sayısı ve rengi, opaklık, değer aralığı ve örnek sayısı.
+  - 2D MAP sekmesi: dokuda her örnek bir teksel; Å eksenleri (`nice_step`), polygon sınırı, konturlar, renk çubuğu (logaritmikte onluk işaretler, kontur seviyeleri). Tekerlek yakınlaştırıyor (0,5–200×), sağ ya da orta tuş kaydırıyor, çift tık sıfırlıyor. İmleçte u, v, kesirli koordinat ve hacimden enterpolasyonla değer. Sol sürükleme 400 noktalık çizgi profili çiziyor, altında grafik; sağ tık siliyor; *Copy profile* panoya metin olarak.
+  - Dışa aktarma: PNG (en uzun kenar ≈ 1600 piksel, en çok 8× büyütme, çokgen dışı saydam, konturlar en büyük örtü tamponuyla bir kez karıştırılıyor) ve metin matrisi (# başlık, çokgen dışı NaN).
+- **Proje:** `project.json` görünümüne `slices` (düzlem hkl/uzaklık ya da atomlar ve etiketleri, alan adıyla, skala, aralık, log, kontur sayısı, rengi ve opaklığı, opaklık, görünürlük) ve `map_slice` eklendi. Eksik ya da hatalı alanlar mevcut değerde kalıyor, Log'a not düşülüyor.
+- **Komut satırı:** `--slice H,K,L[:UZAKLIK]` (varsayılan sınırın ortası), `--slice-atoms I,J,K` (1'den numaralı), `--slice-field`, `--slice-scale`, `--slice-range LO:HI`, `--slice-log`/`--slice-linear`, `--contours N` (≤ 64), `--slice-opacity`, `--map-image DOSYA`; `--tab map`, `--show slices`. `--offscreen` ve `--image` kesitleri çiziyor, örnekleme süresini yazıyor.
+- **Referans görüntüler** (`docs/images/`):
+  - `slices-3d.png`: silisyumda (1 1 0) ve (0 0 1) kesitleri, logaritmik ısı skalası, şeffaf izoyüzeyin altında
+  - `slice-map.png`: (1 1 0) kesitinin 2D haritası, sekiz kontur (`--map-image`)
+  - `window-slices.png`: Slices penceresi ve 2D MAP sekmesi
+- **Testler:** toplam 300 test geçiyor (4a'da 285), 4 test `--ignored` ile. Yenileri: düzlem ve çerçeve geometrisi (hkl, üç atom, yön kuralları, sınır dışı), kontur parçaları (eyer, maske), örnekleme ve maske, Fit kuralları, profil ve metin çıktısı, PNG'nin saydam köşeleri, eksen adımı ve renk çubuğu işaretleri, komut satırı, proje gidiş-dönüşü, GPU testinde ışıksız renkler, kontur, logaritmik skala, şeffaflık ve arkadaki atomun seçilmesi. clippy ve rustfmt temiz.
+- **Notlar:**
+  - Demo yine sentetik verilerle yapıldı; gerçek VASP dosyalarıyla deneme ve görsel karşılaştırma dosyalar bulununca yapılacak.
+  - Haritada profil sürükleme, yakınlaştırma ve kaydırma, dışa aktarma iletişim kutuları, *Through 3 atoms* düğmesi ve arayüzden proje kaydetme/açma birim testleri, komut satırı ve pencere görüntüleriyle sınandı; fareyle elle denenmedi.
+  - Demo sırasında düzeltilenler: PNG'de konturlar parçaların üst üste binmesinden noktalı görünüyordu (en büyük örtü tamponuna geçildi); (1 1 0) haritası dikeydi (l = 0 için yön kuralı c × n oldu); haritada eksen etiketleri üst üste biniyordu (adım görünen genişliğe göre).
 
 ### Faz 5 — Yapı oluşturucu
 - §4.4'teki tüm özellikler: gizmo'lar, atom işlemleri, hücre işlemleri, slab/heteroyapı/adsorpsiyon, molekül oluşturucu, UFF, selective dynamics
