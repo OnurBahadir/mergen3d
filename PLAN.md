@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı, onay bekliyor (bkz. §5 Faz 4b sonuçları); ardından Faz 4c (aritmetik, integraller, hacim render). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-06
+> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı ve onaylandı (bkz. §5 Faz 4b sonuçları). Faz 4c (aritmetik, integraller, hacim render) tamamlandı ve onaylandı (bkz. §5 Faz 4c sonuçları); böylece Faz 4 tamam. Sırada Faz 5 (yapı oluşturucu). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-06
 >
 > Yapılanların ve yapılacakların kısa listesi §0'da.
 
@@ -76,23 +76,26 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Hacim projeye kaynak dosyasıyla gömülüyor; izoyüzey ayarları ve renklendirme dosyası da projede~~ ✔
 - ~~285 test; referans görüntüler, README, CHANGELOG~~ ✔
 
-**Faz 4b — Kesitler ve 2D harita** (onay bekliyor; v0.2.0 içinde, henüz yayımlanmadı)
+**Faz 4b — Kesitler ve 2D harita** (onay 2026-12-06; v0.2.0 içinde, henüz yayımlanmadı)
 - ~~Kesit düzlemi (hkl) ve uzaklıkla ya da seçili üç atomdan geçen düzlem olarak; sahnede ışıksız renkli çokgen, sınır kutusuyla kesilmiş~~ ✔
 - ~~Doğrusal ya da logaritmik renk skalası, Fit ile otomatik skala; ekranda sabit kalınlıkta konturlar; şeffaf kesitler OIT ile~~ ✔
 - ~~Alt paneldeki 2D MAP sekmesi: Å eksenleri, renk çubuğu, yakınlaştırma ve kaydırma, değer okuma, çizgi profilleri, PNG ve metin dışa aktarma~~ ✔
 - ~~Slices penceresi, projede kesitler, komut satırı (`--slice`, `--slice-atoms`, `--map-image` …), ekran dışı render~~ ✔
 - ~~300³ ızgarada üç kesit (2,66 milyon örnek) 42 ms; 300 test; referans görüntüler, README, CHANGELOG~~ ✔
 
+**Faz 4c — Aritmetik, integraller ve hacim render** (onay 2026-12-06; v0.2.0 içinde, henüz yayımlanmadı)
+- ~~Formül alanıyla hacim aritmetiği (A, B, C… harfleri; sayılar, + − × ÷ ^, parantez, abs, sqrt, exp, log, log10, min, max); aynı kutudaki farklı ızgaralar üç doğrusal enterpolasyonla; sonuç aynı sekmede yeni alan; 300³'te 28 ms~~ ✔
+- ~~Hücredeki ya da seçili atomlar ya da bir nokta etrafında küre integrali; her alan için bir sütun, spinli veride yukarı ve aşağı spin; 300³'te beş küre 60–75 ms~~ ✔
+- ~~GPU'da ışın yürütmeyle doğrudan hacim render (ışıksız emisyon-soğurma); opak yüzeylerde duruyor, şeffaf yüzeylerle OIT ile karışıyor; histogramlı transfer fonksiyonu düzenleyicisi; 300³ ızgara 2×2×2 hücrede 1600×900'de 5,2 ms/kare~~ ✔
+- ~~Projede formüller (kaynak dosyalarıyla, açılışta yeniden hesaplanıyor), integral ve hacim render ayarları; komut satırı; Viridis renk skalası~~ ✔
+- ~~318 test; referans görüntüler, README, CHANGELOG~~ ✔
+
 ### 0.2 Yapılacaklar
 
-**Faz 4 — Hacimsel veri** ← 4a onaylandı, 4b bitti ve onay bekliyor (yukarıda); sonra 4c
-- *4c — Aritmetik, integraller ve hacim render:*
-  - Formül alanıyla hacim aritmetiği (`A - B - C`, sabitler, + − × ÷, abs, sqrt, exp, log), farklı ızgaralarda yeniden örnekleme
-  - Atom ya da nokta merkezli küre integrali
-  - Doğrudan hacim render ve transfer fonksiyonu düzenleyicisi
+**Faz 4 — Hacimsel veri** ← 4a, 4b ve 4c onaylandı (yukarıda); açık kalan tek madde:
 - *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (gerçek VASP dosyaları bulununca)
 
-**Faz 5 — Yapı oluşturucu**
+**Faz 5 — Yapı oluşturucu** ← sıradaki; başlamadan önce kararlar konuşulacak
 - Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma); geri al/yinele arayüze açılıyor
 - Atom ekle/sil/değiştir, periyodik tablo seçici, boşluk, rastgele veya sıralı katkılama
 - Hücre işlemleri: açılan dosyalardan süperhücre ve dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim
@@ -684,6 +687,17 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - Hacim aritmetiği bir formül alanıyla: açık hacimler A, B, C… harfleriyle; sonuç yeni bir alan olarak çiziliyor ve kaydedilebiliyor.
     - İntegral: atom ya da nokta merkezli küre. Bader analizi Faz 6'ya kaldı.
     - Sürümler her fazda yayımlanmıyor; yalnızca kullanıcı istediğinde.
+- **Kararlar (2026-12-06, Faz 4b onayından sonra):**
+  - *Kullanıcının kararları:*
+    - Aritmetiğin sonucu aynı sekmede açık verinin yeni bir alanı oluyor: Isosurfaces, Slices ve hacim render'ında seçiliyor, Save Volumetric Data As ile dosyaya yazılıyor.
+    - Projede formül ve kaynak dosyalar (bayt bayt) saklanıyor; proje açılırken sonuç yeniden hesaplanıyor.
+    - Doğrudan hacim render'ı ışıksız emisyon-soğurma modeliyle; renkler transfer fonksiyonundaki gibi okunuyor.
+  - *Benim kararlarım:*
+    - Formül dili: A, B, C… harfleri (her biri bir dosyanın ya da açık verinin bir alanı), sayılar, + − × ÷, ^, parantez, abs, sqrt, exp, log, log10, min, max. Ayrıştırıcı ve değerlendirici `mergen3d-core`'da, yeni crate yok; değerlendirme rayon ile parça parça ve f64 ile.
+    - Sonuç açık verinin ızgarasında; aynı kutuyu kaplayan farklı ızgaralar üç doğrusal enterpolasyonla bu ızgaraya örnekleniyor, kutusu farklı bir dosya hata veriyor.
+    - Küre integrali ızgara noktalarının hacim payıyla; küre yüzeyini kesen hücreler 4×4×4 alt örnekle. Atomlar (seçili ya da hücredeki hepsi, element başına yarıçap) ya da kesirli koordinatta bir nokta; her alan için ayrı sütun (spinli veride manyetik moment de çıkıyor).
+    - Hacim render'ı GPU'da ışın yürütmeyle, 16 bit (filtrelenebilir) ayrı bir 3D dokudan; opak yüzeylerde duruyor, şeffaf yüzeylerle aynı OIT birikimine yazılıyor. Transfer fonksiyonu renk skalası ve sürüklenebilir opaklık noktalarıyla, arkasında değer histogramı.
+    - Renk skalalarına algısal olarak düzgün Viridis ekleniyor (§4.3).
 
 **Faz 4a sonuçları (2026-12-06):**
 - **Ölçümler** (RTX 3050, i3-12100F, Vulkan; sentetik SrTiO₃ yük yoğunluğu, `cargo run --release -p mergen3d-io --example synthetic_chgcar -- N CHGCAR [--spin]` ile yazıldı):
@@ -759,6 +773,51 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
   - Demo yine sentetik verilerle yapıldı; gerçek VASP dosyalarıyla deneme ve görsel karşılaştırma dosyalar bulununca yapılacak.
   - Haritada profil sürükleme, yakınlaştırma ve kaydırma, dışa aktarma iletişim kutuları, *Through 3 atoms* düğmesi ve arayüzden proje kaydetme/açma birim testleri, komut satırı ve pencere görüntüleriyle sınandı; fareyle elle denenmedi.
   - Demo sırasında düzeltilenler: PNG'de konturlar parçaların üst üste binmesinden noktalı görünüyordu (en büyük örtü tamponuna geçildi); (1 1 0) haritası dikeydi (l = 0 için yön kuralı c × n oldu); haritada eksen etiketleri üst üste biniyordu (adım görünen genişliğe göre).
+- **Onay (2026-12-06):** Faz 4b onaylandı; Faz 4c'ye geçildi. 4b yerelde commit edildi (`606dc5c`); push, etiket ve sürüm yok.
+
+**Faz 4c sonuçları (2026-12-06):**
+- **Ölçümler** (RTX 3050, i3-12100F, Vulkan; sentetik spinli SrTiO₃ yük yoğunluğu, 983 MB):
+
+  | İş | Izgara | Süre |
+  |---|---|---|
+  | Formülle alan (`diff=A-B`), değerlendirme | 300³ × 2 | 28 ms (alanın eklenmesiyle 68 ms) |
+  | Beş atom etrafında küre integrali (toplam, manyetizasyon, yukarı ve aşağı spin) | 300³ × 2 | 60–75 ms |
+  | Hacim render ızgarasını GPU'ya yükleme (f16) | 300³ | 41 ms |
+  | Hacim render, sınır 2×2×2 hücre, ekran dışı 1600×900 | 300³ | 5,2 ms/kare (194 FPS) |
+  | Hacim render, silisyum, ekran dışı 900×700 | 40³ | 2,1 ms/kare |
+
+  Renk, aralık, opaklık eğrisi ya da yoğunluk değişince ızgara yeniden yüklenmiyor; yalnız bir uniform yazılıyor. Küre integrali ilk sürümde 300³'te 1664 ms sürüyordu; satır aralıkları ve kesilen hücrelerde kısmi hacim payıyla 60 ms'ye indi, sonuçlar 1e-4 içinde aynı.
+- **Formül** (`mergen3d-core::formula`): harfler (A–Z), sayılar, `+ - * / ^` (ayrıca `−`, `×`, `÷`; `^` en sıkı ve sağdan bağlanıyor), parantez, abs, sqrt, exp, log, log10, min, max. Bir kez küçük bir yığın makinesi programına çevriliyor; ızgara üzerinde rayon ile birkaç bin noktalık parçalar halinde f64 ile çalışıyor. Hatalar karakter konumuyla bildiriliyor.
+- **Aritmetik** (`app::arithmetic`): her harf açık verinin ya da başka bir dosyanın bir alanı; aynı kutudaki farklı ızgaralar açık verinin ızgarasına üç doğrusal enterpolasyonla örnekleniyor, kutusu farklı dosya reddediliyor. Sonuç açık veriye yeni alan olarak ekleniyor ve çiziliyor; sonraki formüller onu kullanabiliyor. *Compute again* aynı adlı alanı yerinde yeniden hesaplıyor; *Edit* formülü geri yüklüyor, *Remove* alanı ve ona bağlı ayarları kaldırıyor.
+- **Küre integrali** (`Volume::sphere_integrals`):
+  - Her ızgara noktası hacmin |V|/N payını taşıyor; periyodik olmayan ızgarada yüzlerdeki noktalar trapez ağırlıkla. Periyodik ızgarada küre hücrenin kenarından sarıyor.
+  - Her (j, k) satırında küreye yetişen i aralığı ikinci dereceden denklemle bulunuyor (yarıçap + hücre yarım köşegeni); k dilimleri rayon ile paralel.
+  - Tamamen içerdeki noktalar tam sayılıyor. Yüzeyin kestiği noktalarda: hücre yarım köşegeni r/16'dan büyükse (küreye göre kaba ızgara) 4×4×4 alt örnek, üç doğrusal enterpolasyonla; değilse doğrusal kısmi hacim payı clamp(0,5 + (r − d)/w, 0, 1), w = Σ|s_a·n| (yansız).
+  - Doğruluk: 300³'te Sr küresinin hacmi 31,0601 Å³ (tam değer 31,0593); sabit alanda köşe ve merkez küreleri 2e-3, Gauss dağılımının 2σ içindeki payı 48³'te 5e-3, 100³'te 2e-3, periyodik olmayan köşede sekizde bir küre 0,02 içinde.
+  - Birimler: yoğunlukta e, manyetizasyonda (ve m_x, m_y, m_z'de) μB, potansiyelde eV·Å³, diğerlerinde değer·Å³. Yukarı ve aşağı spin (T ± M)/2 olarak doğrusal türetiliyor. Toplamlarda Σ|v|'nin 1e-9'unun altındaki gürültü sıfırlanıyor.
+- **Hacim render** (`render::dvr`, `dvr.wgsl`):
+  - Izgara ayrı bir R16Float 3D dokuda: logaritmik skalada ln(max(v, 1e-30)), doğrusalda v/max|v|; aralık uniform'da. Örnekleyici periyodikte Repeat, değilse ClampToEdge; donanım üç doğrusal filtreliyor.
+  - Tam ekran geçiş, şeffaf yüzeylerden sonra ve OIT birleştirmeden önce; derinlik dokusu okunarak ışınlar opak yüzeylerde duruyor. Işın, kesirli koordinatlarda bölge kutusuyla kesiliyor (slab testi); bölge ızgara hücreyi kaplıyorsa sınır kutusu, değilse ızgaranın kutusu.
+  - Adım en ince ızgara aralığının 1/1,5'i (çok büyük bölgelerde köşegen/640), ışın başına en çok 640 adım. Başlangıç pikselde gürültü + kare başına altın oranla kayıyor; TAA bantları siliyor. Her adımda α = 1 − exp(−opaklık × sönüm × adım); toplam opaklık 0,995'i geçince duruyor.
+  - Sönüm = yoğunluk² × 16 / kutunun ortalama kenarı (Å⁻¹). Sonuç OIT birikimine, ışığın ortalama derinliğinden hesaplanan ağırlıkla yazılıyor.
+- **Transfer fonksiyonu** (`app::volume_render`): uniform'da 256 RGBA8 giriş; renk skaladan, opaklık sıralı noktalardan (uçlar 0 ve 1'de) doğrusal. Şekiller Ramp, Valley, Band, Flat. Fit: işaret değiştiren veride (potansiyel değilse) mavi-beyaz-kırmızı Valley, aralık ±|v|'nin 0,999 yüzdeliği; potansiyelde doğrusal spektrum; onlarca kata yayılan yoğunlukta (ELF değilse) logaritmik Viridis, üst uç 0,9995 yüzdeliği, alt uç onun 1e-4'ü; diğerlerinde doğrusal Viridis. Histogram 128 kutu, en çok 1M örnekten, karekökle ölçekli.
+- **Arayüz:**
+  - Utilities › Volume Arithmetic…: işlenen satırları (harf, kaynak, alan, ızgara boyutu), *Add operand*, *Open file…*, formül ve ad, hata ya da eksik harf uyarısı, *Compute* / *Compute again*, yapılan alanlar listesi.
+  - Utilities › Sphere Integrals…: hücredeki atomlar / seçili atomlar / bir nokta; element başına yarıçaplar (*Covalent radii* ile geri), *Integrate*; tablo (konum, yarıçap, her sütun birimiyle, hacim), küre ve hücre toplamları, kürelerin hücre hacmindeki payı, *Copy* (sekmeyle ayrılmış metin).
+  - Objects › Volume Rendering… (ve Style panelinde *Volume* onay kutusu ile *Look…*, Objects tablosunda *Volume rendering* satırı): alan, histogram üzerinde opaklık eğrisi (tıkla ekle, sürükle, sağ tık ya da çift tıkla sil; imleçte değer ve opaklık), renk çubuğu, Low/High, Linear/Logarithmic, renk skalası, şekil düğmeleri, *Fit range* / *Fit all*, yoğunluk, GPU'daki ızgara notu.
+  - Renk skalalarına Viridis eklendi; izoyüzey renklendirme, kesitler ve hacim render'ında seçilebiliyor.
+- **Proje:** `project.json` sürümü 3. Formüllerin kaynak dosyaları `volumes/operands/` altında bayt bayt; `derived` her alanın adı, formülü ve işlenenleriyle, açılışta sırayla yeniden hesaplanıyor (kaydederken kaynak dosyası okunamayan alanlar Log'a notla bırakılıyor). Görünüme `integrals` (küreler, nokta, yarıçaplar) ve `volume_render` (görünürlük, alan, skala, log, aralık, opaklık noktaları, yoğunluk) eklendi.
+- **Komut satırı:** `--formula AD=İFADE` (tekrarlanabilir), `--operand H=DOSYA[:ALAN]` (`.` açık veri), `--integrate cell|X,Y,Z[:R]` (`--offscreen` ile tabloyu yazıyor), `--radii EL=R,…`, `--volume`, `--volume-field`, `--volume-range LO:HI`, `--volume-log`/`--volume-linear`, `--volume-colors`, `--volume-opacity ramp|valley|band|flat`, `--volume-density`; `--show arithmetic|integrals|volume`. `--offscreen` ve `--image` hacim render'ını çiziyor, yükleme süresini yazıyor.
+- **Referans görüntüler** (`docs/images/`):
+  - `volume-rendering.png`: 300³ yük yoğunluğu, 2×2×2 hücre, logaritmik Viridis, tel çerçeve
+  - `volume-silicon.png`: silisyumda hacim render, ışınlar atomlarda duruyor
+  - `window-volume.png`, `window-integrals.png`, `window-arithmetic.png`: üç pencere 300³ veride
+- **Testler:** toplam 318 test geçiyor (4b'de 300), 4 test `--ignored` ile. Yenileri: formül önceliği, fonksiyonlar, harfler, büyük ızgarada parçalar ve hata mesajları; dosya ve alan farkları, farklı ızgarada enterpolasyon, alanların sırayla yeniden yapılması; küre hacmi ve yükü (sabit alan, Gauss, periyodik olmayan köşe, kutu integrali); atomlar etrafında yük ve moment; Fit kuralları ve transfer fonksiyonu; hacim render parametreleri; GPU testinde opak ve ince hacim, sıfır opaklık, atomda duran ışın ve logaritmik skala renkleri; komut satırı ve proje gidiş-dönüşü. clippy ve rustfmt temiz.
+- **Notlar:**
+  - Demo yine sentetik verilerle yapıldı; gerçek VASP dosyalarıyla (ör. A − B − C yük farkı, Bader'e yakın atom yükleri) deneme dosyalar bulununca yapılacak.
+  - Transfer fonksiyonu düzenleyicisinde fareyle nokta ekleme, sürükleme ve silme, pencere görüntüleri ve birim testleriyle sınandı; elle denenmedi.
+  - Bader analizi Faz 6'da.
+- **Onay (2026-12-06):** Faz 4c onaylandı; Faz 4 tamam. 4c yerelde commit edildi; push, etiket ve sürüm yok (v0.2.0 kullanıcı isteyince yayımlanacak).
 
 ### Faz 5 — Yapı oluşturucu
 - §4.4'teki tüm özellikler: gizmo'lar, atom işlemleri, hücre işlemleri, slab/heteroyapı/adsorpsiyon, molekül oluşturucu, UFF, selective dynamics

@@ -118,6 +118,28 @@ pub fn objects(ui: &mut Ui, state: &mut UiState) {
                 state.windows.isosurfaces = true;
             }
             ui.end_row();
+            let response = widgets::check(ui, &mut state.volume_render.show, "Volume", grid);
+            let response = if grid {
+                response.on_hover_text(
+                    "The volumetric data drawn as a glowing cloud (Objects › Volume Rendering)",
+                )
+            } else {
+                response.on_disabled_hover_text(
+                    "The file has no grid: open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file",
+                )
+            };
+            if response.changed() {
+                state.actions.push(Action::VolumeRenderChanged);
+            }
+            if grid
+                && ui
+                    .small_button("Look…")
+                    .on_hover_text("Field, colors and opacity of the volume rendering")
+                    .clicked()
+            {
+                state.windows.volume_render = true;
+            }
+            ui.end_row();
         });
         ui.horizontal(|ui| {
             ui.label(caps("Labels", 10.0, TEXT_MUTED));
@@ -378,6 +400,13 @@ fn site_table(ui: &mut Ui, state: &mut UiState) {
             .clicked()
         {
             state.windows.slices = true;
+        }
+        let shown = if state.volume_render.show { "on" } else { "off" };
+        if link_row(ui, "volume_render_row", "Volume rendering", shown)
+            .on_hover_text("The volumetric data drawn as a glowing cloud: field, colors, opacity")
+            .clicked()
+        {
+            state.windows.volume_render = true;
         }
     }
 }

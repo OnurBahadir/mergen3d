@@ -173,17 +173,17 @@ fn export_progress(ctx: &egui::Context, state: &mut UiState) {
     }
 }
 
-fn heading(ui: &mut Ui, text: &str) {
+pub(super) fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(6.0);
     ui.label(caps(text, 10.0, TEXT_MUTED));
 }
 
-fn note(ui: &mut Ui, text: impl Into<String>) {
+pub(super) fn note(ui: &mut Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).font(mono(10.5)).color(TEXT_MUTED));
 }
 
 /// Where windows first open: below the toolbar, over the 3D view.
-fn place(window: egui::Window<'_>, offset: f32) -> egui::Window<'_> {
+pub(super) fn place(window: egui::Window<'_>, offset: f32) -> egui::Window<'_> {
     window.default_pos(egui::pos2(380.0 + offset, 130.0 + offset))
 }
 
@@ -1284,7 +1284,7 @@ fn slices_window(ctx: &egui::Context, state: &mut UiState) {
 /// whether a setting the surfaces show changed.
 fn coloring_controls(
     ui: &mut Ui,
-    other: Option<&crate::isosurfaces::ColorVolume>,
+    other: Option<&crate::isosurfaces::VolumeFile>,
     info: &crate::isosurfaces::VolumeInfo,
     style: &mut crate::isosurfaces::IsosurfaceStyle,
     actions: &mut Vec<Action>,
@@ -1369,7 +1369,7 @@ fn coloring_controls(
 }
 
 /// A strip showing `gradient` from its low end (left) to its high one.
-fn gradient_bar(ui: &mut Ui, gradient: Gradient, size: egui::Vec2) {
+pub(super) fn gradient_bar(ui: &mut Ui, gradient: Gradient, size: egui::Vec2) {
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let steps = 48;
     let width = rect.width() / steps as f32;

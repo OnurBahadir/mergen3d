@@ -73,7 +73,7 @@ OPTIONS:
     --no-isosurfaces      Do not draw isosurfaces
     --color-by <SOURCE>   Color isosurfaces by a field of the same data (e.g. magnetization)
                           or by another file's data over the same box (e.g. LOCPOT)
-    --color-scale <NAME>  diverging, spectrum, heat or gray [default: diverging]
+    --color-scale <NAME>  diverging, spectrum, heat, gray or viridis [default: diverging]
     --color-range <LO:HI> Values at the color scale's ends [default: those on the surfaces]
     --slice <H,K,L[:AT]>  Slice the volumetric data along the lattice plane (h k l), AT
                           spacings from the origin [default: the middle of the boundary];
@@ -81,16 +81,47 @@ OPTIONS:
     --slice-atoms <I,J,K> Slice through three atoms, numbered from 1 as in the Atoms table;
                           its map runs from I to J; may be repeated
     --slice-field <NAME>  Field slices show [default: the isosurfaces' field]
-    --slice-scale <NAME>  diverging, spectrum, heat or gray [default: chosen from the values]
+    --slice-scale <NAME>  diverging, spectrum, heat, gray or viridis [default: chosen
+                          from the values]
     --slice-range <LO:HI> Values at the slices' color scale ends [default: those on each]
     --slice-log           Color slices on a logarithmic scale (--slice-linear: a linear one)
                           [default: logarithmic for densities spanning decades]
     --contours <N>        Contour lines on slices, 0 for none [default: 8]
     --slice-opacity <A>   Slice opacity, 0 to 1 [default: 1]
     --map-image <PATH>    Save the first slice's 2D map as a PNG image at start
+    --volume              Draw the volumetric data by volume rendering: a glowing cloud whose
+                          colors and opacity follow a transfer function over its values
+    --volume-field <NAME> Field volume rendering draws (as --iso-field) [default: the first]
+    --volume-range <LO:HI>
+                          Values at the transfer function's ends [default: from the values]
+    --volume-log          A logarithmic scale for volume rendering (--volume-linear: a linear
+                          one) [default: logarithmic for densities spanning decades]
+    --volume-colors <NAME>
+                          diverging, spectrum, heat, gray or viridis [default: from the values]
+    --volume-opacity <SHAPE>
+                          The opacity curve: ramp, valley (signed values), band or flat
+                          [default: from the values]
+    --volume-density <D>  How dense the volume looks, 0 to 1 [default: 0.5]
+    --formula <NAME=EXPR> Add a field to the volumetric data made by a formula over operands
+                          A, B, C... (+ - * / ^, abs, sqrt, exp, log, log10, min, max) and
+                          draw it, e.g. diff=A-B-C; may be repeated, later formulas may use
+                          earlier fields
+    --operand <L=FILE[:FIELD]>
+                          Letter L of the formulas: FIELD of FILE (another file over the
+                          same box), or of the open data if FILE is . [default: A is the
+                          open data's first field; FIELD: the file's first]; may be repeated
+    --integrate <cell|X,Y,Z[:R]>
+                          Sum the volumetric data's fields over a sphere around every atom
+                          (cell) or around a point in fractional coordinates of the box, of
+                          radius R Å [default: 1]; prints the table with --offscreen
+    --radii <EL=R[,EL=R...]>
+                          Sphere radii in Å per element for --integrate cell
+                          [default: covalent radii]
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
-                          measurements, orientation, phase (the first --phase) or export;
+                          arithmetic, integrals, volume, measurements, orientation, phase
+                          (the first --phase)
+                          or export;
                           may be repeated
     --save-project <PATH> Save the first tab, as set up by the other options, as a project
                           (.mergen) once the window opens
@@ -164,6 +195,49 @@ pub struct Args {
     pub dpi: f32,
     pub isosurfaces: IsoArgs,
     pub slices: SliceArgs,
+    pub arithmetic: ArithArgs,
+    pub integrals: IntegrateArgs,
+    pub volume: VolumeArgs,
+}
+
+/// Volume rendering options; any of them turns it on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VolumeArgs {
+    pub show: bool,
+    pub field: Option<String>,
+    pub range: Option<(f32, f32)>,
+    pub logarithmic: Option<bool>,
+    pub gradient: Option<Gradient>,
+    pub shape: Option<crate::volume_render::OpacityShape>,
+    pub density: Option<f32>,
+}
+
+/// Volume arithmetic options.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArithArgs {
+    /// Fields to make, in order: name and formula.
+    pub formulas: Vec<(String, String)>,
+    /// Letters of the formulas: a file (`None`: the open data) and a field
+    /// of it (`None`: the first).
+    pub operands: Vec<(char, Option<PathBuf>, Option<String>)>,
+}
+
+/// What `--integrate` sums over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum IntegrateOver {
+    /// A sphere around every atom.
+    Atoms,
+    /// A sphere around a point in fractional coordinates of the box, of a
+    /// radius in Å.
+    Point([f64; 3], Option<f64>),
+}
+
+/// Sphere integral options.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IntegrateArgs {
+    pub over: Option<IntegrateOver>,
+    /// Sphere radius per element, Å.
+    pub radii: Vec<(mergen3d_core::Element, f64)>,
 }
 
 /// Isosurface options.
@@ -244,7 +318,7 @@ impl Args {
 pub const TABS: [&str; 6] = ["output", "atoms", "summary", "symmetry", "map", "log"];
 
 /// Names `--show` accepts.
-pub const WINDOWS: [&str; 14] = [
+pub const WINDOWS: [&str; 17] = [
     "properties",
     "atoms",
     "bond-style",
@@ -255,6 +329,9 @@ pub const WINDOWS: [&str; 14] = [
     "vectors",
     "isosurfaces",
     "slices",
+    "arithmetic",
+    "integrals",
+    "volume",
     "measurements",
     "orientation",
     "phase",
@@ -299,6 +376,9 @@ impl Default for Args {
             dpi: 300.0,
             isosurfaces: IsoArgs::default(),
             slices: SliceArgs::default(),
+            arithmetic: ArithArgs::default(),
+            integrals: IntegrateArgs::default(),
+            volume: VolumeArgs::default(),
         }
     }
 }
@@ -434,7 +514,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--color-scale" => {
                 let name = value("--color-scale")?;
                 parsed.isosurfaces.gradient = Some(Gradient::named(&name).with_context(|| {
-                    format!("--color-scale: `{name}` is not diverging, spectrum, heat or gray")
+                    format!(
+                        "--color-scale: `{name}` is not diverging, spectrum, heat, gray or viridis"
+                    )
                 })?);
             }
             "--color-range" => {
@@ -470,12 +552,51 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--slice-scale" => {
                 let name = value("--slice-scale")?;
                 parsed.slices.gradient = Some(Gradient::named(&name).with_context(|| {
-                    format!("--slice-scale: `{name}` is not diverging, spectrum, heat or gray")
+                    format!(
+                        "--slice-scale: `{name}` is not diverging, spectrum, heat, gray or viridis"
+                    )
                 })?);
             }
             "--slice-range" => {
                 parsed.slices.range =
                     Some(parse_value_range(&value("--slice-range")?, "--slice-range")?);
+            }
+            "--volume" => parsed.volume.show = true,
+            "--volume-field" => {
+                parsed.volume.field = Some(value("--volume-field")?);
+                parsed.volume.show = true;
+            }
+            "--volume-range" => {
+                parsed.volume.range =
+                    Some(parse_value_range(&value("--volume-range")?, "--volume-range")?);
+                parsed.volume.show = true;
+            }
+            "--volume-log" | "--volume-linear" => {
+                parsed.volume.logarithmic = Some(arg == "--volume-log");
+                parsed.volume.show = true;
+            }
+            "--volume-colors" => {
+                let name = value("--volume-colors")?;
+                parsed.volume.gradient = Some(Gradient::named(&name).with_context(|| {
+                    format!("--volume-colors: `{name}` is not diverging, spectrum, heat, gray or viridis")
+                })?);
+                parsed.volume.show = true;
+            }
+            "--volume-opacity" => {
+                let name = value("--volume-opacity")?;
+                parsed.volume.shape =
+                    Some(crate::volume_render::OpacityShape::named(&name).with_context(|| {
+                        format!("--volume-opacity: `{name}` is not ramp, valley, band or flat")
+                    })?);
+                parsed.volume.show = true;
+            }
+            "--volume-density" => {
+                let density: f32 = parse_number(&value("--volume-density")?, "--volume-density")?;
+                if !(0.0..=1.0).contains(&density) {
+                    bail!("--volume-density: the density must be 0 to 1");
+                }
+                parsed.volume.density = Some(density);
+                parsed.volume.show = true;
             }
             "--slice-log" => parsed.slices.logarithmic = Some(true),
             "--slice-linear" => parsed.slices.logarithmic = Some(false),
@@ -494,6 +615,42 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 parsed.slices.opacity = Some(opacity);
             }
             "--map-image" => parsed.slices.map_image = Some(PathBuf::from(value("--map-image")?)),
+            "--formula" => {
+                let text = value("--formula")?;
+                let (name, formula) = text
+                    .split_once('=')
+                    .with_context(|| format!("--formula: `{text}` is not NAME=EXPR"))?;
+                let (name, formula) = (name.trim(), formula.trim());
+                if name.is_empty() {
+                    bail!("--formula: the field needs a name, as in diff=A-B");
+                }
+                mergen3d_core::Formula::parse(formula)
+                    .with_context(|| format!("--formula: `{formula}` cannot be read"))?;
+                parsed.arithmetic.formulas.push((name.to_owned(), formula.to_owned()));
+            }
+            "--operand" => {
+                let text = value("--operand")?;
+                parsed.arithmetic.operands.push(parse_operand(&text)?);
+            }
+            "--integrate" => {
+                let text = value("--integrate")?;
+                parsed.integrals.over = Some(parse_integrate(&text)?);
+            }
+            "--radii" => {
+                let text = value("--radii")?;
+                for part in text.split(',') {
+                    let (symbol, radius) = part
+                        .split_once('=')
+                        .with_context(|| format!("--radii: `{part}` is not EL=R, as in Fe=1.3"))?;
+                    let element = mergen3d_core::Element::from_symbol(symbol.trim())
+                        .with_context(|| format!("--radii: `{symbol}` is not an element"))?;
+                    let radius: f64 = parse_number(radius.trim(), "--radii")?;
+                    if !(radius > 0.0 && radius <= 10.0) {
+                        bail!("--radii: the radius must be more than 0 and at most 10 Å");
+                    }
+                    parsed.integrals.radii.push((element, radius));
+                }
+            }
             "--measure" => {
                 let text = value("--measure")?;
                 let spheres: Vec<u32> = text
@@ -576,6 +733,63 @@ fn parse_value_range(text: &str, name: &str) -> Result<(f32, f32)> {
         bail!("{name}: `{text}` needs LO < HI");
     }
     Ok((lo, hi))
+}
+
+/// `B=CHGCAR_B:total`: a letter, a file (`.`: the open data) and maybe a
+/// field. A colon starts the field only if no path separator follows it,
+/// so `C:\data\CHGCAR` is a file.
+/// `cell`, or `X,Y,Z[:R]`.
+fn parse_integrate(text: &str) -> Result<IntegrateOver> {
+    if text.trim().eq_ignore_ascii_case("cell") {
+        return Ok(IntegrateOver::Atoms);
+    }
+    let (point, radius) = match text.split_once(':') {
+        Some((point, radius)) => (point, Some(radius)),
+        None => (text, None),
+    };
+    let coordinates: Vec<f64> =
+        point.split(',').map(|x| parse_number(x.trim(), "--integrate")).collect::<Result<_>>()?;
+    let [x, y, z] = coordinates[..] else {
+        bail!("--integrate: `{text}` is not cell or X,Y,Z[:R]");
+    };
+    let radius = match radius {
+        Some(r) => {
+            let r: f64 = parse_number(r.trim(), "--integrate")?;
+            if !(r > 0.0 && r <= 50.0) {
+                bail!("--integrate: the radius must be more than 0 and at most 50 Å");
+            }
+            Some(r)
+        }
+        None => None,
+    };
+    Ok(IntegrateOver::Point([x, y, z], radius))
+}
+
+fn parse_operand(text: &str) -> Result<(char, Option<PathBuf>, Option<String>)> {
+    let (letter, source) =
+        text.split_once('=').with_context(|| format!("--operand: `{text}` is not L=FILE"))?;
+    let mut letters = letter.trim().chars();
+    let (Some(letter), None) = (letters.next(), letters.next()) else {
+        bail!("--operand: `{letter}` is not one letter");
+    };
+    if !letter.is_ascii_alphabetic() {
+        bail!("--operand: `{letter}` is not a letter A to Z");
+    }
+    let source = source.trim();
+    let (file, field) = match source.rsplit_once(':') {
+        Some((file, field))
+            if !field.contains(['/', '\\'])
+                && !(file.len() == 1 && file.chars().all(|c| c.is_ascii_alphabetic())) =>
+        {
+            (file, Some(field.trim().to_owned()))
+        }
+        _ => (source, None),
+    };
+    if file.is_empty() {
+        bail!("--operand: `{text}` names no file (. is the open data)");
+    }
+    let file = (file != ".").then(|| PathBuf::from(file));
+    Ok((letter.to_ascii_uppercase(), file, field.filter(|f| !f.is_empty())))
 }
 
 /// `1,1,0`: three integers, not all zero.
@@ -801,6 +1015,125 @@ mod tests {
         assert!(run(&["--color-scale", "jet"]).is_err());
         assert!(run(&["--color-range", "1:1"]).is_err());
         assert!(run(&["--color-range", "1"]).is_err());
+    }
+
+    #[test]
+    fn volume_options_parse() {
+        use crate::volume_render::OpacityShape;
+        let Command::Run(args) = run(&[
+            "CHGCAR",
+            "--volume-field",
+            "magnetization",
+            "--volume-range",
+            "-0.02:0.02",
+            "--volume-linear",
+            "--volume-colors",
+            "viridis",
+            "--volume-opacity",
+            "valley",
+            "--volume-density",
+            "0.8",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(
+            args.volume,
+            VolumeArgs {
+                show: true,
+                field: Some("magnetization".into()),
+                range: Some((-0.02, 0.02)),
+                logarithmic: Some(false),
+                gradient: Some(Gradient::Viridis),
+                shape: Some(OpacityShape::Valley),
+                density: Some(0.8),
+            }
+        );
+        let Command::Run(args) = run(&["--volume"]).unwrap() else { panic!("expected Run") };
+        assert!(args.volume.show && args.volume.field.is_none());
+        for bad in [
+            &["--volume-range", "1:0"][..],
+            &["--volume-colors", "jet"],
+            &["--volume-opacity", "spike"],
+            &["--volume-density", "2"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn integral_options_parse() {
+        let Command::Run(args) =
+            run(&["CHGCAR", "--integrate", "cell", "--radii", "Fe=1.3, O=0.8"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        let element = |s| mergen3d_core::Element::from_symbol(s).unwrap();
+        assert_eq!(args.integrals.over, Some(IntegrateOver::Atoms));
+        assert_eq!(args.integrals.radii, [(element("Fe"), 1.3), (element("O"), 0.8)]);
+        let Command::Run(args) = run(&["--integrate", "0.5,0.5,0:1.5"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.integrals.over, Some(IntegrateOver::Point([0.5, 0.5, 0.0], Some(1.5))));
+        let Command::Run(args) = run(&["--integrate", "0,0,0"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.integrals.over, Some(IntegrateOver::Point([0.0; 3], None)));
+        for bad in [
+            &["--integrate", "atoms"][..],
+            &["--integrate", "0,0"],
+            &["--integrate", "0,0,0:0"],
+            &["--radii", "Fe"],
+            &["--radii", "Qq=1"],
+            &["--radii", "Fe=-1"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn arithmetic_options_parse() {
+        let Command::Run(args) = run(&[
+            "CHGCAR",
+            "--formula",
+            "diff = A - B - c",
+            "--operand",
+            "b=CHGCAR_B",
+            "--operand",
+            "C=C:\\data\\CHGCAR",
+            "--operand",
+            "D=parts/CHGCAR:magnetization",
+            "--operand",
+            "E=.:up",
+            "--show",
+            "arithmetic",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let a = &args.arithmetic;
+        assert_eq!(a.formulas, [("diff".to_owned(), "A - B - c".to_owned())]);
+        let path = |p: &str| Some(PathBuf::from(p));
+        assert_eq!(
+            a.operands,
+            [
+                ('B', path("CHGCAR_B"), None),
+                ('C', path("C:\\data\\CHGCAR"), None),
+                ('D', path("parts/CHGCAR"), Some("magnetization".to_owned())),
+                ('E', None, Some("up".to_owned())),
+            ]
+        );
+        for bad in [
+            &["--formula", "A-B"][..],
+            &["--formula", "=A"],
+            &["--formula", "x=A+"],
+            &["--operand", "AB=x"],
+            &["--operand", "1=x"],
+            &["--operand", "B"],
+            &["--operand", "B="],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

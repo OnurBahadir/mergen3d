@@ -16,7 +16,8 @@ use mergen3d_core::{BondRule, BondRules, Element, Quantity, Structure, Volume};
 use mergen3d_io::{Format, VolumeFormat};
 use serde_json::{Value, json};
 
-use crate::isosurfaces::ColorVolume;
+use crate::arithmetic::{self, DerivedField};
+use crate::isosurfaces::VolumeFile;
 use crate::phases::{Phase, PhaseSettings, Placement};
 use crate::scene::{self, AtomStyle, BondSettings, Scene};
 
@@ -25,8 +26,9 @@ pub const EXTENSION: &str = "mergen";
 /// `format` of `project.json`.
 const FORMAT: &str = "mergen3d-project";
 /// Version of `project.json` this build writes and reads in full: 2 adds
-/// isosurfaces and the file they are colored by.
-pub const VERSION: u64 = 2;
+/// isosurfaces and the file they are colored by; 3 slices, fields made by
+/// formulas (and their files) and volume rendering.
+pub const VERSION: u64 = 3;
 const SETTINGS: &str = "project.json";
 
 /// Whether `path` names a project file.
@@ -97,7 +99,11 @@ pub struct Project {
     pub phases: Vec<ProjectPhase>,
     pub view: Value,
     /// Another file's data the isosurfaces are colored by.
-    pub color_volume: Option<ColorVolume>,
+    pub color_volume: Option<VolumeFile>,
+    /// Files opened for formulas, and the fields made by formulas, which
+    /// are made again on opening.
+    pub operand_files: Vec<VolumeFile>,
+    pub derived: Vec<DerivedField>,
 }
 
 /// A project as opened: its scenes built, with the saved boundaries and
@@ -114,7 +120,10 @@ pub struct OpenedRest {
     pub first_visible: bool,
     pub phases: Vec<Phase>,
     pub view: Value,
-    pub color_volume: Option<ColorVolume>,
+    pub color_volume: Option<VolumeFile>,
+    pub operand_files: Vec<VolumeFile>,
+    /// Fields to make again over the first scene's data, in order.
+    pub derived: Vec<DerivedField>,
     /// What could not be read as saved.
     pub notes: Vec<String>,
 }
@@ -182,6 +191,26 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
             )),
         }
     }
+    let mut operand_files = Vec::new();
+    for (k, file) in project.operand_files.iter().enumerate() {
+        let name = file.name();
+        let kept =
+            file.bytes.as_deref().map(<[u8]>::to_vec).or_else(|| std::fs::read(&file.path).ok());
+        match kept {
+            Some(data) => {
+                let entry = format!("volumes/operands/{}/{name}", k + 1);
+                files.push((entry.clone(), data));
+                operand_files
+                    .push(json!({ "file": entry, "path": file.path.display().to_string() }));
+            }
+            None => {
+                notes.push(format!(
+                    "{name} could not be read again: fields made from it are not kept"
+                ));
+                operand_files.push(Value::Null);
+            }
+        }
+    }
     let settings = json!({
         "format": FORMAT,
         "version": VERSION,
@@ -189,6 +218,10 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
         "phases": phases,
         "view": project.view,
         "color_volume": color_volume,
+        "arithmetic": {
+            "files": operand_files,
+            "fields": arithmetic::recipes_json(&project.derived),
+        },
     });
     let text = serde_json::to_string_pretty(&settings).context("could not write the settings")?;
     let mut entries: Vec<(&str, &[u8])> = vec![(SETTINGS, text.as_bytes())];
@@ -311,6 +344,18 @@ pub fn open(path: &Path) -> Result<Opened> {
     }
     let first = scenes.remove(0);
     let color_volume = read_color_volume(&root["color_volume"], &entries, &mut notes);
+    let mut operand_files = Vec::new();
+    let mut renumbered = Vec::new();
+    for saved in root["arithmetic"]["files"].as_array().into_iter().flatten() {
+        match read_color_volume(saved, &entries, &mut notes) {
+            Some(file) => {
+                renumbered.push(Some(operand_files.len()));
+                operand_files.push(file);
+            }
+            None => renumbered.push(None),
+        }
+    }
+    let derived = arithmetic::read_recipes(&root["arithmetic"]["fields"], &renumbered, &mut notes);
     Ok(Opened {
         first: first.scene,
         rest: OpenedRest {
@@ -318,18 +363,20 @@ pub fn open(path: &Path) -> Result<Opened> {
             phases: scenes,
             view: root["view"].clone(),
             color_volume,
+            operand_files,
+            derived,
             notes,
         },
     })
 }
 
-/// The second file's data the isosurfaces are colored by, if the project
-/// keeps one.
+/// A second file's data the project keeps (to color isosurfaces by, or
+/// for formulas), if it keeps one there.
 fn read_color_volume(
     saved: &Value,
     entries: &[mergen3d_io::zip::Entry],
     notes: &mut Vec<String>,
-) -> Option<ColorVolume> {
+) -> Option<VolumeFile> {
     let entry = saved["file"].as_str()?;
     let path = saved["path"].as_str().map_or_else(|| PathBuf::from(entry), PathBuf::from);
     let Some(data) = entries.iter().find(|e| e.name == entry) else {
@@ -338,7 +385,7 @@ fn read_color_volume(
     };
     let read = mergen3d_io::read_bytes(data.data.clone(), Some(&path), None);
     match read.map(|r| r.volume) {
-        Ok(Some(volume)) => Some(ColorVolume {
+        Ok(Some(volume)) => Some(VolumeFile {
             path,
             volume: Arc::new(volume),
             bytes: Some(Arc::from(data.data.as_slice())),
@@ -528,6 +575,8 @@ mod tests {
             ],
             view: json!({ "style": "space" }),
             color_volume: None,
+            operand_files: Vec::new(),
+            derived: Vec::new(),
         };
         let saved = dir.join("both.mergen");
         assert!(write(&saved, &project).unwrap().is_empty());
@@ -556,6 +605,8 @@ mod tests {
             phases: vec![ProjectPhase::of(&opened.first, PhaseSettings::default())],
             view: Value::Null,
             color_volume: None,
+            operand_files: Vec::new(),
+            derived: Vec::new(),
         };
         let dir = std::env::temp_dir().join(format!("mergen3d-project2-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -591,12 +642,25 @@ mod tests {
         let volume = scene.volume.clone().unwrap();
         let other = mergen3d_io::read_file(&locpot).unwrap().volume.unwrap();
         assert_eq!(other.quantity, Quantity::Potential);
+        let potential = other.fields[0].name.clone();
         let color_volume =
-            ColorVolume { path: locpot.clone(), volume: Arc::new(other), bytes: None };
+            VolumeFile { path: locpot.clone(), volume: Arc::new(other), bytes: None };
+        // The LOCPOT is also operand B of a formula over the CHGCAR.
+        let operand = color_volume.clone();
+        let recipe = DerivedField {
+            name: "sum".into(),
+            formula: "A + B".into(),
+            operands: vec![
+                arithmetic::Operand { letter: 'A', source: None, field: "total".into() },
+                arithmetic::Operand { letter: 'B', source: Some(0), field: potential },
+            ],
+        };
         let project = Project {
             phases: vec![ProjectPhase::of(&scene, PhaseSettings::default())],
             view: json!({ "isosurfaces": { "show": true } }),
             color_volume: Some(color_volume),
+            operand_files: vec![operand],
+            derived: vec![recipe.clone()],
         };
         let path = dir.join("si.mergen");
         assert!(write(&path, &project).unwrap().is_empty());
@@ -613,17 +677,25 @@ mod tests {
         assert_eq!(colors.volume.quantity, Quantity::Potential);
         assert!(colors.bytes.is_some());
         assert_eq!(rest.view["isosurfaces"]["show"], true);
+        assert_eq!(rest.derived, [recipe]);
+        assert_eq!(rest.operand_files.len(), 1);
+        let shown = opened.first.volume.clone().unwrap();
+        let (made, kept, notes) = arithmetic::rebuild(&shown, &rest.operand_files, &rest.derived);
+        assert!(notes.is_empty() && kept.len() == 1, "{notes:?}");
+        assert_eq!(made.fields[1].name, "sum");
 
         // Files gone before saving: the data is written again from what was
         // read; the coloring file is left out, with notes.
         let gone = Project {
             phases: vec![ProjectPhase::of(&scene, PhaseSettings::default())],
             view: Value::Null,
-            color_volume: Some(ColorVolume {
+            color_volume: Some(VolumeFile {
                 path: locpot,
                 volume: colors.volume.clone(),
                 bytes: None,
             }),
+            operand_files: Vec::new(),
+            derived: Vec::new(),
         };
         let notes = write(&path, &gone).unwrap();
         assert_eq!(notes.len(), 2, "{notes:?}");
@@ -658,6 +730,8 @@ mod tests {
             phases: vec![ProjectPhase::of(&scene, PhaseSettings::default())],
             view: Value::Null,
             color_volume: None,
+            operand_files: Vec::new(),
+            derived: Vec::new(),
         };
         let notes = write(&path, &project).unwrap();
         assert_eq!(notes.len(), 1, "{notes:?}");

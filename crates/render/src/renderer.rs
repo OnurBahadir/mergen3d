@@ -1,5 +1,6 @@
 //! One frame of the 3D view: shadow map, G-buffer, ambient occlusion,
-//! lighting, translucent meshes and isosurfaces, and temporal resolve.
+//! lighting, translucent meshes, isosurfaces and volume rendering, and
+//! temporal resolve.
 
 use std::borrow::Cow;
 
@@ -12,6 +13,7 @@ use crate::cull::{
     ARGS_BONDS_FIRST, ARGS_BONDS_SECOND, ARGS_SPHERES_FIRST, ARGS_SPHERES_SECOND, CullPipelines,
     Culler,
 };
+use crate::dvr::{VolumeRenderGrid, VolumeRenderStyle, VolumeRendering};
 use crate::isosurface::{GridValues, IsosurfaceSpec, Isosurfaces, SurfaceVertex, VolumeUpload};
 use crate::labels::{LabelLayer, LabelUniform};
 use crate::pick::Picked;
@@ -256,6 +258,7 @@ pub struct Renderer {
     label_backdrop: Option<[u8; 3]>,
     isosurfaces: Isosurfaces,
     slices: Vec<Slice>,
+    volume_rendering: VolumeRendering,
 }
 
 /// A rectangle of a larger image, as one tile of it is rendered: the
@@ -380,6 +383,12 @@ impl Renderer {
             label_backdrop: None,
             isosurfaces: Isosurfaces::new(device),
             slices: Vec::new(),
+            volume_rendering: VolumeRendering::new(
+                device,
+                COMMON,
+                size_of::<ViewUniform>() as u64,
+                &translucent_targets(),
+            ),
         }
     }
 
@@ -595,6 +604,34 @@ impl Renderer {
         self.temporal.reset = true;
     }
 
+    /// Uploads the grid volume rendering marches through (`None`: none);
+    /// the style stays.
+    pub fn set_volume_rendering(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: Option<&VolumeRenderGrid>,
+    ) {
+        self.volume_rendering.set_grid(device, queue, grid);
+        self.temporal.reset = true;
+    }
+
+    /// Draws the volume rendering grid with `style` from now on (`None`:
+    /// not at all).
+    pub fn set_volume_render_style(
+        &mut self,
+        queue: &wgpu::Queue,
+        style: Option<&VolumeRenderStyle>,
+    ) {
+        self.volume_rendering.set_style(queue, style);
+        self.temporal.reset = true;
+    }
+
+    /// Whether a grid for volume rendering is uploaded.
+    pub fn has_volume_rendering(&self) -> bool {
+        self.volume_rendering.has_grid()
+    }
+
     /// Slices drawn.
     pub fn slice_count(&self) -> usize {
         self.slices.len()
@@ -758,6 +795,7 @@ impl Renderer {
             + b.triangles.size()
             + self.isosurfaces.gpu_bytes()
             + self.slices.iter().map(|s| s.gpu_bytes()).sum::<u64>()
+            + self.volume_rendering.gpu_bytes()
             + b.arrows.size()
             + self.camera_cull.gpu_bytes()
             + self.light_cull.gpu_bytes()
@@ -909,6 +947,7 @@ impl Renderer {
         if s.show_meshes && self.buffers.translucent_triangles > 0
             || self.has_surfaces(false)
             || self.has_slices(false)
+            || self.volume_rendering.visible()
         {
             self.translucent_passes(device, encoder, target);
         }
@@ -1240,6 +1279,9 @@ impl Renderer {
                 pass.set_pipeline(&self.pipelines.slice_translucent);
                 self.draw_slices(&mut pass, false);
             }
+        }
+        if self.volume_rendering.visible() {
+            self.volume_rendering.draw(device, encoder, target, &self.camera_uniform);
         }
         let view = wgpu::BindingResource::TextureView;
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1872,9 +1914,12 @@ mod tests {
             let culling = crate::cull::shader_sources(COMMON);
             let labels = crate::labels::shader_source();
             let isosurfaces = crate::isosurface::shader_source();
-            for (name, source) in
-                shader_sources(conservative).into_iter().chain(culling).chain([labels, isosurfaces])
-            {
+            let volumes = ("volume rendering", crate::dvr::shader_source(COMMON));
+            for (name, source) in shader_sources(conservative).into_iter().chain(culling).chain([
+                labels,
+                isosurfaces,
+                volumes,
+            ]) {
                 let module = naga::front::wgsl::parse_str(&source)
                     .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&source)));
                 naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities)

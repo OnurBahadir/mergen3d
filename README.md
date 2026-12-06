@@ -6,8 +6,8 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phases 4a (volumetric data formats and isosurfaces) and 4b (slices and 2D maps)
-> done; Phase 4c (volume arithmetic, integrals, volume rendering) under way. Latest release:
+> **Status: Phase 4 (volumetric data) done: formats and isosurfaces (4a), slices and 2D
+> maps (4b), volume arithmetic, sphere integrals and volume rendering (4c). Latest release:
 > v0.1.** MERGEN3D opens and saves CIF, POSCAR,
 > XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube and XSF files, detects the space group and
 > Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
@@ -20,7 +20,10 @@ morphologies. Written in Rust on wgpu and egui.
 > describe the structure. Volumetric data draws as isosurfaces computed on the GPU, with
 > several levels, positive and negative lobes, periodic tiling and colors from another
 > field or file, and as slices: colored, contoured planes in the scene, each also open as a
-> 2D map with a value readout, line profiles and image or text export. Structures open in tabs, phases can be drawn over one another, a
+> 2D map with a value readout, line profiles and image or text export. Formulas make new
+> fields from the data and from other files (`A - B - C`), spheres around atoms sum the
+> charge and the moment, and volume rendering draws a field as a glowing cloud through an
+> editable transfer function. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -59,7 +62,12 @@ several files at once (each in a tab), `--tab atoms`, `--filter 'O z>0.5'`,
 `--color-range -2:2`. Phase 4b adds `--slice 1,1,0:0.5` (a plane and how far out, in
 spacings), `--slice-atoms 1,2,5`, `--slice-field up`, `--slice-scale heat`,
 `--slice-range 0.01:3`, `--slice-log` or `--slice-linear`, `--contours 12`,
-`--slice-opacity 0.7` and `--map-image map.png` (the first slice's 2D map).
+`--slice-opacity 0.7` and `--map-image map.png` (the first slice's 2D map). Phase 4c adds
+`--formula diff=A-B-C` with `--operand B=slab/CHGCAR` (a letter for a field of another
+file, or `B=.:magnetization` for one of the open data), `--integrate cell` or
+`--integrate 0.5,0.5,0.5:1.2` (a point and a radius), `--radii Ti=1.4,O=0.8`, `--volume`,
+`--volume-field up`, `--volume-range 0.01:10`, `--volume-log` or `--volume-linear`,
+`--volume-colors viridis`, `--volume-opacity band` and `--volume-density 0.7`.
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
 
@@ -151,7 +159,7 @@ table, or **Levels…** next to the *Isosurfaces* check of the Style panel) sets
   −level, in two colors. Sliders run on a logarithmic scale for densities.
 - **Colors:** each level's own colors, or colors from a field of the same file or of
   another file over the same box (**Other file…**, such as a LOCPOT over a CHGCAR), through
-  a blue–white–red, spectrum, heat or gray scale. The range starts at the values seen on
+  a blue–white–red, spectrum, heat, gray or Viridis scale. The range starts at the values seen on
   the surfaces; **Fit** finds them again after the levels change.
 - **Fill the boundary:** when the grid spans the unit cell, the surfaces repeat over the
   boundary and are cut at its faces, like the atoms.
@@ -174,7 +182,7 @@ with planes:
   is cut at the boundary box, or at the grid's box for molecules, and drawn in the scene,
   unlit, so its colors read like the map's.
 - **Colors:** any field of the file (spin up and down too), through the blue–white–red,
-  spectrum, heat or gray scale, on a linear or logarithmic range. **Fit** picks a scale
+  spectrum, heat, gray or Viridis scale, on a linear or logarithmic range. **Fit** picks a scale
   and range from the values on the slice: symmetric blue–white–red for signed data, a
   logarithmic heat scale for densities that span decades.
 - **Contours:** any number of lines, evenly spaced in the scale between the range's ends,
@@ -196,6 +204,69 @@ range and contours change on the GPU. Three slices through 2×2×2 cells of a 30
 (2.66 million samples) take 42 ms.
 
 ![A (1 1 0) slice through a silicon charge density with the Slices window and the 2D map](docs/images/window-slices.png)
+
+### Volume arithmetic
+
+**Utilities → Volume Arithmetic** makes new fields from a formula. Its operands are letters,
+each standing for a field of the open data or of another file over the same box (**Open
+file…**): with the CHGCARs of a surface with a molecule on it, of the bare surface and of
+the molecule alone, `A - B - C` is the charge the bond moves. A formula takes numbers, the
+operators `+ - * / ^` (or − × ÷), parentheses, abs, sqrt, exp, log, log10, min and max. A
+file on another grid over the same box is interpolated onto the open data's grid; one over
+another box is refused. The result joins the open data as a new field, in the same tab: isosurfaces,
+slices and volume rendering draw it, **File → Save Volumetric Data As** writes it, and
+**Edit** loads its formula again to change it. A project keeps the formula and the files of
+its operands, byte for byte, and makes the field again on opening. Formulas are evaluated
+in parallel, in double precision: 300³ points in 28 ms.
+
+![The Volume Arithmetic window making diff = A − B from the total density and the magnetization of a spin-polarized CHGCAR](docs/images/window-arithmetic.png)
+
+### Sphere integrals
+
+**Utilities → Sphere Integrals** sums every field of the data over spheres: one around each
+atom of the cell, with a radius per element (covalent radii to start with), around the
+selected atoms (images beyond the cell too), or around a point in fractional coordinates of
+the grid's box. Each grid point stands for its share of the box's volume, with trapezoid
+weights at the faces of a non-periodic grid; spheres wrap around periodic cells. Points
+near the sphere's surface count in part: through 4×4×4 sub-samples where the grid is
+coarse for the sphere, else by how far the surface cuts their cell.
+
+The table gives each sphere's position, radius, integral per field and volume, and the
+sums over the spheres and over the whole cell or box: electrons for densities, μB for
+magnetizations, eV·Å³ for potentials. Spin-polarized data adds spin up and spin down, so
+each atom's moment and its channels read side by side. **Copy** copies the table as
+tab-separated text; `--integrate` with `--offscreen` prints it. Five spheres over a
+spin-polarized 300³ grid take 60–75 ms.
+
+![The Sphere Integrals window: charge, moment and spin channels around the atoms of SrTiO3](docs/images/window-integrals.png)
+
+### Volume rendering
+
+**Objects → Volume Rendering** (also **Look…** next to the *Volume* check of the Style
+panel, or the *Volume rendering* row of the Objects table) draws a field as a glowing
+cloud. A ray from each pixel marches through the grid on the GPU; each step adds the color
+of the value there and hides what is behind it by its opacity, both read from a transfer
+function. The cloud is unlit, so its colors read like the color bar's.
+
+- **Transfer function:** a color scale (Viridis, blue–white–red, spectrum, heat or gray)
+  over a range of values, linear or logarithmic, and an opacity curve drawn over a
+  histogram of the values. A click adds a point, dragging moves one, a right click removes
+  it; *Ramp*, *Valley*, *Band* and *Flat* start the curve again. **Fit range** finds the
+  range from the values, **Fit all** the scale and curve too: a logarithmic Viridis ramp
+  for densities that span decades, a symmetric blue–white–red valley for signed data, the
+  spectrum for potentials.
+- **Density:** how much light the cloud absorbs per Å.
+- **With the scene:** rays stop at atoms and other opaque surfaces, and the cloud blends
+  with translucent isosurfaces, slices and polyhedra without sorting. When the grid spans
+  the unit cell, it fills the boundary like the atoms.
+
+The grid goes to the GPU once, as 16-bit floats (logarithms for a logarithmic scale), and is
+sampled trilinearly; changing colors, range, curve or density only rewrites a uniform. Steps
+are two thirds of the finest grid spacing, at most 640 a ray, and start at an offset that
+changes every frame, so temporal anti-aliasing smooths the banding away. A 300³ grid
+uploads in 41 ms; drawn over 2×2×2 cells at 1600×900, a frame takes 5.2 ms.
+
+![Volume rendering of a 300³ charge density over 2×2×2 cells with the Volume Rendering window](docs/images/window-volume.png)
 
 ### Panels and tabs
 
@@ -245,9 +316,12 @@ files the phases came from, byte for byte, so it opens on any machine and atoms 
 order. `project.json` keeps each phase's source, boundary, bond rules, visibility, style and
 placement, and the view: camera, style, radii, colors (per element too), lighting,
 background, labels, polyhedra, lattice planes, hydrogen bonds, ellipsoids, vectors,
-measurements, the Atoms filter, the isosurfaces (field, levels, colors) and the slices
-(planes, fields, colors, contours) with the slice shown in the 2D map. Volumetric data
-travels in its source file; a second file the isosurfaces are colored by is kept too. A
+measurements, the Atoms filter, the isosurfaces (field, levels, colors), the slices
+(planes, fields, colors, contours) with the slice shown in the 2D map, the fields made by
+formulas, the sphere integrals' spheres and radii, and volume rendering (field, colors,
+range, opacity curve, density). Volumetric data travels in its source file; other files
+the isosurfaces are colored by or formulas read are kept too, and fields made by formulas
+are made again on opening. A
 source file that is gone when saving is written as CIF (or XYZ without a cell) instead, or
 as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
 a project lacks or gets wrong keep their current value, with a note in the Log panel.
@@ -311,7 +385,8 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 | ![Magnetic moments](docs/images/magnetic-moments.png) Antiferromagnetic moments from a magnetic CIF | ![Phases](docs/images/phases.png) Rutile with a polyhedral rutile phase and a space-filling water molecule over it |
 | ![Bond charge in silicon](docs/images/isosurface-density.png) Translucent charge density isosurface of silicon, filling the boundary | ![Positive and negative lobes](docs/images/isosurface-lobes.png) Positive and negative lobes of a magnetization, cut at the boundary (`--style stick`) |
 | ![Colored isosurface](docs/images/isosurface-colored.png) A charge density isosurface colored by the magnetization (`--color-by magnetization`) | ![Slices](docs/images/slices-3d.png) (1 1 0) and (0 0 1) slices on a logarithmic heat scale under a translucent isosurface (`--slice 1,1,0 --slice 0,0,1:0`) |
-| ![2D map](docs/images/slice-map.png) The (1 1 0) slice as a 2D map with eight contours (`--map-image`) | |
+| ![2D map](docs/images/slice-map.png) The (1 1 0) slice as a 2D map with eight contours (`--map-image`) | ![Volume rendering of silicon](docs/images/volume-silicon.png) The charge density of silicon by volume rendering; rays stop at the atoms (`--volume`) |
+| ![Volume rendering](docs/images/volume-rendering.png) A 300³ charge density by volume rendering over 2×2×2 cells, on a logarithmic Viridis scale (`--volume --style wire --boundary 0:2`) | |
 
 ## Benchmarks
 
@@ -361,6 +436,10 @@ Volumetric data (synthetic charge densities written by
 | Recompute an isosurface (555,000–865,000 triangles) | 256³ | 12.4 ms (median) |
 | Recompute an isosurface filling 2×2×2 cells (7.6 million triangles) | 300³ | 135 ms |
 | Sample three slices through 2×2×2 cells (2,658,825 samples) | 300³ × 2 | 42 ms |
+| Make a field by a formula (`diff=A-B`) | 300³ × 2 | 28 ms |
+| Integrate over spheres around the five atoms (charge, moment, spin up and down) | 300³ × 2 | 60–75 ms |
+| Upload a grid for volume rendering (16-bit) | 300³ | 41 ms |
+| Volume rendering over 2×2×2 cells, offscreen 1600x900 | 300³ | 5.2 ms/frame (194 FPS) |
 
 The targets were under 2 s to open a 300³ CHGCAR and under 30 ms to recompute a 256³
 isosurface. `cargo test --release -p mergen3d-io --test large_grids -- --ignored` and
@@ -375,7 +454,7 @@ Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x43
 crates/
   core/      data model: elements and color schemes, lattice, sites and atoms, symmetry
              operations, bond search, display model (boundary, completion), undo history,
-             volumetric grids
+             volumetric grids, formulas, sphere integrals
   symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
   geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
              lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),
@@ -383,9 +462,9 @@ crates/
   io/        file formats, format detection, compression, ZIP archives (project files)
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
              culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
-             slices
+             slices, volume rendering
   app/       the mergen3d binary: window, egui UI, tabs, phases, projects, image export,
-             benchmarks
+             volume arithmetic and integrals, transfer functions, benchmarks
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
 tools/             corpus download and spglib reference scripts (Python)
@@ -407,7 +486,7 @@ to regenerate that file; [tests/corpus/cod/README.md](tests/corpus/cod/README.md
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU
-reference, slice colors, contours and blending. They skip when no adapter exists,
+reference, slice colors, contours, volume rendering and blending. They skip when no adapter exists,
 unless `MERGEN3D_REQUIRE_GPU=1` is set.
 Use a software adapter with `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
 on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (lavapipe).

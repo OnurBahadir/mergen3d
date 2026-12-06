@@ -1259,3 +1259,95 @@ fn frame_half_width() -> f32 {
     let p = view_proj * glam::Vec4::new(1.5, 0.0, 0.0, 1.0);
     p.x / p.w * SIZE as f32 / 2.0
 }
+
+use mergen3d_render::{VolumeRenderGrid, VolumeRenderStyle};
+
+/// A 3 Å box around the origin, 8 points a side that do not repeat, its
+/// values `left` for x < 0 and `right` beyond, drawn by volume rendering.
+fn volume_frame(
+    ctx: &GpuContext,
+    spheres: &[SphereInstance],
+    (left, right): (f32, f32),
+    logarithmic: bool,
+    style: &VolumeRenderStyle,
+) -> Frame {
+    let n = 8;
+    let values: Vec<f32> =
+        (0..n * n * n).map(|i| if i % n < n / 2 { left } else { right }).collect();
+    let target = ViewportTarget::new(&ctx.device, SIZE, SIZE);
+    let mut renderer = Renderer::new(&ctx.device);
+    renderer.set_settings(plain(Lighting::Realistic));
+    renderer.set_scene(&ctx.device, &ctx.queue, &atoms(spheres));
+    let grid = VolumeRenderGrid {
+        dims: [n; 3],
+        values: &values,
+        periodic: false,
+        logarithmic,
+        origin: Vec3::splat(-1.5),
+        edges: [Vec3::X * 3.0, Vec3::Y * 3.0, Vec3::Z * 3.0],
+    };
+    renderer.set_volume_rendering(&ctx.device, &ctx.queue, Some(&grid));
+    assert!(renderer.has_volume_rendering());
+    renderer.set_volume_render_style(&ctx.queue, Some(style));
+    let camera = framed_camera(Projection::Orthographic);
+    let mut encoder = ctx.device.create_command_encoder(&Default::default());
+    renderer.render(&ctx.device, &ctx.queue, &mut encoder, &target, &camera);
+    ctx.queue.submit([encoder.finish()]);
+    Frame {
+        pixels: target.read_rgba8(&ctx.device, &ctx.queue),
+        ids: target.read_ids(&ctx.device, &ctx.queue),
+    }
+}
+
+#[test]
+fn volume_rendering_absorbs_maps_and_stops_at_surfaces() {
+    let Some(ctx) = context() else { return };
+    let red = || {
+        let mut map = two_color_map([0.0, 1.0]);
+        map.colors = [u32::from_le_bytes([RED[0], RED[1], RED[2], 255]); 256];
+        map
+    };
+    let style =
+        VolumeRenderStyle { color_map: red(), extinction: 3.0, region: [Vec3::ZERO, Vec3::ONE] };
+    let mid = SIZE / 2;
+    // Thick enough to hide what lies behind: the transfer function's color,
+    // unlit; nothing to pick; the background around the box.
+    let frame = volume_frame(&ctx, &[], (1.0, 1.0), false, &style);
+    let center = frame.center();
+    assert!(is_reddish(center) && center[0] > 200, "{center:?}");
+    assert_eq!(frame.id(mid, mid), 0);
+    assert_near(frame.rgb(2, 2), BACKGROUND);
+
+    // Thin: partly see-through.
+    let thin = VolumeRenderStyle { extinction: 0.1, ..style.clone() };
+    let [r, _, _] = volume_frame(&ctx, &[], (1.0, 1.0), false, &thin).center();
+    assert!(r > BACKGROUND[0] + 20 && r < 180, "about a quarter covered: {r}");
+
+    // Zero opacity at the values: nothing drawn.
+    let mut clear = red();
+    clear.colors = [u32::from_le_bytes([RED[0], RED[1], RED[2], 0]); 256];
+    let frame = volume_frame(
+        &ctx,
+        &[],
+        (1.0, 1.0),
+        false,
+        &VolumeRenderStyle { color_map: clear, ..style.clone() },
+    );
+    assert_near(frame.center(), BACKGROUND);
+
+    // Rays stop at an atom near the front face: it stays green and
+    // clickable inside the thick volume.
+    let front = [SphereInstance::new(Vec3::new(0.0, -1.2, 0.0), 0.25, GREEN)];
+    let frame = volume_frame(&ctx, &front, (1.0, 1.0), false, &style);
+    assert_eq!(frame.id(mid, mid), 1);
+    let [r, g, _] = frame.center();
+    assert!(g > r, "green, barely tinted: {:?}", frame.center());
+
+    // A logarithmic scale over 0.1 to 10 puts 1 in its middle: 0.2 at the
+    // left maps red, 5 at the right blue.
+    let log = VolumeRenderStyle { color_map: two_color_map([0.1, 10.0]), ..style };
+    let frame = volume_frame(&ctx, &[], (0.2, 5.0), true, &log);
+    let column = |x: f32| (mid as f32 + x / 1.5 * frame_half_width()) as u32;
+    assert!(is_reddish(frame.rgb(column(-1.0), mid)), "{:?}", frame.rgb(column(-1.0), mid));
+    assert!(is_bluish(frame.rgb(column(1.0), mid)), "{:?}", frame.rgb(column(1.0), mid));
+}

@@ -1,5 +1,6 @@
 //! The view settings a project file keeps (see [`crate::project`]): camera,
-//! style, colors, lighting, objects, isosurfaces, slices and measurements.
+//! style, colors, lighting, objects, isosurfaces, slices, volume rendering,
+//! sphere integral settings and measurements.
 //! What a file lacks or gets wrong keeps its current value.
 
 use glam::{DVec3, Vec3};
@@ -8,6 +9,7 @@ use mergen3d_render::{Lighting, Projection};
 use serde_json::{Value, json};
 
 use super::{LabelMode, Shading, UiState};
+use crate::integrals::Centers;
 use crate::isosurfaces::{ColorSource, FieldChoice, Gradient, IsoLevel, field_named};
 use crate::measure::{AtomImage, MeasureKind, Measurement};
 use crate::planes::LatticePlane;
@@ -15,6 +17,7 @@ use crate::project::{color_from, color_hex, numbers};
 use crate::scene::AtomStyle;
 use crate::slices::{Slice, SlicePlane};
 use crate::vectors::Anchor;
+use crate::volume_render::OpacityPoint;
 
 impl UiState {
     /// The shown structure's view settings, for a project file.
@@ -135,7 +138,107 @@ impl UiState {
             "isosurfaces": self.isosurfaces_json(),
             "slices": self.slices_json(),
             "map_slice": self.map_slice,
+            "integrals": self.integrals_json(),
+            "volume_render": self.volume_render_json(),
         })
+    }
+
+    /// Volume rendering, its field by name.
+    fn volume_render_json(&self) -> Value {
+        let Some(info) = &self.volume else { return Value::Null };
+        let r = &self.volume_render;
+        let field = info.choices.iter().find(|(f, _)| *f == r.field).map(|(_, n)| n.clone());
+        json!({
+            "show": r.show,
+            "field": field,
+            "colors": r.gradient.key(),
+            "logarithmic": r.logarithmic,
+            "range": r.range,
+            "opacity": r.points.iter().map(|p| [p.at, p.opacity]).collect::<Vec<_>>(),
+            "density": r.density,
+        })
+    }
+
+    fn apply_volume_render(&mut self, saved: &Value, notes: &mut Vec<String>) {
+        let Some(info) = &self.volume else { return };
+        if !saved.is_object() {
+            return;
+        }
+        let float = |v: &Value| v.as_f64().filter(|x| x.is_finite()).map(|x| x as f32);
+        let r = &mut self.volume_render;
+        if let Some(name) = saved["field"].as_str() {
+            match info.choices.iter().find(|(_, n)| n == name) {
+                Some((field, _)) => r.field = *field,
+                None => notes.push(format!("the data has no field {name:?} to render")),
+            }
+        }
+        if let Some(show) = saved["show"].as_bool() {
+            r.show = show;
+        }
+        if let Some(gradient) = saved["colors"].as_str().and_then(Gradient::named) {
+            r.gradient = gradient;
+        }
+        if let Some(logarithmic) = saved["logarithmic"].as_bool() {
+            r.logarithmic = logarithmic;
+        }
+        if let Some([lo, hi]) = numbers::<2>(&saved["range"]).filter(|[lo, hi]| lo < hi) {
+            r.range = [lo as f32, hi as f32];
+        }
+        if let Some(points) = saved["opacity"].as_array() {
+            let points: Vec<OpacityPoint> = points
+                .iter()
+                .filter_map(|p| {
+                    numbers::<2>(p).map(|[at, o]| OpacityPoint::new(at as f32, o as f32))
+                })
+                .collect();
+            if points.len() >= 2 {
+                r.points = points;
+            }
+        }
+        if let Some(density) = float(&saved["density"]) {
+            r.density = density.clamp(0.0, 1.0);
+        }
+        r.tidy_points();
+    }
+
+    /// The Sphere Integrals window's settings (not its result, which is
+    /// quick to make again).
+    fn integrals_json(&self) -> Value {
+        if self.volume.is_none() {
+            return Value::Null;
+        }
+        let it = &self.integrals;
+        let radii: serde_json::Map<String, Value> =
+            it.radii.iter().map(|(e, r)| (e.symbol().to_owned(), json!(r))).collect();
+        json!({
+            "centers": it.centers.key(),
+            "point": it.point,
+            "point_radius": it.point_radius,
+            "radii": radii,
+        })
+    }
+
+    fn apply_integrals(&mut self, saved: &Value) {
+        if self.volume.is_none() || !saved.is_object() {
+            return;
+        }
+        let positive = |v: &Value| v.as_f64().filter(|r| r.is_finite() && *r > 0.0);
+        let it = &mut self.integrals;
+        if let Some(centers) = saved["centers"].as_str().and_then(Centers::from_key) {
+            it.centers = centers;
+        }
+        if let Some(point) = numbers::<3>(&saved["point"]) {
+            it.point = point;
+        }
+        if let Some(radius) = positive(&saved["point_radius"]) {
+            it.point_radius = radius;
+        }
+        for (symbol, radius) in saved["radii"].as_object().into_iter().flatten() {
+            if let (Some(element), Some(radius)) = (Element::from_symbol(symbol), positive(radius))
+            {
+                it.set_radius(element, radius);
+            }
+        }
     }
 
     /// The slices, fields by name; planes through atoms by the atoms'
@@ -555,6 +658,8 @@ impl UiState {
         }
         self.apply_isosurfaces(&view["isosurfaces"], notes);
         self.apply_slices(&view["slices"], &view["map_slice"], notes);
+        self.apply_integrals(&view["integrals"]);
+        self.apply_volume_render(&view["volume_render"], notes);
     }
 }
 
@@ -609,7 +714,7 @@ mod tests {
 
     #[test]
     fn isosurfaces_round_trip_by_field_name() {
-        use crate::isosurfaces::{self, ColorVolume, IsosurfaceStyle};
+        use crate::isosurfaces::{self, IsosurfaceStyle, VolumeFile};
         use mergen3d_core::{Field, Quantity, Volume};
         use std::sync::Arc;
         let volume = |names: &[&str], quantity| {
@@ -626,7 +731,8 @@ mod tests {
                 UiState::new(egui::TextureId::default(), LogBuffer::default(), String::new());
             let (style, info) = IsosurfaceStyle::for_volume(&density, None);
             (ui.isosurfaces, ui.volume) = (style, Some(info));
-            ui.color_volume = Some(ColorVolume {
+            ui.integrals.radii = vec![(Element::O, 0.66)];
+            ui.color_volume = Some(VolumeFile {
                 path: "LOCPOT".into(),
                 volume: Arc::new(potential.clone()),
                 bytes: None,
@@ -643,15 +749,31 @@ mod tests {
         style.coloring.source = ColorSource::Other(FieldChoice::Stored(0));
         style.coloring.gradient = Gradient::Heat;
         style.coloring.range = [-3.0, 0.5];
+        ui.integrals.centers = crate::integrals::Centers::Point;
+        ui.integrals.point = [0.25, 0.5, 0.75];
+        ui.integrals.point_radius = 1.7;
+        assert!(ui.integrals.set_radius(Element::O, 1.1));
+        let r = &mut ui.volume_render;
+        r.show = true;
+        r.field = FieldChoice::SpinUp;
+        r.gradient = Gradient::Viridis;
+        r.logarithmic = true;
+        r.range = [0.01, 30.0];
+        r.points = crate::volume_render::OpacityShape::Band.points();
+        r.density = 0.7;
         let view = ui.project_view();
+        assert_eq!(view["volume_render"]["field"], "spin up");
         assert_eq!(view["isosurfaces"]["field"], "spin down");
         assert_eq!(view["isosurfaces"]["color_by"]["other"], "potential");
+        assert_eq!(view["integrals"]["radii"]["O"], 1.1);
 
         let mut back = new();
         let mut notes = Vec::new();
         back.apply_project_view(&view, 1, &mut notes);
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(back.isosurfaces, ui.isosurfaces);
+        assert_eq!(back.integrals, ui.integrals);
+        assert_eq!(back.volume_render, ui.volume_render);
 
         // Colors by a field of the same data; a field the data lacks is noted.
         ui.isosurfaces.coloring.source = ColorSource::Field(FieldChoice::Stored(1));

@@ -1,9 +1,11 @@
 //! MERGEN3D: Molecular & Electronic Rendering Graphics Engine.
 
 mod app;
+mod arithmetic;
 mod bench;
 mod cli;
 mod export;
+mod integrals;
 mod isosurfaces;
 mod logging;
 mod measure;
@@ -19,6 +21,7 @@ mod slices;
 mod symmetry;
 mod ui;
 mod vectors;
+mod volume_render;
 
 use std::process::ExitCode;
 

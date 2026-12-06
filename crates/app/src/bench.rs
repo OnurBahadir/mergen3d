@@ -116,7 +116,33 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         crate::app::apply_boundary(&mut scene, range);
     }
     // Isosurfaces are of the first structure's data, also under phases.
-    let volume = scene.volume.clone();
+    let mut volume = scene.volume.clone();
+    // The field the formulas made last, drawn unless another is asked for.
+    let mut made = None;
+    if let Some(shown) = &volume
+        && args.arithmetic != crate::cli::ArithArgs::default()
+    {
+        let started = Instant::now();
+        let (with, state) = crate::arithmetic::apply_args(&args.arithmetic, shown)?;
+        let made_count = state.derived.len();
+        println!(
+            "  arithmetic: {made_count} field{} made in {:.0} ms",
+            if made_count == 1 { "" } else { "s" },
+            started.elapsed().as_secs_f64() * 1e3
+        );
+        if !state.derived.is_empty() && args.isosurfaces.field.is_none() {
+            made = Some(isosurfaces::FieldChoice::Stored(with.fields.len() - 1));
+        }
+        volume = Some(with);
+    }
+    if let Some(shown) = &volume
+        && let Some(settings) =
+            crate::integrals::apply_args(&args.integrals, &scene.structure, shown)
+        && let Some(table) = settings.table
+    {
+        println!("  sphere integrals: {} spheres in {:.0} ms", table.rows.len(), table.elapsed_ms);
+        print!("{}", table.text());
+    }
     let (volume_lattice, volume_boundary) = (scene.structure.lattice, scene.options.boundary);
     let structure = scene.structure.clone();
     let mut phase_centers = Vec::new();
@@ -199,6 +225,9 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     if let Some(volume) = &volume {
         let lattice = volume_lattice.as_ref();
         let (mut style, mut info) = IsosurfaceStyle::for_volume(volume, lattice);
+        if let Some(field) = made {
+            info = style.choose_field(volume, lattice, field);
+        }
         let other =
             isosurfaces::apply_args(&args.isosurfaces, volume, lattice, &mut style, &mut info)?;
         if style.show {
@@ -231,6 +260,24 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
                 specs.len(),
                 info.stored_text().unwrap_or_default(),
                 group_thousands(triangles as usize),
+            );
+        }
+        if let Some(render) = crate::volume_render::from_args(&args.volume, volume)? {
+            let started = Instant::now();
+            let (dev, queue) = (&ctx.device, &ctx.queue);
+            let (_, [x, y, z]) = crate::volume_render::upload_grid(
+                &mut renderer,
+                dev,
+                queue,
+                volume,
+                render.field,
+                render.logarithmic,
+            );
+            let draw = render.draw_style(volume, &volume_boundary, info.tiles);
+            renderer.set_volume_render_style(queue, Some(&draw));
+            println!(
+                "  volume rendering: a {x}×{y}×{z} grid uploaded in {:.0} ms",
+                started.elapsed().as_secs_f64() * 1e3
             );
         }
         let region = slices::Region::new(volume, lattice, &volume_boundary);

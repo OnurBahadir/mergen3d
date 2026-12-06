@@ -124,6 +124,20 @@ impl FieldStats {
     }
 }
 
+/// Integrals of fields over a sphere (see [`Volume::sphere_integrals`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SphereIntegral {
+    /// ∫ value dV over the sphere, one per field given, in the field's
+    /// unit times Å³ (electrons, for a charge density).
+    pub integrals: Vec<f64>,
+    /// The sphere's volume as the grid measures it, Å³: less than the
+    /// sphere's where it leaves a grid that does not repeat.
+    pub volume: f64,
+}
+
+/// Parts per grid cell along each edge where a sphere's surface cuts it.
+const SPHERE_PARTS: usize = 4;
+
 /// Largest number of grid points a volume may have (2³¹, so indices fit
 /// in 32 bits on the GPU).
 pub const MAX_POINTS: usize = 1 << 31;
@@ -260,6 +274,163 @@ impl Volume {
             }
         }
         sum
+    }
+
+    /// Integrals of `fields` (values on this grid) over the sphere of
+    /// `radius` Å around `center` (Cartesian). Each grid point stands for
+    /// the cell around it; a cell the sphere's surface cuts counts the
+    /// share of it inside, or, if cells are not much smaller than the
+    /// sphere, is split into 4×4×4 parts valued by trilinear interpolation. A periodic grid
+    /// repeats beyond its box (the sphere may reach into its images); a
+    /// grid that does not repeat counts nothing outside its box.
+    pub fn sphere_integrals(
+        &self,
+        fields: &[&[f32]],
+        center: DVec3,
+        radius: f64,
+    ) -> SphereIntegral {
+        use rayon::prelude::*;
+        let n = self.intervals();
+        let [s0, s1, s2] = self.steps();
+        let inverse = self.matrix().inverse();
+        let middle = inverse * (center - self.origin);
+        let radius = radius.max(0.0);
+        // Half the longest diagonal of a cell: points this far from the
+        // surface have their whole cell on one side.
+        let half = 0.5
+            * [s0 + s1 + s2, s0 + s1 - s2, s0 - s1 + s2, -s0 + s1 + s2]
+                .iter()
+                .map(|d| d.length())
+                .fold(0.0, f64::max);
+        let range = |a: usize| -> (i64, i64) {
+            // The sphere's reach along fractional axis a is the radius
+            // times the length of row a of the inverse matrix.
+            let row = DVec3::new(inverse.x_axis[a], inverse.y_axis[a], inverse.z_axis[a]);
+            let reach = (radius + half) * row.length();
+            let lo = ((middle[a] - reach) * n[a] as f64).floor() as i64 - 1;
+            let hi = ((middle[a] + reach) * n[a] as f64).ceil() as i64 + 1;
+            if self.periodic { (lo, hi) } else { (lo.max(0), hi.min(self.dims[a] as i64 - 1)) }
+        };
+        let ranges = [range(0), range(1), range(2)];
+        let cell = self.box_volume().abs() / (n[0] * n[1] * n[2]) as f64;
+        // Trapezoid weights at the faces of a grid that does not repeat.
+        let edge = |i: i64, a: usize| {
+            if !self.periodic && (i == 0 || i == self.dims[a] as i64 - 1) { 0.5 } else { 1.0 }
+        };
+        let wrap = |i: i64, a: usize| i.rem_euclid(self.dims[a] as i64) as usize;
+        let parts = SPHERE_PARTS as f64;
+        let part_weight = 1.0 / parts.powi(3);
+        // Cells much smaller than the sphere: a cell its surface cuts counts
+        // the share of it inside the tangent plane there (linear across the
+        // cell's width along the radius, so unbiased), valued at its point.
+        // Larger ones are split into 4×4×4 parts valued by interpolation.
+        let split = half > radius / 16.0;
+        let reach = radius + half;
+        let along = s0.length_squared();
+        let slab = |k: i64| -> (Vec<f64>, f64) {
+            let mut sums = vec![0.0; fields.len()];
+            let mut inside = 0.0;
+            let add = |sums: &mut [f64], weight: f64, index: usize| {
+                for (sum, values) in sums.iter_mut().zip(fields) {
+                    *sum += weight * f64::from(values[index]);
+                }
+            };
+            for j in ranges[1].0..=ranges[1].1 {
+                let base = self.origin + s1 * j as f64 + s2 * k as f64;
+                // The points of this row within reach: a quadratic in i.
+                let q = base - center;
+                let b = q.dot(s0);
+                let discriminant = b * b - along * (q.length_squared() - reach * reach);
+                if discriminant < 0.0 {
+                    continue;
+                }
+                let root = discriminant.sqrt();
+                let first = (((-b - root) / along).floor() as i64).max(ranges[0].0);
+                let last = (((-b + root) / along).ceil() as i64).min(ranges[0].1);
+                for i in first..=last {
+                    let p = base + s0 * i as f64;
+                    let d = p.distance(center);
+                    if d >= reach {
+                        continue;
+                    }
+                    let w = edge(i, 0) * edge(j, 1) * edge(k, 2);
+                    let index = self.index([wrap(i, 0), wrap(j, 1), wrap(k, 2)]);
+                    if d <= radius - half {
+                        add(&mut sums, w, index);
+                        inside += w;
+                        continue;
+                    }
+                    if !split {
+                        let normal = (p - center) / d;
+                        let width =
+                            s0.dot(normal).abs() + s1.dot(normal).abs() + s2.dot(normal).abs();
+                        let share = (0.5 + (radius - d) / width).clamp(0.0, 1.0);
+                        add(&mut sums, w * share, index);
+                        inside += w * share;
+                        continue;
+                    }
+                    for c in 0..SPHERE_PARTS {
+                        for b in 0..SPHERE_PARTS {
+                            for a in 0..SPHERE_PARTS {
+                                let t = [a, b, c].map(|x| (x as f64 + 0.5) / parts - 0.5);
+                                let q = p + s0 * t[0] + s1 * t[1] + s2 * t[2];
+                                if q.distance(center) > radius {
+                                    continue;
+                                }
+                                let g = [i as f64 + t[0], j as f64 + t[1], k as f64 + t[2]];
+                                let fractional = DVec3::new(
+                                    g[0] / n[0] as f64,
+                                    g[1] / n[1] as f64,
+                                    g[2] / n[2] as f64,
+                                );
+                                if !self.periodic
+                                    && (fractional.min_element() < 0.0
+                                        || fractional.max_element() > 1.0)
+                                {
+                                    continue;
+                                }
+                                for (sum, values) in sums.iter_mut().zip(fields) {
+                                    *sum += part_weight
+                                        * f64::from(self.interpolate(values, fractional));
+                                }
+                                inside += part_weight;
+                            }
+                        }
+                    }
+                }
+            }
+            (sums, inside)
+        };
+        let (sums, inside) = (ranges[2].0..=ranges[2].1).into_par_iter().map(slab).reduce(
+            || (vec![0.0; fields.len()], 0.0),
+            |(mut a, x), (b, y)| {
+                a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+                (a, x + y)
+            },
+        );
+        SphereIntegral { integrals: sums.iter().map(|s| s * cell).collect(), volume: inside * cell }
+    }
+
+    /// The integral of `values` over the whole box (the cell, for a
+    /// periodic grid), in their unit times Å³.
+    pub fn box_integral(&self, values: &[f32]) -> f64 {
+        use rayon::prelude::*;
+        let n = self.intervals();
+        let cell = self.box_volume().abs() / (n[0] * n[1] * n[2]) as f64;
+        if self.periodic {
+            return values.par_iter().map(|&v| f64::from(v)).sum::<f64>() * cell;
+        }
+        let [nx, ny, nz] = self.dims;
+        let edge = |i: usize, n: usize| if i == 0 || i == n - 1 { 0.5 } else { 1.0 };
+        let sum: f64 = values
+            .par_iter()
+            .enumerate()
+            .map(|(index, &v)| {
+                let (i, j, k) = (index % nx, (index / nx) % ny, index / (nx * ny));
+                edge(i, nx) * edge(j, ny) * edge(k, nz) * f64::from(v)
+            })
+            .sum();
+        sum * cell
     }
 
     /// Minimum, maximum and mean of a field.
@@ -506,6 +677,59 @@ mod tests {
         spin.fields.push(Field { name: "magnetization".into(), values: vec![1.0; 64] });
         let [up, down] = spin.spin_channels(0, 1);
         assert_eq!((up.values[0], down.values[0]), (2.0, 1.0));
+    }
+
+    #[test]
+    fn sphere_integrals_measure_volume_and_charge() {
+        use std::f64::consts::PI;
+        // A constant 1 measures the sphere's volume, also across the
+        // periodic boundary (a sphere around a corner).
+        let one = cube(40, true, |_| 1.0);
+        let values = [one.fields[0].values.as_slice()];
+        for center in [DVec3::splat(2.0), DVec3::new(0.1, 3.9, 0.0)] {
+            let r = 1.3;
+            let s = one.sphere_integrals(&values, center, r);
+            let exact = 4.0 / 3.0 * PI * r.powi(3);
+            assert!((s.integrals[0] / exact - 1.0).abs() < 2e-3, "{center}: {s:?}");
+            assert!((s.volume / exact - 1.0).abs() < 2e-3);
+        }
+        // Fine grids weigh cut cells by the share inside.
+        let fine = cube(100, true, |_| 1.0);
+        let r = 1.3;
+        let s = fine.sphere_integrals(
+            &[fine.fields[0].values.as_slice()],
+            DVec3::new(0.3, 2.0, 3.9),
+            r,
+        );
+        let exact = 4.0 / 3.0 * PI * r.powi(3);
+        assert!((s.volume / exact - 1.0).abs() < 1e-3, "{s:?} vs {exact}");
+        // A normalized Gaussian: the share inside 2σ.
+        let sigma: f64 = 0.35;
+        let c = DVec3::new(2.05, 1.9, 2.1);
+        let norm = (2.0 * PI).powf(1.5) * sigma.powi(3);
+        let gauss = cube(48, true, |p| {
+            ((-(p - c).length_squared() / (2.0 * sigma * sigma)).exp() / norm) as f32
+        });
+        let g = [gauss.fields[0].values.as_slice(), one.fields[0].values.as_slice()];
+        // The second field is on another grid: only the first is used.
+        let s = gauss.sphere_integrals(&g[..1], c, 2.0 * sigma);
+        let x: f64 = 2.0f64;
+        // P(|X| < 2σ) for a 3D normal: erf(x/√2) − √(2/π) x e^(−x²/2),
+        // erf(√2) = 0.954499736.
+        let share = 0.954_499_736 - (2.0 / PI).sqrt() * x * (-x * x / 2.0).exp();
+        assert!((s.integrals[0] - share).abs() < 5e-3, "{} vs {share}", s.integrals[0]);
+        let fine = cube(100, true, |p| {
+            ((-(p - c).length_squared() / (2.0 * sigma * sigma)).exp() / norm) as f32
+        });
+        let s = fine.sphere_integrals(&[fine.fields[0].values.as_slice()], c, 2.0 * sigma);
+        assert!((s.integrals[0] - share).abs() < 2e-3, "{} vs {share}", s.integrals[0]);
+        assert!((gauss.box_integral(&gauss.fields[0].values) - 1.0).abs() < 1e-4);
+        // A grid that does not repeat counts only what lies in its box.
+        let open = cube(41, false, |_| 1.0);
+        let corner = open.sphere_integrals(&[open.fields[0].values.as_slice()], DVec3::ZERO, 1.0);
+        let eighth = PI / 6.0;
+        assert!((corner.integrals[0] / eighth - 1.0).abs() < 0.02, "{corner:?}");
+        assert!((open.box_integral(&open.fields[0].values) - 64.0).abs() < 1e-9);
     }
 
     #[test]

@@ -130,7 +130,7 @@ pub enum ColorSource {
     /// A field of the same data, such as a magnetization over the total
     /// density.
     Field(FieldChoice),
-    /// A field of another file over the same box ([`ColorVolume`]), such as
+    /// A field of another file over the same box ([`VolumeFile`]), such as
     /// a potential over a density.
     Other(FieldChoice),
 }
@@ -147,10 +147,14 @@ pub enum Gradient {
     Heat,
     /// Dark to light gray.
     Gray,
+    /// Dark violet through blue and green to yellow, evenly bright in
+    /// steps (the viridis map of matplotlib, CC0).
+    Viridis,
 }
 
 impl Gradient {
-    pub const ALL: [Self; 4] = [Self::Diverging, Self::Spectrum, Self::Heat, Self::Gray];
+    pub const ALL: [Self; 5] =
+        [Self::Diverging, Self::Spectrum, Self::Heat, Self::Gray, Self::Viridis];
 
     /// The gradient's name on the command line and in projects.
     pub fn key(self) -> &'static str {
@@ -159,6 +163,7 @@ impl Gradient {
             Self::Spectrum => "spectrum",
             Self::Heat => "heat",
             Self::Gray => "gray",
+            Self::Viridis => "viridis",
         }
     }
 
@@ -169,6 +174,7 @@ impl Gradient {
             "spectrum" | "rainbow" => Some(Self::Spectrum),
             "heat" => Some(Self::Heat),
             "gray" | "grey" => Some(Self::Gray),
+            "viridis" => Some(Self::Viridis),
             _ => None,
         }
     }
@@ -179,6 +185,7 @@ impl Gradient {
             Self::Spectrum => "Spectrum",
             Self::Heat => "Heat",
             Self::Gray => "Gray",
+            Self::Viridis => "Viridis",
         }
     }
 
@@ -192,6 +199,18 @@ impl Gradient {
                 &[[24, 18, 28], [158, 32, 30], [236, 138, 40], [250, 228, 120], [255, 255, 240]]
             }
             Self::Gray => &[[48, 48, 52], [236, 236, 232]],
+            Self::Viridis => &[
+                [68, 1, 84],
+                [72, 40, 120],
+                [62, 74, 137],
+                [49, 104, 142],
+                [38, 130, 142],
+                [31, 158, 137],
+                [53, 183, 121],
+                [109, 205, 89],
+                [180, 222, 44],
+                [253, 231, 37],
+            ],
         }
     }
 
@@ -232,10 +251,10 @@ impl Default for SurfaceColoring {
     }
 }
 
-/// A second file's volumetric data over the same box, to color
-/// isosurfaces with.
+/// Another file's volumetric data over the same box as the shown data's:
+/// to color isosurfaces with, or an operand of a formula.
 #[derive(Clone)]
-pub struct ColorVolume {
+pub struct VolumeFile {
     pub path: PathBuf,
     pub volume: Arc<Volume>,
     /// The file's bytes, if it came from a project (saving reads `path`
@@ -243,7 +262,7 @@ pub struct ColorVolume {
     pub bytes: Option<Arc<[u8]>>,
 }
 
-impl ColorVolume {
+impl VolumeFile {
     /// The file's name.
     pub fn name(&self) -> String {
         self.path
@@ -252,9 +271,9 @@ impl ColorVolume {
     }
 }
 
-impl fmt::Debug for ColorVolume {
+impl fmt::Debug for VolumeFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ColorVolume")
+        f.debug_struct("VolumeFile")
             .field("path", &self.path)
             .field("dims", &self.volume.dims)
             .finish_non_exhaustive()
@@ -420,7 +439,7 @@ pub fn fitted_color_range(
     volume: &Volume,
     style: &IsosurfaceStyle,
     info: &VolumeInfo,
-    other: Option<&ColorVolume>,
+    other: Option<&VolumeFile>,
 ) -> Option<[f32; 2]> {
     let (color_volume, choice) = match style.coloring.source {
         ColorSource::Levels => return None,
@@ -446,7 +465,7 @@ pub fn apply_args(
     lattice: Option<&Lattice>,
     style: &mut IsosurfaceStyle,
     info: &mut VolumeInfo,
-) -> Result<Option<ColorVolume>> {
+) -> Result<Option<VolumeFile>> {
     if let Some(name) = &args.field {
         let Some(field) = field_named(volume, name) else {
             let names: Vec<String> = info.choices.iter().map(|(_, n)| n.clone()).collect();
@@ -478,7 +497,7 @@ pub fn apply_args(
                 if !same_box(volume, &data) {
                     bail!("--color-by: the grid of {source} does not span the same box");
                 }
-                other = Some(ColorVolume { path, volume: Arc::new(data), bytes: None });
+                other = Some(VolumeFile { path, volume: Arc::new(data), bytes: None });
                 ColorSource::Other(FieldChoice::Stored(0))
             }
         };
@@ -804,6 +823,7 @@ mod tests {
         }
         assert_eq!(Gradient::Diverging.at(0.5), [236, 236, 236]);
         assert_eq!(Gradient::named("GREY"), Some(Gradient::Gray));
+        assert_eq!(Gradient::named("Viridis"), Some(Gradient::Viridis));
         // Around zero for blue–white–red only; never empty.
         assert_eq!(color_range(Gradient::Diverging, [-0.2, 0.5]), [-0.5, 0.5]);
         assert_eq!(color_range(Gradient::Heat, [-0.2, 0.5]), [-0.2, 0.5]);
@@ -842,7 +862,7 @@ mod tests {
         )
         .unwrap();
         assert!(same_box(&v, &flat));
-        let other = ColorVolume { path: "LOCPOT".into(), volume: Arc::new(flat), bytes: None };
+        let other = VolumeFile { path: "LOCPOT".into(), volume: Arc::new(flat), bytes: None };
         style.coloring.source = ColorSource::Other(FieldChoice::Stored(0));
         style.coloring.gradient = Gradient::Spectrum;
         assert_eq!(fitted_color_range(&v, &style, &info, Some(&other)), Some([-2.1, -1.9]));

@@ -9,8 +9,11 @@ mod panels;
 mod saved;
 pub mod theme;
 mod viewport;
+mod volume_tools;
 mod widgets;
 mod windows;
+
+pub use windows::level_text;
 
 use egui::{
     Align, Button, Frame, Key, Layout, Margin, Modifiers, Rect, RichText, ScrollArea, Sense,
@@ -32,8 +35,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::arithmetic::Arithmetic;
 use crate::export::{ExportOptions, MAX_SIDE};
-use crate::isosurfaces::{ColorSource, ColorVolume, FieldChoice, IsosurfaceStyle, VolumeInfo};
+use crate::integrals::Integrals;
+use crate::isosurfaces::{ColorSource, FieldChoice, IsosurfaceStyle, VolumeFile, VolumeInfo};
 use crate::logging::LogBuffer;
 use crate::measure::{MeasureKind, Measurement};
 use crate::palette::Palette;
@@ -46,6 +51,7 @@ use crate::scene::{
 };
 use crate::slices::{Slice, SliceSamples};
 use crate::vectors::{self, VectorStyle};
+use crate::volume_render::VolumeRender;
 
 /// Default 3D background (sRGB).
 pub const BACKGROUND: [u8; 3] = theme::VIEWPORT_BG;
@@ -252,6 +258,25 @@ pub enum Action {
     ExportMapData,
     /// Bring the 2D map to the front.
     ShowMap,
+    /// Ask for a file whose volumetric data becomes the next operand of
+    /// the Volume Arithmetic window's formula.
+    OpenOperandFile,
+    /// Make the field the Volume Arithmetic window describes.
+    ComputeField,
+    /// Take this field made by a formula off the data.
+    RemoveDerivedField(usize),
+    /// Integrate the data over the spheres the Sphere Integrals window
+    /// describes.
+    Integrate,
+    /// Volume rendering was shown or hidden or restyled.
+    VolumeRenderChanged,
+    /// Draw this field by volume rendering, styled to fit it.
+    VolumeRenderField(FieldChoice),
+    /// Fit the volume rendering's range to its field's values, and also
+    /// its scale, colors and opacity curve if `all`.
+    FitVolumeRender {
+        all: bool,
+    },
     /// Measurements were removed, or shown or hidden.
     MeasurementsChanged,
     /// Select the drawn atoms that match.
@@ -373,6 +398,9 @@ struct OpenWindows {
     vectors: bool,
     isosurfaces: bool,
     slices: bool,
+    arithmetic: bool,
+    integrals: bool,
+    volume_render: bool,
     measurements: bool,
     export: bool,
     about: bool,
@@ -523,10 +551,14 @@ document_view! {
     isosurfaces: IsosurfaceStyle,
     volume: Option<VolumeInfo>,
     isosurface_triangles: u64,
-    color_volume: Option<ColorVolume>,
+    color_volume: Option<VolumeFile>,
     slices: Vec<Slice>,
     slice_samples: Vec<Option<Arc<SliceSamples>>>,
     map_slice: usize,
+    arithmetic: Arithmetic,
+    integrals: Integrals,
+    volume_render: VolumeRender,
+    volume_histogram: Vec<f32>,
 }
 
 impl DocumentView {
@@ -611,7 +643,7 @@ pub struct UiState {
     /// Triangles of the isosurfaces drawn.
     pub isosurface_triangles: u64,
     /// Another file's volumetric data the isosurfaces may be colored by.
-    pub color_volume: Option<ColorVolume>,
+    pub color_volume: Option<VolumeFile>,
     /// Slices through the volumetric data, as edited in the Slices window.
     pub slices: Vec<Slice>,
     /// Their values, one entry per slice, sampled by the application
@@ -619,6 +651,17 @@ pub struct UiState {
     pub slice_samples: Vec<Option<Arc<SliceSamples>>>,
     /// The slice the Slices window edits and the 2D map shows.
     pub map_slice: usize,
+    /// Fields made by formulas, and the Volume Arithmetic window.
+    pub arithmetic: Arithmetic,
+    /// The Sphere Integrals window's settings and last result.
+    pub integrals: Integrals,
+    /// Volume rendering, as edited in the Volume Rendering window.
+    pub volume_render: VolumeRender,
+    /// How the values of the field drawn spread over its scale, for the
+    /// transfer function editor (see [`crate::volume_render::histogram`]).
+    pub volume_histogram: Vec<f32>,
+    /// Points per axis of the grid the GPU holds for volume rendering.
+    pub volume_render_grid: Option<[usize; 3]>,
     /// (h k l) of the next slice added.
     slice_hkl: [i32; 3],
     /// The 2D map's zoom, profile line and texture.
@@ -757,6 +800,11 @@ impl UiState {
             slices: Vec::new(),
             slice_samples: Vec::new(),
             map_slice: 0,
+            arithmetic: Arithmetic::default(),
+            integrals: Integrals::default(),
+            volume_render: VolumeRender::default(),
+            volume_histogram: Vec::new(),
+            volume_render_grid: None,
             slice_hkl: [0, 0, 1],
             map: map::MapState::default(),
             phase_draft: None,
@@ -838,6 +886,13 @@ impl UiState {
         self.slices.clear();
         self.slice_samples.clear();
         self.map_slice = 0;
+        self.arithmetic =
+            scene.volume.as_deref().map_or_else(Arithmetic::default, Arithmetic::for_volume);
+        self.integrals = Integrals::for_structure(&scene.structure);
+        self.volume_render = scene.volume.as_deref().map_or_else(VolumeRender::default, |v| {
+            VolumeRender::for_field(v, FieldChoice::Stored(0))
+        });
+        self.volume_histogram.clear();
         if let Some(n) = self.info.demo_supercell {
             self.supercell_input = n;
         }
@@ -902,6 +957,9 @@ impl UiState {
             "vectors" => w.vectors = true,
             "isosurfaces" => w.isosurfaces = true,
             "slices" => w.slices = true,
+            "arithmetic" => w.arithmetic = true,
+            "integrals" => w.integrals = true,
+            "volume" => w.volume_render = true,
             "measurements" => w.measurements = true,
             "orientation" => w.orientation = true,
             // The first phase over the first structure, once there is one.
@@ -1180,6 +1238,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, dock: &mut DockState<Tab>) {
             .show_inside(ui, &mut Viewer { state, active_tabs });
     });
     windows::show(ui.ctx(), state, now);
+    volume_tools::show(ui.ctx(), state);
 }
 
 /// Tool and style shortcuts, ignored while a text field has focus.
@@ -1449,6 +1508,13 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         {
             state.windows.slices = true;
         }
+        if ui
+            .add_enabled(state.volume.is_some(), Button::new("Volume Rendering..."))
+            .on_disabled_hover_text("Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid")
+            .clicked()
+        {
+            state.windows.volume_render = true;
+        }
         if ui.button("Measurements...").clicked() {
             state.windows.measurements = true;
         }
@@ -1456,7 +1522,7 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
             state.windows.orientation = true;
         }
     });
-    ui.menu_button("Utilities", utilities_items);
+    ui.menu_button("Utilities", |ui| utilities_items(ui, state));
     ui.menu_button("Help", |ui| {
         if ui.button("About MERGEN3D").clicked() {
             state.windows.about = true;
@@ -1515,7 +1581,26 @@ fn select_menu(ui: &mut Ui, state: &mut UiState) {
     }
 }
 
-fn utilities_items(ui: &mut Ui) {
+fn utilities_items(ui: &mut Ui, state: &mut UiState) {
+    let volume = state.volume.is_some();
+    let needs_grid = "Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid";
+    if ui
+        .add_enabled(volume, Button::new("Volume Arithmetic..."))
+        .on_hover_text("New fields from a formula over the data and other files, such as A - B - C")
+        .on_disabled_hover_text(needs_grid)
+        .clicked()
+    {
+        state.windows.arithmetic = true;
+    }
+    if ui
+        .add_enabled(volume, Button::new("Sphere Integrals..."))
+        .on_hover_text("Charge, moment or any field summed over spheres around atoms or a point")
+        .on_disabled_hover_text(needs_grid)
+        .clicked()
+    {
+        state.windows.integrals = true;
+    }
+    ui.separator();
     for item in ["Symmetry...", "Powder Diffraction Pattern...", "Crystal Shape (Wulff)..."] {
         ui.add_enabled(false, Button::new(item))
             .on_disabled_hover_text("Analysis tools arrive in Phase 6");
@@ -1761,7 +1846,7 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
                     let label = |text: &str| theme::caps(text, 10.5, TEXT);
-                    ui.menu_button(label("Utilities"), utilities_items);
+                    ui.menu_button(label("Utilities"), |ui| utilities_items(ui, state));
                     ui.menu_button(label("Properties"), |ui| {
                         let tabs = [
                             ("General & Lighting...", PropertiesTab::General),

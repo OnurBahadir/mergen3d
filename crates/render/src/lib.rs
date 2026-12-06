@@ -8,7 +8,8 @@
 //! join the G-buffer, translucent ones are blended order-independently.
 //! Isosurfaces of volumetric data are made by marching cubes in a compute
 //! pass and drawn the same way; slices through it are polygons colored
-//! from sampled values, with contour lines. Cameras and offscreen targets are shared
+//! from sampled values, with contour lines; volume rendering marches rays
+//! through it with a transfer function. Cameras and offscreen targets are shared
 //! with the GUI, which shows the result as a texture and reads object ids
 //! back for picking.
 
@@ -16,6 +17,7 @@ mod camera;
 mod color;
 mod context;
 mod cull;
+mod dvr;
 mod isosurface;
 mod labels;
 mod pick;
@@ -29,6 +31,7 @@ mod text;
 pub use camera::{OrbitCamera, Projection, ViewPreset};
 pub use color::srgb_to_linear;
 pub use context::{GpuContext, GpuInitError, pick_adapter, request_device};
+pub use dvr::{MAX_STEPS, VolumeRenderGrid, VolumeRenderStyle};
 pub use isosurface::{
     ColorMap, GridValues, IsosurfaceSpec, SurfaceVertex, VOLUME_BUDGET, VolumeFit, VolumeUpload,
 };

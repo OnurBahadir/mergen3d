@@ -5,8 +5,8 @@ from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
 ## v0.2.0 (unreleased) — Phase 4: volumetric data
 
-Phases 4a (formats and isosurfaces) and 4b (slices and 2D maps) are done; Phase 4c (volume
-arithmetic, integrals, volume rendering) is under way.
+Phases 4a (formats and isosurfaces), 4b (slices and 2D maps) and 4c (volume arithmetic,
+sphere integrals, volume rendering) are done.
 
 ### Files
 - Reads and writes the VASP CHGCAR family (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR),
@@ -60,10 +60,51 @@ arithmetic, integrals, volume rendering) is under way.
   `--slice-range`, `--slice-log`, `--slice-linear`, `--contours`, `--slice-opacity`,
   `--map-image`; `--tab map` and `--show slices` open the tab and the window.
 
+### Volume arithmetic
+- **Utilities → Volume Arithmetic** makes a field from a formula over letters A, B, C…, each
+  a field of the open data or of another file over the same box: numbers, + − × ÷ ^,
+  parentheses, abs, sqrt, exp, log, log10, min and max, as in `A - B - C` for the charge a
+  bond moves. Files on another grid over the same box are interpolated trilinearly; other
+  boxes are refused.
+- The result is a new field of the open data in the same tab, for isosurfaces, slices,
+  volume rendering and **Save Volumetric Data As**; later formulas can use it. Formulas are
+  evaluated in parallel in double precision: 300³ points in 28 ms.
+- Projects keep each formula with its operands' files, byte for byte, and make the field
+  again on opening.
+
+### Sphere integrals
+- **Utilities → Sphere Integrals** sums every field over spheres around the atoms of the
+  cell (a radius per element, covalent radii to start with), the selected atoms, or a point
+  in fractional coordinates.
+- Grid points count by their share of the volume; points the sphere's surface cuts count
+  in part, through 4×4×4 sub-samples on coarse grids or by how far the surface cuts their
+  cell. Spheres wrap around periodic cells; non-periodic grids use trapezoid weights.
+- The table gives electrons, μB or eV·Å³ per sphere, spin up and spin down for
+  spin-polarized data, and the sums over the spheres and the cell; **Copy** copies it as
+  tab-separated text. Five spheres over a spin-polarized 300³ grid take 60–75 ms.
+
+### Volume rendering
+- **Objects → Volume Rendering** draws a field as a glowing cloud: rays marched through the
+  grid on the GPU, unlit emission and absorption, stopping at atoms and other opaque
+  surfaces, blended with translucent surfaces without sorting.
+- A transfer function editor: a color scale over a linear or logarithmic range and an
+  opacity curve of draggable points over a histogram of the values, with ramp, valley,
+  band and flat shapes; **Fit** picks them from the values (a logarithmic ramp for
+  densities spanning decades, a symmetric valley for signed data).
+- The grid is stored on the GPU as 16-bit floats and sampled trilinearly; steps start at a
+  per-frame offset that temporal anti-aliasing averages away. A 300³ grid uploads in
+  41 ms and renders over 2×2×2 cells at 1600x900 in 5.2 ms a frame.
+- Viridis joins the color scales of isosurfaces, slices and volume rendering.
+- Projects keep the volume rendering settings, and the Integrals window's spheres and radii.
+- Command-line options: `--formula`, `--operand`, `--integrate`, `--radii`, `--volume`,
+  `--volume-field`, `--volume-range`, `--volume-log`, `--volume-linear`, `--volume-colors`,
+  `--volume-opacity`, `--volume-density`; `--show arithmetic`, `--show integrals` and
+  `--show volume` open the windows.
+
 ### Development
-- 300 tests (42 more than v0.1), with GPU tests that compare the GPU surfaces with the CPU
-  reference and check tiling, cutting, blending and colors, and slice colors, contours and
-  translucency. Benchmarks for large grids run with
+- 318 tests (60 more than v0.1), with GPU tests that compare the GPU surfaces with the CPU
+  reference and check tiling, cutting, blending and colors, slice colors, contours and
+  translucency, and how volume rendering absorbs, maps colors and stops at surfaces. Benchmarks for large grids run with
   `--ignored`, and `cargo run --release -p mergen3d-io --example synthetic_chgcar -- 300 CHGCAR`
   writes a synthetic charge density of any size to try them.
 
