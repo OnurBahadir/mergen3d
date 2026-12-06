@@ -1,4 +1,4 @@
-//! Reading and writing structure files.
+//! Reading and writing structure files and volumetric data.
 //!
 //! Formats are recognized by file name first and by content second; gzip,
 //! xz, bzip2 and zstd compression is undone transparently on reading and
@@ -10,6 +10,7 @@ pub mod mol;
 pub mod pdb;
 pub mod poscar;
 mod text;
+pub mod volume;
 pub mod xyz;
 pub mod zip;
 
@@ -17,7 +18,8 @@ use std::fmt;
 use std::path::Path;
 
 pub use compress::Compression;
-use mergen3d_core::{Structure, StructureError};
+use mergen3d_core::{Structure, StructureError, Volume};
+pub use volume::VaspKind;
 
 /// Names of the per-atom columns the readers create and the writers use.
 pub mod columns {
@@ -49,10 +51,19 @@ pub enum Format {
     Xyz,
     Pdb,
     Mol,
+    /// XCrySDen structure and data grid file.
+    Xsf,
+    /// Gaussian cube: a structure with a grid (read only as a structure
+    /// format; written with [`write_volume_file`]).
+    Cube,
 }
 
 impl Format {
-    pub const ALL: [Self; 5] = [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol];
+    pub const ALL: [Self; 7] =
+        [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol, Self::Xsf, Self::Cube];
+    /// Formats a structure alone can be written in.
+    pub const WRITABLE: [Self; 6] =
+        [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol, Self::Xsf];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -61,6 +72,8 @@ impl Format {
             Self::Xyz => "XYZ / extended XYZ",
             Self::Pdb => "PDB",
             Self::Mol => "MDL Molfile / SDF",
+            Self::Xsf => "XCrySDen XSF",
+            Self::Cube => "Gaussian cube",
         }
     }
 
@@ -72,6 +85,8 @@ impl Format {
             Self::Xyz => &["xyz", "extxyz"],
             Self::Pdb => &["pdb", "ent"],
             Self::Mol => &["sdf", "mol", "sd"],
+            Self::Xsf => &["xsf"],
+            Self::Cube => &["cube", "cub"],
         }
     }
 
@@ -90,7 +105,7 @@ impl Format {
             return Some(found);
         }
         let name = path.file_name()?.to_str()?.to_ascii_uppercase();
-        ["POSCAR", "CONTCAR", "CHGCAR", "LOCPOT", "ELFCAR"]
+        ["POSCAR", "CONTCAR", "CHGCAR", "CHG", "LOCPOT", "ELFCAR", "PARCHG", "AECCAR"]
             .iter()
             .any(|p| name.starts_with(p))
             .then_some(Self::Poscar)
@@ -103,6 +118,34 @@ impl Format {
             lines.iter().map(|l| l.trim()).find(|l| !l.is_empty() && !l.starts_with('#'))?;
         if first.to_ascii_lowercase().starts_with("data_") {
             return Some(Self::Cif);
+        }
+        const XSF_KEYWORDS: [&str; 8] = [
+            "CRYSTAL",
+            "PRIMVEC",
+            "PRIMCOORD",
+            "ATOMS",
+            "ANIMSTEPS",
+            "SLAB",
+            "POLYMER",
+            "MOLECULE",
+        ];
+        let xsf = lines.iter().map(|l| l.trim()).filter(|l| !l.starts_with('#')).any(|l| {
+            let word = l.split_whitespace().next().unwrap_or("");
+            XSF_KEYWORDS.contains(&word) || word.starts_with("BEGIN_BLOCK_DATAGRID")
+        });
+        if xsf {
+            return Some(Self::Xsf);
+        }
+        // Two comment lines, then the atom count and origin, then three axes:
+        // each a whole number and three reals.
+        let axis_line = |line: &str| {
+            let t: Vec<&str> = line.split_whitespace().collect();
+            t.len() >= 4
+                && t[0].parse::<i64>().is_ok()
+                && t[1..4].iter().all(|x| x.parse::<f64>().is_ok())
+        };
+        if lines.len() >= 6 && (2..6).all(|i| axis_line(lines[i])) {
+            return Some(Self::Cube);
         }
         const PDB_RECORDS: [&str; 8] =
             ["HEADER", "CRYST1", "ATOM  ", "HETATM", "REMARK", "COMPND", "TITLE ", "MODEL "];
@@ -185,6 +228,9 @@ pub struct ReadOutput {
     pub warnings: Vec<String>,
     pub format: Format,
     pub compression: Compression,
+    /// Volumetric data the file holds (CHGCAR, cube, XSF), on the first
+    /// structure's grid.
+    pub volume: Option<Volume>,
 }
 
 /// Reads a structure file, decompressing and detecting its format.
@@ -207,7 +253,9 @@ pub fn read_bytes(
         .or_else(|| name.and_then(Format::from_path))
         .or_else(|| Format::sniff(&text))
         .ok_or(ReadError::UnknownFormat)?;
-    let mut output = read_str(&text, format)?;
+    let kind =
+        name.and_then(|n| n.file_name()).and_then(|n| n.to_str()).and_then(VaspKind::from_name);
+    let mut output = read_str_as(&text, format, kind)?;
     warnings.append(&mut output.warnings);
     output.warnings = warnings;
     output.compression = compression;
@@ -216,18 +264,52 @@ pub fn read_bytes(
 
 /// Reads text in a known format.
 pub fn read_str(text: &str, format: Format) -> Result<ReadOutput, ReadError> {
+    read_str_as(text, format, None)
+}
+
+/// Reads text in a known format; `kind` says what the grids of a VASP
+/// file hold (from its name). Without it, grids are taken as charge
+/// densities, with a warning.
+pub fn read_str_as(
+    text: &str,
+    format: Format,
+    kind: Option<VaspKind>,
+) -> Result<ReadOutput, ReadError> {
     let mut warnings = Vec::new();
+    let mut volume = None;
     let structures = match format {
         Format::Cif => cif::read(text, &mut warnings)?,
-        Format::Poscar => poscar::read(text, &mut warnings)?,
+        Format::Poscar => {
+            let (structure, grids) =
+                poscar::read_with_grids(text, kind.unwrap_or_default(), &mut warnings)?;
+            if grids.is_some() && kind.is_none() {
+                warnings.push(
+                    "the file name does not say what the grid holds; read it as a charge \
+                     density (name it LOCPOT or ELFCAR otherwise)"
+                        .into(),
+                );
+            }
+            volume = grids;
+            vec![structure]
+        }
         Format::Xyz => xyz::read(text, &mut warnings)?,
         Format::Pdb => pdb::read(text, &mut warnings)?,
         Format::Mol => mol::read(text, &mut warnings)?,
+        Format::Xsf => {
+            let (structure, grids) = volume::read_xsf(text, &mut warnings)?;
+            volume = grids;
+            vec![structure]
+        }
+        Format::Cube => {
+            let (structure, grid) = volume::read_cube(text, &mut warnings)?;
+            volume = Some(grid);
+            vec![structure]
+        }
     };
     for structure in &structures {
         structure.validate()?;
     }
-    Ok(ReadOutput { structures, warnings, format, compression: Compression::None })
+    Ok(ReadOutput { structures, warnings, format, compression: Compression::None, volume })
 }
 
 /// Writes structures as text.
@@ -241,6 +323,17 @@ pub fn write_string(structures: &[Structure], format: Format) -> Result<String, 
         Format::Xyz => xyz::write(structures),
         Format::Pdb => pdb::write(structures),
         Format::Mol => mol::write(structures),
+        Format::Xsf => match structures {
+            [structure] => volume::write_xsf(structure, None),
+            _ => Err(WriteError::Unsupported {
+                format: Format::Xsf,
+                what: "more than one structure".into(),
+            }),
+        },
+        Format::Cube => Err(WriteError::Unsupported {
+            format: Format::Cube,
+            what: "a structure without volumetric data".into(),
+        }),
     }
 }
 
@@ -256,6 +349,87 @@ pub fn write_file(
         .or_else(|| Format::from_path(path))
         .ok_or_else(|| WriteError::UnknownFormat(path.display().to_string()))?;
     let text = write_string(structures, format)?;
+    write_atomically(path, &text)
+}
+
+/// Formats volumetric data is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VolumeFormat {
+    /// VASP CHGCAR layout: a POSCAR, then each field as a grid.
+    Vasp,
+    /// Gaussian cube, one field.
+    Cube,
+    /// XSF, every field as a data grid.
+    Xsf,
+}
+
+impl VolumeFormat {
+    pub const ALL: [Self; 3] = [Self::Vasp, Self::Cube, Self::Xsf];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Vasp => "VASP CHGCAR",
+            Self::Cube => "Gaussian cube",
+            Self::Xsf => "XCrySDen XSF",
+        }
+    }
+
+    /// Extensions for file dialogs; VASP files go by name (CHGCAR) and
+    /// get `vasp`.
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Vasp => &["vasp"],
+            Self::Cube => &["cube", "cub"],
+            Self::Xsf => &["xsf"],
+        }
+    }
+
+    /// From a file name, ignoring a compression extension.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        match Format::from_path(path)? {
+            Format::Poscar => Some(Self::Vasp),
+            Format::Cube => Some(Self::Cube),
+            Format::Xsf => Some(Self::Xsf),
+            _ => None,
+        }
+    }
+}
+
+/// Writes a structure and its volumetric data as text; a cube file holds
+/// field `field` only.
+pub fn write_volume_string(
+    structure: &Structure,
+    volume: &Volume,
+    field: usize,
+    format: VolumeFormat,
+) -> Result<String, WriteError> {
+    match format {
+        VolumeFormat::Vasp => volume::write_vasp(structure, volume),
+        VolumeFormat::Cube => volume::write_cube(structure, volume, field),
+        VolumeFormat::Xsf => volume::write_xsf(structure, Some(volume)),
+    }
+}
+
+/// Writes a structure and its volumetric data to a file, compressed if its
+/// name asks for it; the format is `format` if given, else told from the
+/// name.
+pub fn write_volume_file(
+    path: &Path,
+    structure: &Structure,
+    volume: &Volume,
+    field: usize,
+    format: Option<VolumeFormat>,
+) -> Result<(), WriteError> {
+    let format = format
+        .or_else(|| VolumeFormat::from_path(path))
+        .ok_or_else(|| WriteError::UnknownFormat(path.display().to_string()))?;
+    let text = write_volume_string(structure, volume, field, format)?;
+    write_atomically(path, &text)
+}
+
+/// Compresses `text` as the name asks and replaces the file only once the
+/// new contents are completely written.
+fn write_atomically(path: &Path, text: &str) -> Result<(), WriteError> {
     let bytes = compress::compress(text.as_bytes(), Compression::from_path(path))?;
     let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temporary = path.with_file_name(format!(".{file_name}.mergen3d-partial"));
@@ -334,7 +508,7 @@ mod tests {
     fn every_format_round_trips_and_is_recognized() {
         let original = read_str(cif::tests::PEROVSKITE, Format::Cif).unwrap().structures;
         let reference = &original[0];
-        for format in Format::ALL {
+        for format in Format::WRITABLE {
             let text = write_string(&original, format).unwrap();
             assert_eq!(Format::sniff(&text), Some(format), "{format}:\n{text}");
             let again = read_str(&text, format).unwrap().structures.remove(0);

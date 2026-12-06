@@ -1,6 +1,10 @@
-//! Demo structures for exercising the renderer before real file formats exist.
+//! Demo structures for exercising the renderer before real file formats
+//! exist, and a synthetic charge density for isosurfaces.
 
 use glam::Vec3;
+
+use crate::volume::{Field, Quantity, Volume};
+use crate::{Element, Lattice, LatticeParameters, Site, Structure};
 
 /// How one element of the demo is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,9 +130,111 @@ pub fn perovskite_supercell(cells: Cells) -> Vec<DemoAtom> {
     atoms
 }
 
+/// The SrTiO3 unit cell (one site per atom) and a synthetic charge density
+/// over it on an `n` × `n` × `n` grid, for tests, benchmarks and
+/// demonstrations: a Gaussian per atom (more electrons on heavier ones)
+/// and a little charge on each Ti–O bond, in e/Å³. With `spin`, a second
+/// field holds a magnetization, positive on Ti and negative on O, as a
+/// VASP run with ISPIN = 2 writes.
+pub fn perovskite_density(n: usize, spin: bool) -> (Structure, Volume) {
+    use glam::DVec3;
+    use rayon::prelude::*;
+
+    let a = f64::from(SRTIO3_A);
+    let lattice = Lattice::from_parameters(LatticeParameters::cubic(a)).expect("a cube");
+    let mut structure = Structure::crystal("SrTiO3, synthetic density", lattice);
+    let mut counts = [0usize; 3];
+    for &(element, frac) in &BASIS {
+        let style = element.style();
+        let e = Element::new(style.atomic_number).expect("a real element");
+        let k = &mut counts[element.index()];
+        *k += 1;
+        let frac = Vec3::from(frac).as_dvec3();
+        let site = structure.add_site(Site::new(format!("{}{k}", style.symbol), e).at(frac));
+        structure.push_atom(lattice.to_cartesian(frac), site);
+    }
+    // (fractional center, electrons, width in Å) of each Gaussian.
+    let mut density: Vec<([f32; 3], f32, f32)> = BASIS
+        .iter()
+        .map(|&(element, frac)| {
+            let (electrons, width) = match element {
+                DemoElement::Sr => (10.0, 0.55),
+                DemoElement::Ti => (12.0, 0.42),
+                DemoElement::O => (6.0, 0.38),
+            };
+            (frac, electrons, width)
+        })
+        .collect();
+    let bonds = [[0.5, 0.5, 0.25], [0.5, 0.5, 0.75], [0.5, 0.25, 0.5]];
+    let bonds = bonds.into_iter().chain([[0.5, 0.75, 0.5], [0.25, 0.5, 0.5], [0.75, 0.5, 0.5]]);
+    density.extend(bonds.map(|c| (c, 0.3, 0.5)));
+    let magnetization: Vec<([f32; 3], f32, f32)> = BASIS
+        .iter()
+        .filter_map(|&(element, frac)| match element {
+            DemoElement::Ti => Some((frac, 0.8, 0.4)),
+            DemoElement::O => Some((frac, -0.1, 0.45)),
+            DemoElement::Sr => None,
+        })
+        .collect();
+    let a = SRTIO3_A;
+    let field = |gaussians: &[([f32; 3], f32, f32)], floor: f32| -> Vec<f32> {
+        let mut values = vec![0.0f32; n * n * n];
+        values.par_chunks_mut(n * n).enumerate().for_each(|(k, plane)| {
+            for j in 0..n {
+                for i in 0..n {
+                    let p = [i, j, k].map(|x| x as f32 / n as f32);
+                    let mut sum = floor;
+                    for &(c, electrons, width) in gaussians {
+                        // The nearest image: cell and widths are such that
+                        // farther ones add nothing visible.
+                        let r2: f32 = (0..3)
+                            .map(|d| {
+                                let x = (p[d] - c[d] + 0.5).rem_euclid(1.0) - 0.5;
+                                (x * a).powi(2)
+                            })
+                            .sum();
+                        let s2 = width * width;
+                        let norm = (2.0 * std::f32::consts::PI * s2).powf(-1.5);
+                        sum += electrons * norm * (-0.5 * r2 / s2).exp();
+                    }
+                    plane[i + n * j] = sum;
+                }
+            }
+        });
+        values
+    };
+    let mut fields = vec![Field { name: "total".into(), values: field(&density, 2e-3) }];
+    if spin {
+        fields.push(Field { name: "magnetization".into(), values: field(&magnetization, 0.0) });
+    }
+    let edges = lattice.vectors();
+    let volume = Volume::new(Quantity::ChargeDensity, [n; 3], DVec3::ZERO, edges, true, fields)
+        .expect("a valid grid");
+    (structure, volume)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synthetic_density_holds_the_cells_electrons() {
+        let (structure, volume) = perovskite_density(48, true);
+        assert_eq!(structure.atoms.len(), ATOMS_PER_CELL);
+        assert_eq!(structure.sites[4].label, "O3");
+        assert_eq!(volume.fields.len(), 2);
+        // Sr 10 + Ti 12 + 3 O 6 + 6 bonds 0.3, plus the floor.
+        let cell = f64::from(SRTIO3_A).powi(3);
+        let per_point = cell / volume.len() as f64;
+        let electrons: f64 =
+            volume.fields[0].values.iter().map(|&v| f64::from(v) * per_point).sum();
+        let expected = 10.0 + 12.0 + 18.0 + 1.8 + 2e-3 * cell;
+        assert!((electrons - expected).abs() < 0.05 * expected, "{electrons} vs {expected}");
+        // Densest on Ti and Sr, positive magnetization on Ti.
+        let at = |field: usize, f: [f64; 3]| volume.sample(field, glam::DVec3::from(f));
+        assert!(at(0, [0.5; 3]) > at(0, [0.25; 3]));
+        assert!(at(1, [0.5; 3]) > 0.0 && at(1, [0.0, 0.5, 0.5]) < 0.0);
+    }
 
     #[test]
     fn atom_count_matches_formula() {

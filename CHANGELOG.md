@@ -3,6 +3,49 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## v0.2.0 (unreleased) — Phase 4: volumetric data
+
+Phase 4a (formats and isosurfaces) is done; Phase 4b (slices, volume arithmetic, volume
+rendering) is under way.
+
+### Files
+- Reads and writes the VASP CHGCAR family (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR),
+  Gaussian cube and XCrySDen XSF files with their volumetric grids, also compressed.
+  Numbers are parsed in parallel: a 300³ CHGCAR (491 MB) reads in 0.40 s.
+- Spin-polarized CHGCARs give a total and a magnetization field, and spin up and spin down
+  made from them; non-collinear files give the total and m_x, m_y, m_z. Densities are shown
+  in e/Å³ (VASP stores ρ·V), potentials in eV.
+- **File → Save Volumetric Data As** writes a CHGCAR (every field), a cube file (the field
+  drawn, spin channels included) or an XSF file.
+- Projects keep the volumetric data in its source file, byte for byte, together with the
+  isosurface settings and a second file the surfaces are colored by. A source file that is
+  gone when saving is written again from the data read, as a CHGCAR, LOCPOT or ELFCAR.
+
+### Isosurfaces
+- Computed on the GPU with marching cubes: a 256³ grid in 12 ms, so the level slider
+  follows the mouse. The case table resolves ambiguous faces consistently, so surfaces
+  are closed; a CPU version serves as the reference in tests.
+- Any number of levels, each with its own color, opacity and visibility; signed data
+  (orbitals, magnetizations) draws a positive and a negative lobe. Level sliders are
+  logarithmic for densities.
+- Periodic grids fill the boundary, cut cleanly at its faces.
+- Coloring by another field of the same file (magnetization over the total density) or by
+  another file over the same box (a LOCPOT), through blue–white–red, spectrum, heat or
+  gray scales, over the range of values seen on the surfaces.
+- Translucent surfaces blend order-independently with polyhedra and planes; opaque ones
+  take part in ambient occlusion and shadows.
+- Grids too large for the GPU are stored as half floats, then thinned, while the program
+  keeps every value; the status bar says how the grid is held.
+- Command-line options: `--isosurface`, `--iso-field`, `--iso-opacity`, `--no-isosurfaces`,
+  `--color-by`, `--color-scale`, `--color-range`; isosurfaces also appear in `--offscreen`
+  renders and `--image` exports.
+
+### Development
+- 285 tests (27 more), with GPU tests that compare the GPU surfaces with the CPU reference
+  and check tiling, cutting, blending and colors. Benchmarks for large grids run with
+  `--ignored`, and `cargo run --release -p mergen3d-io --example synthetic_chgcar -- 300 CHGCAR`
+  writes a synthetic charge density of any size to try them.
+
 ## v0.1.0 — Phases 0–3: a fast crystal structure viewer
 
 The first release: a fast viewer for crystal structures and molecules.

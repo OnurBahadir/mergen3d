@@ -1639,7 +1639,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "egui",
@@ -1669,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "glam 0.34.3",
@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-geometry"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam 0.34.3",
  "mergen3d-core",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bzip2",
  "crc32fast",
@@ -1700,6 +1700,7 @@ dependencies = [
  "mergen3d-core",
  "mergen3d-symmetry",
  "proptest",
+ "rayon",
  "ruzstd",
  "serde_json",
  "thiserror 2.0.21",
@@ -1707,14 +1708,18 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "bytemuck",
  "epaint_default_fonts",
  "glam 0.34.3",
+ "half",
+ "mergen3d-core",
+ "mergen3d-geometry",
  "naga",
  "pollster",
+ "rayon",
  "thiserror 2.0.21",
  "tracing",
  "wgpu",
@@ -1722,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-symmetry"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam 0.34.3",
  "mergen3d-core",

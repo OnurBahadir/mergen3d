@@ -1,7 +1,7 @@
 //! Floating windows: Properties (general and lighting, atoms, bonds),
 //! Boundary, Bonds (search rules and hydrogen bonds), Polyhedra, Lattice
-//! Planes, Vectors, Measurements, Orientation, Export Image, About and error
-//! dialogs.
+//! Planes, Vectors, Isosurfaces, Measurements, Orientation, Export Image,
+//! About and error dialogs.
 
 use egui::{Grid, RichText, ScrollArea, Slider, Ui, vec2};
 use mergen3d_core::display::{Boundary, Completion, DisplayOptions};
@@ -15,6 +15,7 @@ use super::{
     view_along_buttons,
 };
 use crate::export::{ImageFormat, MAX_SIDE};
+use crate::isosurfaces::{ColorSource, FieldChoice, Gradient, IsoLevel};
 use crate::phases::Placement;
 use crate::planes::{HydrogenBonds, LatticePlane};
 use crate::polyhedra::{PolyhedraStyle, default_centers};
@@ -35,6 +36,7 @@ pub fn show(ctx: &egui::Context, state: &mut UiState, now: f64) {
     polyhedra(ctx, state);
     planes(ctx, state);
     vector_window(ctx, state);
+    isosurface_window(ctx, state);
     measurements(ctx, state);
     orientation(ctx, state, now);
     phase_window(ctx, state);
@@ -848,6 +850,302 @@ fn planes(ctx: &egui::Context, state: &mut UiState) {
     state.windows.planes = open;
     if changed {
         state.actions.push(Action::PlanesChanged);
+    }
+}
+
+/// A level or value with four significant digits, or in scientific
+/// notation when very small or large.
+pub fn level_text(v: f64) -> String {
+    let magnitude = v.abs();
+    if v == 0.0 {
+        "0".to_owned()
+    } else if !(1e-3..1e4).contains(&magnitude) {
+        format!("{v:.3e}")
+    } else {
+        let decimals = (3 - magnitude.log10().floor() as i32).clamp(0, 6) as usize;
+        format!("{v:.decimals$}")
+    }
+}
+
+fn isosurface_window(ctx: &egui::Context, state: &mut UiState) {
+    let mut open = state.windows.isosurfaces;
+    let mut changed = false;
+    place(egui::Window::new("Isosurfaces"), 105.0).open(&mut open).resizable(false).show(
+        ctx,
+        |ui| {
+            ui.set_width(390.0);
+            let Some(info) = state.volume.clone() else {
+                note(ui, "The open file has no volumetric data: open a CHGCAR,");
+                note(ui, "LOCPOT, ELFCAR, cube or XSF file with a grid.");
+                return;
+            };
+            let style = &mut state.isosurfaces;
+            changed |= widgets::check(ui, &mut style.show, "Show isosurfaces", true).changed();
+            let unit = info.quantity.unit();
+            let with_unit = |v: f64| {
+                if unit.is_empty() { level_text(v) } else { format!("{} {unit}", level_text(v)) }
+            };
+            heading(ui, "Data");
+            Grid::new("isosurface_data").num_columns(2).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+                let key = |ui: &mut Ui, text: &str| {
+                    ui.label(caps(text, 9.5, TEXT_MUTED));
+                };
+                let value = |ui: &mut Ui, text: String| {
+                    ui.label(RichText::new(text).font(mono(11.0)).color(TEXT));
+                };
+                key(ui, "Quantity");
+                let name = info.quantity.name();
+                value(ui, if unit.is_empty() { name.to_owned() } else { format!("{name} ({unit})") });
+                ui.end_row();
+                key(ui, "Grid");
+                let [x, y, z] = info.dims;
+                let wraps = if info.periodic { "periodic" } else { "not periodic" };
+                value(ui, format!("{x} × {y} × {z} points, {wraps}"));
+                ui.end_row();
+                key(ui, "Field");
+                let current = info.choices.iter().find(|(c, _)| *c == style.field);
+                let shown = current.map_or("—", |(_, n)| n.as_str());
+                egui::ComboBox::from_id_salt("isosurface_field").selected_text(shown).show_ui(
+                    ui,
+                    |ui| {
+                        for (choice, name) in &info.choices {
+                            let selected = *choice == style.field;
+                            if ui.selectable_label(selected, name).clicked() && !selected {
+                                state.actions.push(Action::IsosurfaceField(*choice));
+                            }
+                        }
+                    },
+                );
+                ui.end_row();
+                key(ui, "Range");
+                let stats = &info.stats;
+                value(
+                    ui,
+                    format!(
+                        "{} … {}",
+                        level_text(f64::from(stats.min)),
+                        with_unit(f64::from(stats.max))
+                    ),
+                );
+                ui.end_row();
+                key(ui, "Mean");
+                value(ui, with_unit(stats.mean));
+                ui.end_row();
+            });
+            heading(ui, "Levels");
+            let range = info.range;
+            let lobes = range.signed && style.both_signs;
+            let own_colors = style.coloring.source == ColorSource::Levels;
+            let mut remove = None;
+            Grid::new("isosurface_levels").num_columns(6).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+                let level_title = if range.signed { "± level" } else { "Level" };
+                let titles = ["", level_title, "+", if lobes { "−" } else { "" }, "Opacity", ""];
+                for title in titles {
+                    ui.label(caps(title, 9.5, TEXT_MUTED));
+                }
+                ui.end_row();
+                for (i, level) in style.levels.iter_mut().enumerate() {
+                    changed |= widgets::check(ui, &mut level.visible, "", true).changed();
+                    let [lo, hi] = range.range;
+                    let slider = Slider::new(&mut level.level, lo..=hi)
+                        .logarithmic(range.logarithmic)
+                        .custom_formatter(|v, _| level_text(v));
+                    changed |= ui.add(slider).changed();
+                    // Colors from data replace the levels' own.
+                    ui.add_enabled_ui(own_colors, |ui| {
+                        changed |= ui.color_edit_button_srgb(&mut level.color).changed();
+                    });
+                    if lobes {
+                        ui.add_enabled_ui(own_colors, |ui| {
+                            changed |= ui.color_edit_button_srgb(&mut level.negative).changed();
+                        });
+                    } else {
+                        ui.label("");
+                    }
+                    let opacity = Slider::new(&mut level.opacity, 0.0..=1.0).show_value(false);
+                    changed |= ui.add(opacity).changed();
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+            if let Some(i) = remove {
+                style.levels.remove(i);
+                changed = true;
+            }
+            if style.levels.is_empty() {
+                note(ui, "No levels: add one.");
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button("Add level").clicked() {
+                    // Halfway (on the slider's scale) between the last level
+                    // and the top.
+                    let [lo, hi] = range.range;
+                    let last = style.levels.last().map_or(lo, |l| l.level);
+                    let level = if range.logarithmic && last > 0.0 {
+                        (last * hi).sqrt()
+                    } else {
+                        0.5 * (last + hi)
+                    };
+                    style.levels.push(IsoLevel::new(range.clamp(level), style.levels.len()));
+                    changed = true;
+                }
+                if ui
+                    .button("Default level")
+                    .on_hover_text("Put the first level where it shows the field well")
+                    .clicked()
+                {
+                    state.actions.push(Action::DefaultIsosurfaceLevel);
+                }
+            });
+            heading(ui, "Colors");
+            changed |= coloring_controls(ui, state.color_volume.as_ref(), &info, style, &mut state.actions);
+            heading(ui, "Options");
+            if range.signed {
+                changed |= widgets::check(ui, &mut style.both_signs, "Negative lobes too", true)
+                    .on_hover_text("Also draw where the values fall below −level")
+                    .changed();
+            }
+            let tiles = info.tiles;
+            let response =
+                widgets::check(ui, &mut style.follow_boundary, "Fill the boundary", tiles);
+            let response = if tiles {
+                response.on_hover_text("Repeat the cell's surfaces over the boundary, cut at its faces")
+            } else {
+                response.on_disabled_hover_text("The grid does not span the unit cell")
+            };
+            changed |= response.changed();
+            ui.add_space(4.0);
+            note(ui, format!("{} triangles", group_thousands(state.isosurface_triangles as usize)));
+            if let Some((fit, [x, y, z])) = info.stored {
+                let precision = if fit.half { "16-bit" } else { "32-bit" };
+                note(ui, format!("GPU: {x} × {y} × {z} points, {precision} floats"));
+                if fit.half || fit.factor > 1 {
+                    let thinned = if fit.factor > 1 {
+                        format!(", every {}. point", fit.factor)
+                    } else {
+                        String::new()
+                    };
+                    ui.label(
+                        RichText::new(format!(
+                            "The grid is too large for the GPU: reduced{thinned}. Files keep every value."
+                        ))
+                        .font(mono(10.5))
+                        .color(WARN),
+                    );
+                }
+            }
+        },
+    );
+    state.windows.isosurfaces = open;
+    if changed {
+        state.actions.push(Action::IsosurfacesChanged);
+    }
+}
+
+/// What the isosurfaces are colored by, the gradient and its range;
+/// whether a setting the surfaces show changed.
+fn coloring_controls(
+    ui: &mut Ui,
+    other: Option<&crate::isosurfaces::ColorVolume>,
+    info: &crate::isosurfaces::VolumeInfo,
+    style: &mut crate::isosurfaces::IsosurfaceStyle,
+    actions: &mut Vec<Action>,
+) -> bool {
+    let mut changed = false;
+    let mut sources: Vec<(ColorSource, String)> =
+        vec![(ColorSource::Levels, "Level colors".into())];
+    sources.extend(info.choices.iter().map(|(c, n)| (ColorSource::Field(*c), n.clone())));
+    if let Some(other) = other {
+        let file = other.name();
+        sources.extend(
+            FieldChoice::all(&other.volume)
+                .into_iter()
+                .map(|c| (ColorSource::Other(c), format!("{file}: {}", c.name(&other.volume)))),
+        );
+    }
+    let coloring = &mut style.coloring;
+    Grid::new("isosurface_colors").num_columns(2).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+        ui.label(caps("Color by", 9.5, TEXT_MUTED));
+        ui.horizontal(|ui| {
+            let shown = sources
+                .iter()
+                .find(|(s, _)| *s == coloring.source)
+                .map_or("—", |(_, n)| n.as_str());
+            egui::ComboBox::from_id_salt("isosurface_color_source")
+                .selected_text(shown)
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    for (source, name) in &sources {
+                        let selected = *source == coloring.source;
+                        if ui.selectable_label(selected, name).clicked() && !selected {
+                            actions.push(Action::IsosurfaceColoring(*source));
+                        }
+                    }
+                });
+            if ui
+                .button("Other file…")
+                .on_hover_text(
+                    "Color by the values of another file over the same box, such as a LOCPOT",
+                )
+                .clicked()
+            {
+                actions.push(Action::OpenColorVolume);
+            }
+        });
+        ui.end_row();
+        if coloring.source == ColorSource::Levels {
+            return;
+        }
+        ui.label(caps("Scale", 9.5, TEXT_MUTED));
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("isosurface_gradient")
+                .selected_text(coloring.gradient.name())
+                .width(130.0)
+                .show_ui(ui, |ui| {
+                    for gradient in Gradient::ALL {
+                        changed |= ui
+                            .selectable_value(&mut coloring.gradient, gradient, gradient.name())
+                            .changed();
+                    }
+                });
+            gradient_bar(ui, coloring.gradient, vec2(120.0, 12.0));
+        });
+        ui.end_row();
+        ui.label(caps("Range", 9.5, TEXT_MUTED));
+        ui.horizontal(|ui| {
+            let [lo, hi] = &mut coloring.range;
+            let speed = f64::from((*hi - *lo).abs().max(1e-12)) * 0.005;
+            fn drag(v: &mut f32, speed: f64) -> egui::DragValue<'_> {
+                egui::DragValue::new(v).speed(speed).custom_formatter(|v, _| level_text(v))
+            }
+            changed |= ui.add(drag(lo, speed)).changed();
+            ui.label("…");
+            changed |= ui.add(drag(hi, speed)).changed();
+            if ui.button("Fit").on_hover_text("Span the values seen on the surfaces").clicked() {
+                actions.push(Action::FitIsosurfaceColors);
+            }
+        });
+        ui.end_row();
+    });
+    changed
+}
+
+/// A strip showing `gradient` from its low end (left) to its high one.
+fn gradient_bar(ui: &mut Ui, gradient: Gradient, size: egui::Vec2) {
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let steps = 48;
+    let width = rect.width() / steps as f32;
+    for i in 0..steps {
+        let [r, g, b] = gradient.at((i as f32 + 0.5) / steps as f32);
+        let x = rect.left() + i as f32 * width;
+        let part = egui::Rect::from_min_max(
+            egui::pos2(x, rect.top()),
+            egui::pos2(x + width + 0.5, rect.bottom()),
+        );
+        ui.painter().rect_filled(part, 0.0, egui::Color32::from_rgb(r, g, b));
     }
 }
 

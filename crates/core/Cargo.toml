@@ -1,6 +1,6 @@
 [package]
 name = "mergen3d-core"
-description = "MERGEN3D data model: structures, elements, demo scenes"
+description = "MERGEN3D data model: structures, elements, volumetric grids, demo scenes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

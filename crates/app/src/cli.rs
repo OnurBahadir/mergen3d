@@ -8,6 +8,7 @@ use mergen3d_core::demo::Cells;
 use mergen3d_render::Lighting;
 
 use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
+use crate::isosurfaces::Gradient;
 use crate::scene::AtomStyle;
 use crate::ui::LabelMode;
 
@@ -18,8 +19,9 @@ USAGE:
     mergen3d [OPTIONS] [FILE...]
 
 ARGS:
-    <FILE>                Structure file to open (CIF, POSCAR, XYZ/extXYZ, PDB, MOL/SDF,
-                          optionally .gz/.xz/.bz2/.zst); without it the demo supercell is shown.
+    <FILE>                Structure file to open (CIF, POSCAR/CHGCAR/LOCPOT/ELFCAR, XYZ/extXYZ,
+                          PDB, MOL/SDF, XSF, cube, optionally .gz/.xz/.bz2/.zst); without it the
+                          demo supercell is shown.
                           Further files open in tabs of their own; options apply to the first
 
 OPTIONS:
@@ -61,9 +63,21 @@ OPTIONS:
                           CIF), forces (extended XYZ) or another column's name; S is the
                           arrow length in Å per unit [default: the longest is 1.5 Å, or
                           3 Å for moments, which are centered on their atoms]
+    --isosurface <L[,L...]>
+                          Isosurface levels of the file's volumetric data, in its unit; for
+                          signed data, |levels| of a positive and a negative lobe
+                          [default: one level chosen from the values]
+    --iso-field <NAME>    Field to draw isosurfaces of: total, magnetization, up or down
+                          (spin channels), or another field's name [default: the first]
+    --iso-opacity <A>     Isosurface opacity, 0 to 1 [default: 0.6]
+    --no-isosurfaces      Do not draw isosurfaces
+    --color-by <SOURCE>   Color isosurfaces by a field of the same data (e.g. magnetization)
+                          or by another file's data over the same box (e.g. LOCPOT)
+    --color-scale <NAME>  diverging, spectrum, heat or gray [default: diverging]
+    --color-range <LO:HI> Values at the color scale's ends [default: those on the surfaces]
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
-                          bonds, polyhedra, planes, vectors, measurements, orientation,
-                          phase (the first --phase) or export; may be repeated
+                          bonds, polyhedra, planes, vectors, isosurfaces, measurements,
+                          orientation, phase (the first --phase) or export; may be repeated
     --save-project <PATH> Save the first tab, as set up by the other options, as a project
                           (.mergen) once the window opens
     --window-shot <PATH>  After --benchmark, save the whole window (panels included) as PNG
@@ -134,6 +148,20 @@ pub struct Args {
     pub image_format: Option<ImageFormat>,
     pub transparent: bool,
     pub dpi: f32,
+    pub isosurfaces: IsoArgs,
+}
+
+/// Isosurface options.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IsoArgs {
+    pub levels: Vec<f32>,
+    pub field: Option<String>,
+    pub opacity: Option<f32>,
+    pub hide: bool,
+    /// A field's name or another file.
+    pub color_by: Option<String>,
+    pub gradient: Option<Gradient>,
+    pub color_range: Option<(f32, f32)>,
 }
 
 /// A lattice direction to look along.
@@ -179,11 +207,11 @@ impl Args {
     }
 }
 
-/// Names `--show` accepts.
 /// Panels `--tab` brings to the front.
 pub const TABS: [&str; 5] = ["output", "atoms", "summary", "symmetry", "log"];
 
-pub const WINDOWS: [&str; 12] = [
+/// Names `--show` accepts.
+pub const WINDOWS: [&str; 13] = [
     "properties",
     "atoms",
     "bond-style",
@@ -192,6 +220,7 @@ pub const WINDOWS: [&str; 12] = [
     "polyhedra",
     "planes",
     "vectors",
+    "isosurfaces",
     "measurements",
     "orientation",
     "phase",
@@ -234,6 +263,7 @@ impl Default for Args {
             image_format: None,
             transparent: false,
             dpi: 300.0,
+            isosurfaces: IsoArgs::default(),
         }
     }
 }
@@ -345,6 +375,45 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 parsed.ellipsoids = Some(percent / 100.0);
             }
             "--vectors" => parsed.vectors = Some(parse_vectors(&value("--vectors")?)?),
+            "--isosurface" => {
+                let text = value("--isosurface")?;
+                let levels: Vec<f32> = text
+                    .split(',')
+                    .map(|n| parse_number(n.trim(), "--isosurface"))
+                    .collect::<Result<_>>()?;
+                if levels.iter().any(|l| !l.is_finite()) {
+                    bail!("--isosurface: levels must be finite numbers");
+                }
+                parsed.isosurfaces.levels = levels;
+            }
+            "--iso-field" => parsed.isosurfaces.field = Some(value("--iso-field")?),
+            "--iso-opacity" => {
+                let opacity: f32 = parse_number(&value("--iso-opacity")?, "--iso-opacity")?;
+                if !(0.0..=1.0).contains(&opacity) {
+                    bail!("--iso-opacity: the opacity must be 0 to 1");
+                }
+                parsed.isosurfaces.opacity = Some(opacity);
+            }
+            "--no-isosurfaces" => parsed.isosurfaces.hide = true,
+            "--color-by" => parsed.isosurfaces.color_by = Some(value("--color-by")?),
+            "--color-scale" => {
+                let name = value("--color-scale")?;
+                parsed.isosurfaces.gradient = Some(Gradient::named(&name).with_context(|| {
+                    format!("--color-scale: `{name}` is not diverging, spectrum, heat or gray")
+                })?);
+            }
+            "--color-range" => {
+                let text = value("--color-range")?;
+                let (lo, hi) = text
+                    .rsplit_once(':')
+                    .with_context(|| format!("--color-range: `{text}` is not LO:HI"))?;
+                let lo: f32 = parse_number(lo.trim(), "--color-range")?;
+                let hi: f32 = parse_number(hi.trim(), "--color-range")?;
+                if !(lo.is_finite() && hi.is_finite()) || lo >= hi {
+                    bail!("--color-range: `{text}` needs LO < HI");
+                }
+                parsed.isosurfaces.color_range = Some((lo, hi));
+            }
             "--measure" => {
                 let text = value("--measure")?;
                 let spheres: Vec<u32> = text
@@ -600,6 +669,46 @@ mod tests {
         assert!(run(&["--measure", "1,2,3,4,5"]).is_err());
         assert!(run(&["--along", "0,0,0"]).is_err());
         assert!(run(&["--along", "1,0"]).is_err());
+    }
+
+    #[test]
+    fn isosurface_options_parse() {
+        let Command::Run(args) = run(&[
+            "CHGCAR",
+            "--isosurface",
+            "0.05, 0.2",
+            "--iso-field",
+            "up",
+            "--iso-opacity",
+            "1",
+            "--color-by",
+            "LOCPOT",
+            "--color-scale",
+            "Heat",
+            "--color-range",
+            "-2.5:1e-1",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let iso = args.isosurfaces;
+        assert_eq!(iso.levels, [0.05, 0.2]);
+        assert_eq!(iso.field.as_deref(), Some("up"));
+        assert_eq!(iso.opacity, Some(1.0));
+        assert_eq!(iso.color_by.as_deref(), Some("LOCPOT"));
+        assert_eq!(iso.gradient, Some(Gradient::Heat));
+        assert_eq!(iso.color_range, Some((-2.5, 0.1)));
+        assert!(!iso.hide);
+        let Command::Run(args) = run(&["--no-isosurfaces"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert!(args.isosurfaces.hide);
+        assert!(run(&["--isosurface", "0.1,x"]).is_err());
+        assert!(run(&["--isosurface", "inf"]).is_err());
+        assert!(run(&["--iso-opacity", "1.5"]).is_err());
+        assert!(run(&["--color-scale", "jet"]).is_err());
+        assert!(run(&["--color-range", "1:1"]).is_err());
+        assert!(run(&["--color-range", "1"]).is_err());
     }
 
     #[test]

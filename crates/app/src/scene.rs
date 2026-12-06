@@ -12,7 +12,7 @@ use mergen3d_core::demo::{self, Cells, SRTIO3_A};
 use mergen3d_core::display::{self, DisplayModel, DisplayOptions};
 use mergen3d_core::{
     Bond, BondRules, ColumnData, DeclaredSymmetry, Element, ExpandOptions, FoundBond, Lattice,
-    LatticeParameters, Site, Structure, SymOp, explicit_bonds, find_bonds,
+    LatticeParameters, Site, Structure, SymOp, Volume, explicit_bonds, find_bonds,
 };
 use mergen3d_geometry::{
     HydrogenBondCriteria, cartesian_u, ellipsoid, equivalent_u, generating_op, isotropic_u,
@@ -204,6 +204,9 @@ pub struct Scene {
     pub bytes: Option<Arc<[u8]>>,
     /// Reader notes, also written to the log.
     pub warnings: Vec<String>,
+    /// Volumetric data the file holds (CHGCAR, cube, XSF), on the
+    /// structure's grid.
+    pub volume: Option<Arc<Volume>>,
     /// Bonds between the stored atoms (found, or listed by the file).
     pub bonds: Vec<FoundBond>,
     /// How `bonds` were found.
@@ -472,7 +475,7 @@ impl Scene {
     /// Structure `block` (from 0) of a file's contents `bytes`; `path` is
     /// where the file was, and names its format.
     pub fn from_bytes(bytes: Arc<[u8]>, path: &Path, block: usize) -> Result<Self> {
-        let ReadOutput { structures, warnings, format, compression } =
+        let ReadOutput { structures, warnings, format, compression, volume } =
             mergen3d_io::read_bytes(bytes.to_vec(), Some(path), None)
                 .with_context(|| format!("could not read {}", path.display()))?;
         let total = structures.len();
@@ -485,11 +488,12 @@ impl Scene {
             Self::from_structure(path, structure, warnings, (format, compression), part);
         scene.block = block;
         scene.bytes = Some(bytes);
+        scene.volume = volume.filter(|_| block == 0).map(Arc::new);
         Ok(scene)
     }
 
     fn read(path: &Path, all: bool) -> Result<Vec<Self>> {
-        let ReadOutput { structures, mut warnings, format, compression } =
+        let ReadOutput { structures, mut warnings, format, compression, volume } =
             mergen3d_io::read_file(path)
                 .with_context(|| format!("could not open {}", path.display()))?;
         let total = structures.len();
@@ -505,6 +509,7 @@ impl Scene {
             });
         }
         let mut file_warnings = Some(warnings);
+        let mut volume = volume.map(Arc::new);
         Ok(structures
             .into_iter()
             .take(kept)
@@ -515,6 +520,7 @@ impl Scene {
                 let mut scene =
                     Self::from_structure(path, structure, warnings, (format, compression), part);
                 scene.block = i;
+                scene.volume = volume.take();
                 scene
             })
             .collect())
@@ -666,6 +672,7 @@ structure {i} of {n}: {}",
             block: 0,
             bytes: None,
             warnings,
+            volume: None,
             bonds: Vec::new(),
             bond_settings: BondSettings::default(),
             stats: Vec::new(),
@@ -793,6 +800,8 @@ structure {i} of {n}: {}",
             block: first.block,
             bytes: first.bytes.clone(),
             warnings: Vec::new(),
+            // Each phase keeps its own grid.
+            volume: None,
             // Each phase keeps its own bonds; they are found again there.
             bonds: Vec::new(),
             bond_settings: first.bond_settings.clone(),
@@ -1345,6 +1354,8 @@ fn short_name(format: Format) -> &'static str {
         Format::Xyz => "XYZ",
         Format::Pdb => "PDB",
         Format::Mol => "SDF",
+        Format::Xsf => "XSF",
+        Format::Cube => "cube",
     }
 }
 

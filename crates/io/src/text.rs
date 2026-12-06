@@ -7,25 +7,55 @@ use mergen3d_core::{Element, Site, Structure};
 
 use crate::ReadError;
 
-/// Lines with their 1-based numbers, for error messages.
+/// Lines with their 1-based numbers, for error messages. Knows where it is
+/// in the text, so a reader can hand the rest to another one.
 pub struct Lines<'a> {
-    iter: std::iter::Peekable<std::str::Lines<'a>>,
+    rest: &'a str,
     number: usize,
+}
+
+/// The first line of `text` (without its `\n` or `\r\n`) and what follows.
+pub fn split_line(text: &str) -> Option<(&str, &str)> {
+    if text.is_empty() {
+        return None;
+    }
+    let (line, rest) = match text.find('\n') {
+        Some(at) => (&text[..at], &text[at + 1..]),
+        None => (text, ""),
+    };
+    Some((line.strip_suffix('\r').unwrap_or(line), rest))
 }
 
 impl<'a> Lines<'a> {
     pub fn new(text: &'a str) -> Self {
-        Self { iter: text.lines().peekable(), number: 0 }
+        Self { rest: text, number: 0 }
     }
 
     pub fn peek(&mut self) -> Option<&'a str> {
-        self.iter.peek().copied()
+        split_line(self.rest).map(|(line, _)| line)
     }
 
     pub fn next_line(&mut self) -> Option<&'a str> {
-        let line = self.iter.next()?;
+        let (line, rest) = split_line(self.rest)?;
+        self.rest = rest;
         self.number += 1;
         Some(line)
+    }
+
+    /// Lines of `rest`, numbered on from line `number`, for a reader that
+    /// went past some lines on its own.
+    pub fn resume(rest: &'a str, number: usize) -> Self {
+        Self { rest, number }
+    }
+
+    /// The text after the lines returned so far.
+    pub fn rest(&self) -> &'a str {
+        self.rest
+    }
+
+    /// Number of the line last returned (1-based; 0 before the first).
+    pub fn number(&self) -> usize {
+        self.number
     }
 
     /// The next line, or an error naming what was expected there.

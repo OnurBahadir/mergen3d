@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4 (hacimsel veri) başlıyor. · **Son güncelleme:** 2026-12-06
+> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler, aritmetik, hacim render) başlıyor. Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-06
 >
 > Yapılanların ve yapılacakların kısa listesi §0'da.
 
@@ -68,18 +68,22 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Görüntü dışa aktarma: PNG 8/16 bit, TIFF 16 bit, EXR; karo karo 16K'ya kadar; şeffaf zemin, DPI~~ ✔
 - ~~1M atomda Atoms tablosu açıkken hız korunuyor (84,2 FPS); 258 test; referans görüntüler, README~~ ✔
 
+**Faz 4a — Biçimler ve izoyüzeyler** (onay 2026-12-06; v0.2.0 içinde, henüz yayımlanmadı)
+- ~~CHGCAR ailesi (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR; spin ve kolineer olmayan bloklar), Gaussian cube, XSF okuma/yazma; paralel ayrıştırma (300³ CHGCAR 0,40 s)~~ ✔
+- ~~GPU marching cubes: çoklu seviye, ± loblar, periyodik döşeme ve sınırda kesme, başka alanla ya da başka dosyayla renklendirme; şeffaf izoyüzeyler OIT ile, opaklar AO ve gölgelerde~~ ✔
+- ~~256³ ızgarada yeniden hesaplama 12,4 ms; GPU'ya sığmayan ızgaralar f16'ya, sonra seyreltmeye iniyor, durum çubuğunda yazıyor~~ ✔
+- ~~Isosurfaces penceresi, File › Save Volumetric Data As, komut satırı seçenekleri; ekran dışı render ve `--image` izoyüzeyleri çiziyor~~ ✔
+- ~~Hacim projeye kaynak dosyasıyla gömülüyor; izoyüzey ayarları ve renklendirme dosyası da projede~~ ✔
+- ~~285 test; referans görüntüler, README, CHANGELOG~~ ✔
+
 ### 0.2 Yapılacaklar
 
-**Faz 4 — Hacimsel veri** ← başlıyor; kararlar alındı (§5 Faz 4), iki parça ara onaylı
-- *4a — Biçimler ve izoyüzeyler:*
-  - CHGCAR ailesi (spin blokları dahil), Gaussian cube, XSF okuma/yazma; paralel ayrıştırma
-  - GPU marching cubes: çoklu seviye, ± loblar, periyodik döşeme, başka hacimle renklendirme; şeffaf izoyüzeyler (Faz 3'teki OIT ile)
-  - Hacim verisinin `.mergen` projesine gömülmesi; GPU'ya sığmayan ızgaralarda otomatik küçültme
+**Faz 4 — Hacimsel veri** ← 4a bitti ve onaylandı (yukarıda); 4b başlıyor
 - *4b — Kesitler, aritmetik ve hacim render:*
   - Kesitler sahnede renkli düzlem, aynı kesit dock'lu 2D Map panelinde; konturlar, çizgi profilleri
   - Hacim aritmetiği, yeniden örnekleme, küre ve bölge integrali
   - Doğrudan hacim render ve transfer fonksiyonu düzenleyicisi
-- *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor, izoyüzey kaydırıcısı gecikmesiz; çıktılar VESTA ile karşılaştırılıyor
+- *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (4b sonunda, gerçek VASP dosyalarıyla)
 
 **Faz 5 — Yapı oluşturucu**
 - Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma); geri al/yinele arayüze açılıyor
@@ -666,6 +670,49 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - CHGCAR değerleri ρ·V_hücre olarak saklanıyor; VESTA gibi V'ye bölünüp e/Å³ olarak gösteriliyor. ISPIN=2'de toplam ve manyetizasyon blokları, ayrıca yukarı ve aşağı spin ((toplam ± fark)/2) seçilebiliyor. Kolineer olmayan dosyalarda dört blok (toplam, m_x, m_y, m_z).
     - İzoyüzeyler GPU compute shader'da marching cubes ile çıkarılıyor; periyodik döşeme sınır kutusuna göre. Varsayılan renkler pozitif lob sarı, negatif lob camgöbeği; düzenlenebilir.
     - Hacim projeye kaynak dosyanın baytları olarak gömülüyor (yapılardaki gibi), deflate ile sıkıştırılıyor.
+
+**Faz 4a sonuçları (2026-12-06):**
+- **Ölçümler** (RTX 3050, i3-12100F, Vulkan; sentetik SrTiO₃ yük yoğunluğu, `cargo run --release -p mergen3d-io --example synthetic_chgcar -- N CHGCAR [--spin]` ile yazıldı):
+
+  | İş | Izgara | Süre |
+  |---|---|---|
+  | CHGCAR okuma (491 MB) | 300³ | 0,40 s |
+  | Spinli CHGCAR okuma (611 MB) | 256³ × 2 | 0,47 s |
+  | Spinli CHGCAR'ı uygulamada açma (983 MB: okuma, bağlar, GPU'ya yükleme) | 300³ × 2 | ≈ 1 s |
+  | İzoyüzeyi yeniden hesaplama (555.000–865.000 üçgen) | 256³ | 12,4 ms (ortanca), en çok 13,0 ms |
+  | 2×2×2 hücreyi dolduran izoyüzey (7,6 milyon üçgen) | 300³ | 135 ms |
+  | 40³ ızgara, tek hücre | 40³ | 1,5 ms |
+
+  Hedefler 300³ CHGCAR için 2 s'nin, 256³ yeniden hesaplama için 30 ms'nin altıydı. Ölçümler `--ignored` testlerle tekrarlanabiliyor (`large_grids`, `headless`).
+- **Biçimler:**
+  - VASP: CHGCAR, CHG, PARCHG, AECCAR (yoğunluk, ρ·V saklanıyor, V'ye bölünüp e/Å³ gösteriliyor), LOCPOT (eV), ELFCAR. Ne tuttuğu dosya adından anlaşılıyor; adı bir şey söylemeyen ızgaralı POSCAR yoğunluk sayılıyor ve Log'a not düşülüyor. ISPIN=2'de toplam ve manyetizasyon, kolineer olmayanlarda toplam, m_x, m_y, m_z. Augmentation satırları atlanıyor. Yazarken Fortran düzeni (` -.12345678901E+01`).
+  - Gaussian cube: Bohr ya da Å, molekül ya da kristal, orbital listesinde her orbital ayrı alan. Yazarken tek alan.
+  - XSF: kristal ve molekül, `BEGIN_BLOCK_DATAGRID_3D` blokları; yazarken yapı ve tüm alanlar. Kısmi doluluklu yapılar XSF ve POSCAR'a yazılmıyor (hata mesajı).
+  - Sayılar dosya bir kerede okunup rayon ile parçalar halinde paralel ayrıştırılıyor; yeni crate yok (`half` zaten çalışma alanındaydı).
+- **İzoyüzeyler:**
+  - GPU compute shader'da marching cubes: hücre başına bir iş parçacığı, atomik sayaçla yer ayırma; yer yetmezse arabellek büyütülüp yalnız eksik kalan yüzeyler yeniden hesaplanıyor. Normaller alanın gradyanından, yüzeyler pürüzsüz.
+  - Vaka tablosu kodda üretiliyor: belirsiz yüzlerde içteki köşeler ayrı tutuluyor, böylece komşu hücreler anlaşıyor ve yüzey kapalı. Aynı tabloyla çalışan CPU sürümü testlerde referans: GPU ile üçgen sayıları birebir, alanlar 1e-4 içinde eşleşiyor.
+  - Seviyeler: her birinin rengi, opaklığı, görünürlüğü; işaretli veride (orbital, manyetizasyon) +seviye ve −seviyede iki renkli iki lob. Yoğunluklarda kaydırıcı logaritmik. Varsayılan seviye değerlerin dağılımından seçiliyor (potansiyelde üst beşte bir).
+  - Periyodik ızgara birim hücreyi kaplıyorsa yüzeyler sınır kutusu boyunca tekrarlanıyor ve kutunun yüzlerinde kesiliyor; kesik yüzeyin içi görünüyor.
+  - Renklendirme: aynı dosyanın bir alanı (toplam yoğunluk üzerinde manyetizasyon) ya da aynı kutuyu kaplayan başka bir dosya (Other file…, örn. CHGCAR üzerinde LOCPOT); mavi-beyaz-kırmızı, spektrum, ısı, gri skalalar. Aralık, yüzeylerin geçtiği ızgara noktalarındaki değerlerden bulunuyor (Fit ile yeniden); işaret değiştiren değerlerde mavi-beyaz-kırmızı sıfıra göre simetrik. İkinci ızgaranın çözünürlüğü farklı olabilir, GPU'da üç doğrusal enterpolasyonla okunuyor.
+  - Şeffaf yüzeyler polihedra ve düzlemlerle sırasız karışıyor (OIT); opak yüzeyler G-buffer'a, ortam kapatmasına ve gölgelere giriyor. İzoyüzeyler seçilemiyor; şeffaf olanların arkasındaki atomlara tıklanabiliyor.
+  - Büyük ızgaralar: GPU'ya 1 GiB ve 3D doku sınırı içinde sığmazsa f16, yine sığmazsa 2, 3… noktada bir (çadır filtresiyle ortalanarak). CPU'da tüm değerler kalıyor. Durum çubuğundaki GRID hücresi ve pencere nasıl tutulduğunu yazıyor (`300×300×300 F32`, `F16 ÷2`).
+- **Arayüz:** Objects › Isosurfaces… ve Style panelindeki *Isosurfaces* kutusu ile **Levels…** düğmesi; pencerede veri (nicelik, ızgara, alan seçimi, aralık, ortalama), seviyeler, renkler, seçenekler ve üçgen sayısı. File › Save Volumetric Data As: CHGCAR (tüm alanlar), cube (çizilen alan, spin kanalları dahil), XSF.
+- **Proje:** hacim kaynak dosyasıyla birlikte gömülü kalıyor (yapılardaki gibi, deflate). `project.json` sürüm 2: izoyüzey ayarları (alan adıyla, seviyeler, renkler, skala, aralık) ve renklendirme dosyası (`volumes/` altında, bayt bayt). Kaynak dosya kaydederken yoksa hacim okunan değerlerden CHGCAR/LOCPOT/ELFCAR (olmazsa XSF) olarak yeniden yazılıyor. Uçtan uca denendi: LOCPOT ile renklendirilmiş bir proje kaydedildi, LOCPOT taşındı, proje açıldı; renklendirme, skala ve aralık geri geldi.
+- **Komut satırı:** `--isosurface L[,L...]`, `--iso-field total|magnetization|up|down|AD`, `--iso-opacity A`, `--no-isosurfaces`, `--color-by ALAN|DOSYA`, `--color-scale diverging|spectrum|heat|gray`, `--color-range LO:HI`. `--offscreen` ve `--image` izoyüzeyleri de çiziyor; ekran dışı çalıştırma hesaplama sürelerini yazıyor.
+- **Referans görüntüler** (`docs/images/`):
+  - `isosurface-density.png`: silisyumda bağ yükü, şeffaf, sınırı dolduruyor (sentetik 80³)
+  - `isosurface-lobes.png`: SrTiO₃ manyetizasyonunun ± lobları, sınırda kesilmiş
+  - `isosurface-colored.png`: manyetizasyonla renklendirilmiş yük yoğunluğu izoyüzeyi
+  - `window-isosurfaces.png`: 300³ ızgara ve Isosurfaces penceresi
+- **Testler:** toplam 285 test geçiyor (v0.1'de 258); büyük ızgara ölçümleri için 3 test `--ignored` ile çalışıyor. Yenileri arasında her biçimin yazılıp geri okunması (spin, augmentation satırları, molekül), vaka tablosu ve kapalılık, GPU–CPU izoyüzey karşılaştırması (f16 dahil), döşeme ve arabellek büyütme, aydınlatma, kesme, şeffaflık ve renk haritası, ızgara sığdırma kuralları, seviye aralıkları, renklendirme aralığı, komut satırı, görünüm JSON'u ve proje gidiş-dönüşü (dosyalar silinmişken dahil) var. clippy ve rustfmt temiz.
+- **Notlar:**
+  - Demo ve ölçümler sentetik verilerle yapıldı; elimizde gerçek bir VASP çıktısı yok. Biçimler, VASP ve Gaussian'ın belgelenen düzenine göre yazıldı ve gidiş-dönüş testleriyle sınandı. Gerçek dosyalarla deneme ve VESTA ile görsel karşılaştırma demo sırasında ve 4b sonunda yapılacak.
+  - Other file…, Save Volumetric Data As iletişim kutuları ve pencere kaydırıcıları birim testleri, komut satırı ve pencere görüntüleriyle sınandı; fareyle elle denenmedi.
+  - f16 ve seyreltme yolu GPU testinde ve sığdırma kurallarıyla sınandı. 268 milyon noktayı aşan bir dosyayla uygulamada denenmedi; böyle bir metin dosyası 5 GB'ı geçiyor.
+  - Proje ZIP'i ZIP64 kullanmıyor; tek bir gömülü dosya 4 GiB'ı aşamaz (yaklaşık 470³'lük spinli bir CHGCAR). Aşarsa kayıt hata mesajıyla duruyor.
+  - İlk sentetik silisyum verisinde Gauss katkıları 3σ'da kesildiği için yüzeyde halkalar görüldü; sebep veri üreticisiydi, çizici değil. Üretici düzeltildi.
+- **Onay (2026-12-06):** Faz 4a onaylandı; Faz 4b'ye geçildi. Kullanıcının kararıyla sürüm her fazda yayımlanmıyor: 4a yerelde commit edildi, push, etiket ve GitHub sürümü yok.
 
 ### Faz 5 — Yapı oluşturucu
 - §4.4'teki tüm özellikler: gizmo'lar, atom işlemleri, hücre işlemleri, slab/heteroyapı/adsorpsiyon, molekül oluşturucu, UFF, selective dynamics

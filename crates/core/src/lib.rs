@@ -1,5 +1,5 @@
 //! MERGEN3D core data model: elements, lattices, symmetry operations,
-//! structures and undoable edits. Has no GUI or GPU dependencies.
+//! structures, volumetric data and undoable edits. Has no GUI or GPU dependencies.
 
 pub mod bonds;
 pub mod demo;
@@ -9,6 +9,7 @@ pub mod element;
 pub mod lattice;
 pub mod structure;
 pub mod symop;
+pub mod volume;
 
 pub use bonds::{BondRule, BondRules, FoundBond, default_pair, explicit_bonds, find_bonds};
 pub use element::{ColorScheme, Element};
@@ -18,3 +19,4 @@ pub use structure::{
     StructureError,
 };
 pub use symop::SymOp;
+pub use volume::{Field, FieldStats, Quantity, Volume, VolumeError, default_level, quantile};

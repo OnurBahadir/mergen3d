@@ -4,6 +4,7 @@ mod app;
 mod bench;
 mod cli;
 mod export;
+mod isosurfaces;
 mod logging;
 mod measure;
 mod palette;

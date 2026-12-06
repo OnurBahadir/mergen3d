@@ -6,8 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 3 (crystallographic display) done: v0.1. Phase 4 (volumetric data) is next.** MERGEN3D opens and
-> saves CIF, POSCAR, XYZ/extended XYZ, PDB and MOL/SDF files, detects the space group and
+> **Status: Phase 4a (volumetric data formats and isosurfaces) done; Phase 4b (slices,
+> volume arithmetic, volume rendering) under way. Latest release: v0.1.** MERGEN3D opens and saves CIF, POSCAR,
+> XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube and XSF files, detects the space group and
 > Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
 > million atoms. It adds coordination polyhedra, displacement ellipsoids, lattice planes,
@@ -15,7 +16,9 @@ morphologies. Written in Rust on wgpu and egui.
 > dihedral measurements; transparent surfaces blend without sorting. Atoms can be picked,
 > selected (also by lasso, element, site, Wyckoff position or symmetry equivalence), hidden
 > and labelled. An Atoms table lists millions of atoms, and Summary and Symmetry panels
-> describe the structure. Structures open in tabs, phases can be drawn over one another, a
+> describe the structure. Volumetric data draws as isosurfaces computed on the GPU, with
+> several levels, positive and negative lobes, periodic tiling and colors from another
+> field or file. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -48,7 +51,10 @@ each axis; tick **a = b = c** to change all three together.
 `--measure 3,0,5` (sphere indices), `--along 1,1,0` and `--normal 1,1,1`. Phase 3b adds
 several files at once (each in a tab), `--tab atoms`, `--filter 'O z>0.5'`,
 `--phase water.xyz@0.5,0.5,1:space`, `--save-project out.mergen`, `--show phase` and
-`--image out.png --image-size 7680x4320` (with `--offscreen`).
+`--image out.png --image-size 7680x4320` (with `--offscreen`). Phase 4a adds
+`--isosurface 0.05,0.2`, `--iso-field up`, `--iso-opacity 0.8`, `--no-isosurfaces`,
+`--color-by LOCPOT` (or a field such as `magnetization`), `--color-scale spectrum` and
+`--color-range -2:2`.
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
 
@@ -58,6 +64,7 @@ Open files with **File → Open** (`Ctrl+O`), the **+** of the tab strip, by dro
 the window, or by naming them on the command line. Each file opens in a tab of its own, and
 each structure of a CIF with several data blocks too (up to 16). **File → Save Structure As**
 (`Ctrl+Shift+S`) writes the structure in the format its extension names; **File → Save
+Volumetric Data As** writes the grid as a CHGCAR, cube or XSF file; **File → Save
 Project** (`Ctrl+S`) saves the tab as a project (see [Projects](#projects)).
 
 | Format | Extensions | Read | Write |
@@ -67,6 +74,9 @@ Project** (`Ctrl+S`) saves the tab as a project (see [Projects](#projects)).
 | XYZ / extended XYZ | `.xyz` `.extxyz` | several frames; `Lattice`, `pbc`, `Properties` arrays, info keys | extended XYZ |
 | PDB | `.pdb` `.ent` | `CRYST1`, `ATOM`/`HETATM` fields, `MODEL`s, `CONECT`, hybrid-36 serials | same |
 | MDL Molfile / SD file | `.mol` `.sdf` `.sd` | V2000 and V3000, bonds, charges, SD data items | V2000 (V3000 over 999 atoms) |
+| VASP volumetric data | `CHGCAR*` `CHG*` `PARCHG*` `AECCAR*` `LOCPOT*` `ELFCAR*` | the structure and its grids; spin (total, magnetization) and non-collinear (m_x, m_y, m_z) blocks; augmentation lines skipped | every field, Fortran number layout |
+| Gaussian cube | `.cube` `.cub` | molecules or crystals, Bohr or Å, a field per orbital of an orbital list | one field |
+| XCrySDen XSF | `.xsf` | crystals and molecules, 3D data grids | structure and every field |
 
 Any of these may be compressed with gzip, xz, bzip2 or zstd (`quartz.cif.gz`); compression is
 recognized on reading and applied on writing when the name ends in `.gz`, `.xz`, `.bz2` or
@@ -122,6 +132,33 @@ rows, assumed values) go to the Log panel.
 - **Orientation** (**Objects → Orientation**): look along a lattice direction [u v w] or onto
   a plane (h k l).
 
+### Volumetric data
+
+A CHGCAR, LOCPOT, ELFCAR, cube or XSF file opens with its grid, and isosurfaces show at a
+level picked from the values. **Objects → Isosurfaces** (the *Isosurfaces* row of the Objects
+table, or **Levels…** next to the *Isosurfaces* check of the Style panel) sets them up:
+
+- **Data:** what the grid holds (charge density in e/Å³, potential in eV, ELF, orbital), its
+  size, and the field drawn: the file's fields, and for spin-polarized CHGCARs also spin up
+  and spin down, made from the total and the magnetization.
+- **Levels:** any number, each with its color, opacity and visibility. For signed data
+  (orbitals, magnetizations) a level draws a positive and a negative lobe, at +level and
+  −level, in two colors. Sliders run on a logarithmic scale for densities.
+- **Colors:** each level's own colors, or colors from a field of the same file or of
+  another file over the same box (**Other file…**, such as a LOCPOT over a CHGCAR), through
+  a blue–white–red, spectrum, heat or gray scale. The range starts at the values seen on
+  the surfaces; **Fit** finds them again after the levels change.
+- **Fill the boundary:** when the grid spans the unit cell, the surfaces repeat over the
+  boundary and are cut at its faces, like the atoms.
+
+Surfaces are computed on the GPU with marching cubes whenever a setting changes (12 ms for
+a 256³ grid). Translucent surfaces blend with polyhedra and planes without sorting; opaque
+ones receive ambient occlusion and shadows. A grid too large for the GPU is stored there as
+16-bit floats, and if still too large, every second (third…) point; the program keeps every
+value, and the status bar's *Grid* cell says how the GPU holds it (`300×300×300 F32`).
+
+![Isosurfaces of a synthetic SrTiO3 charge density colored by its magnetization, with the Isosurfaces window](docs/images/window-isosurfaces.png)
+
 ### Panels and tabs
 
 Next to Output and Log, the bottom panel has three more tabs:
@@ -170,8 +207,10 @@ files the phases came from, byte for byte, so it opens on any machine and atoms 
 order. `project.json` keeps each phase's source, boundary, bond rules, visibility, style and
 placement, and the view: camera, style, radii, colors (per element too), lighting,
 background, labels, polyhedra, lattice planes, hydrogen bonds, ellipsoids, vectors,
-measurements and the Atoms filter. A source file that is gone when saving is written as CIF
-(or XYZ without a cell) instead. Opening a project opens a new tab named after it. Settings
+measurements, the Atoms filter and the isosurfaces (field, levels, colors). Volumetric data
+travels in its source file; a second file the isosurfaces are colored by is kept too. A
+source file that is gone when saving is written as CIF (or XYZ without a cell) instead, or
+as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
 a project lacks or gets wrong keep their current value, with a note in the Log panel.
 
 ### Exporting images
@@ -231,6 +270,8 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 | ![TiO6 polyhedra](docs/images/polyhedra.png) TiO₆ polyhedra (`--style poly`) | ![Displacement ellipsoids](docs/images/ellipsoids.png) 50 % displacement ellipsoids (COD 7229365) |
 | ![Lattice planes](docs/images/lattice-planes.png) (1 1 1) and (1 -1 0) planes through bonds | ![Measurements](docs/images/measurements.png) Distance, angle and dihedral in rutile |
 | ![Magnetic moments](docs/images/magnetic-moments.png) Antiferromagnetic moments from a magnetic CIF | ![Phases](docs/images/phases.png) Rutile with a polyhedral rutile phase and a space-filling water molecule over it |
+| ![Bond charge in silicon](docs/images/isosurface-density.png) Translucent charge density isosurface of silicon, filling the boundary | ![Positive and negative lobes](docs/images/isosurface-lobes.png) Positive and negative lobes of a magnetization, cut at the boundary (`--style stick`) |
+| ![Colored isosurface](docs/images/isosurface-colored.png) A charge density isosurface colored by the magnetization (`--color-by magnetization`) | |
 
 ## Benchmarks
 
@@ -269,6 +310,21 @@ Reading large files (`cargo bench -p mergen3d-io`), 1,026,895 atoms:
 Writing the same structure as extended XYZ takes 283 ms. Opening a 1M-atom XYZ file in the
 app (read, build, GPU upload) takes about 0.2 s; the target is under 2 s.
 
+Volumetric data (synthetic charge densities written by
+`cargo run --release -p mergen3d-io --example synthetic_chgcar -- N CHGCAR [--spin]`):
+
+| Task | Grid | Time |
+|---|---|---|
+| Read a CHGCAR (491 MB) | 300³ | 0.40 s |
+| Read a spin-polarized CHGCAR (611 MB) | 256³ × 2 | 0.47 s |
+| Open a spin-polarized CHGCAR in the app (983 MB: read, bonds, GPU upload) | 300³ × 2 | about 1 s |
+| Recompute an isosurface (555,000–865,000 triangles) | 256³ | 12.4 ms (median) |
+| Recompute an isosurface filling 2×2×2 cells (7.6 million triangles) | 300³ | 135 ms |
+
+The targets were under 2 s to open a 300³ CHGCAR and under 30 ms to recompute a 256³
+isosurface. `cargo test --release -p mergen3d-io --test large_grids -- --ignored` and
+`cargo test --release -p mergen3d-render --test headless -- --ignored` measure them.
+
 Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x4320 PNG in
 5.3 s, 16384x9216 PNG in 18.4 s and EXR in 15.8 s.
 
@@ -277,13 +333,14 @@ Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x43
 ```
 crates/
   core/      data model: elements and color schemes, lattice, sites and atoms, symmetry
-             operations, bond search, display model (boundary, completion), undo history
+             operations, bond search, display model (boundary, completion), undo history,
+             volumetric grids
   symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
   geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
-             lattice planes, hydrogen bonds, measurements
+             lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference)
   io/        file formats, format detection, compression, ZIP archives (project files)
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
-             culling, ambient occlusion, shadows, TAA, picking, SDF labels
+             culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces
   app/       the mergen3d binary: window, egui UI, tabs, phases, projects, image export,
              benchmarks
 docs/images/       reference renders and window screenshots
@@ -306,7 +363,8 @@ answers stored in `tests/corpus/cod/spglib-reference.json`. Python and spglib ar
 to regenerate that file; [tests/corpus/cod/README.md](tests/corpus/cod/README.md) explains how.
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
-picking, selection rings, labels hidden behind atoms. They skip when no adapter exists,
+picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU
+reference. They skip when no adapter exists,
 unless `MERGEN3D_REQUIRE_GPU=1` is set.
 Use a software adapter with `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
 on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (lavapipe).

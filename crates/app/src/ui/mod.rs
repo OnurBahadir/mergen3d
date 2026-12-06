@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::export::{ExportOptions, MAX_SIDE};
+use crate::isosurfaces::{ColorSource, ColorVolume, FieldChoice, IsosurfaceStyle, VolumeInfo};
 use crate::logging::LogBuffer;
 use crate::measure::{MeasureKind, Measurement};
 use crate::palette::Palette;
@@ -167,6 +168,8 @@ pub enum Action {
     Open(PathBuf),
     /// Ask for a file name, then write the structure there.
     SaveAsDialog,
+    /// Save the structure's volumetric data as a CHGCAR, cube or XSF file.
+    SaveVolumeDialog,
     /// Save the shown tab as its project file, asking for one if it has
     /// none.
     SaveProject,
@@ -215,6 +218,18 @@ pub enum Action {
     EllipsoidsChanged,
     /// Vector arrows were turned on or off or restyled.
     VectorsChanged,
+    /// Isosurface levels, colors or options changed: compute them again.
+    IsosurfacesChanged,
+    /// Draw isosurfaces of this field, at its default level.
+    IsosurfaceField(FieldChoice),
+    /// Put the first isosurface level at the field's default.
+    DefaultIsosurfaceLevel,
+    /// Color isosurfaces by this, over the range seen on them.
+    IsosurfaceColoring(ColorSource),
+    /// Fit the isosurface colors' range to the values seen on them.
+    FitIsosurfaceColors,
+    /// Pick another file's volumetric data to color isosurfaces by.
+    OpenColorVolume,
     /// Measurements were removed, or shown or hidden.
     MeasurementsChanged,
     /// Select the drawn atoms that match.
@@ -334,6 +349,7 @@ struct OpenWindows {
     polyhedra: bool,
     planes: bool,
     vectors: bool,
+    isosurfaces: bool,
     measurements: bool,
     export: bool,
     about: bool,
@@ -481,6 +497,10 @@ document_view! {
     phases: Vec<PhaseRow>,
     first_phase_visible: bool,
     project_path: Option<PathBuf>,
+    isosurfaces: IsosurfaceStyle,
+    volume: Option<VolumeInfo>,
+    isosurface_triangles: u64,
+    color_volume: Option<ColorVolume>,
 }
 
 impl DocumentView {
@@ -557,6 +577,15 @@ pub struct UiState {
     /// Boundary as edited in the Boundary window.
     pub display_draft: DisplayOptions,
     built: SceneBuild,
+    /// Isosurfaces of the structure's volumetric data, as edited in the
+    /// Isosurfaces window.
+    pub isosurfaces: IsosurfaceStyle,
+    /// The structure's volumetric data, if any.
+    pub volume: Option<VolumeInfo>,
+    /// Triangles of the isosurfaces drawn.
+    pub isosurface_triangles: u64,
+    /// Another file's volumetric data the isosurfaces may be colored by.
+    pub color_volume: Option<ColorVolume>,
     /// The phases drawn over the first structure, if any, as edited in
     /// the Objects panel and the Phase window.
     pub phases: Vec<PhaseRow>,
@@ -684,6 +713,10 @@ impl UiState {
             phases: Vec::new(),
             first_phase_visible: true,
             project_path: None,
+            isosurfaces: IsosurfaceStyle::default(),
+            volume: None,
+            isosurface_triangles: 0,
+            color_volume: None,
             phase_draft: None,
             labels: LabelMode::Off,
             label_note: None,
@@ -750,6 +783,16 @@ impl UiState {
         };
         self.bond_draft = scene.bond_settings.clone();
         self.display_draft = scene.options;
+        (self.isosurfaces, self.volume) = match &scene.volume {
+            Some(volume) => {
+                let lattice = scene.structure.lattice;
+                let (style, info) = IsosurfaceStyle::for_volume(volume, lattice.as_ref());
+                (style, Some(info))
+            }
+            None => (IsosurfaceStyle::default(), None),
+        };
+        self.isosurface_triangles = 0;
+        self.color_volume = None;
         if let Some(n) = self.info.demo_supercell {
             self.supercell_input = n;
         }
@@ -812,6 +855,7 @@ impl UiState {
             "polyhedra" => w.polyhedra = true,
             "planes" => w.planes = true,
             "vectors" => w.vectors = true,
+            "isosurfaces" => w.isosurfaces = true,
             "measurements" => w.measurements = true,
             "orientation" => w.orientation = true,
             // The first phase over the first structure, once there is one.
@@ -1260,6 +1304,14 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         if ui.add(Button::new("Save Structure As...").shortcut_text("Ctrl+Shift+S")).clicked() {
             state.actions.push(Action::SaveAsDialog);
         }
+        let volume = state.volume.is_some();
+        if ui
+            .add_enabled(volume, Button::new("Save Volumetric Data As..."))
+            .on_disabled_hover_text("The open file has no volumetric data")
+            .clicked()
+        {
+            state.actions.push(Action::SaveVolumeDialog);
+        }
         ui.separator();
         if ui.button("Export Image...").clicked() {
             state.open_export();
@@ -1329,6 +1381,13 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         }
         if ui.button("Vectors...").clicked() {
             state.windows.vectors = true;
+        }
+        if ui
+            .add_enabled(state.volume.is_some(), Button::new("Isosurfaces..."))
+            .on_disabled_hover_text("Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid")
+            .clicked()
+        {
+            state.windows.isosurfaces = true;
         }
         if ui.button("Measurements...").clicked() {
             state.windows.measurements = true;
@@ -1732,6 +1791,9 @@ fn status_bar(ui: &mut Ui, state: &UiState) {
             if state.status.selected > 0 {
                 widgets::status_cell(ui, "Sel", &group_thousands(state.status.selected), true);
             }
+            if let Some(grid) = state.volume.as_ref().and_then(|v| v.stored_text()) {
+                widgets::status_cell(ui, "Grid", &grid, true);
+            }
             let frame = if state.status.fps > 0.0 {
                 format!("{:.0} FPS · {:.2} ms", state.status.fps, state.status.frame_ms)
             } else {
@@ -1788,7 +1850,7 @@ mod tests {
         assert!(!state.show_window("nothing"));
         let w = &state.windows;
         assert!(w.properties && w.boundary && w.bonds && w.polyhedra && w.planes);
-        assert!(w.orientation);
+        assert!(w.orientation && w.isosurfaces);
     }
 
     #[test]

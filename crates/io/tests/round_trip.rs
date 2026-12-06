@@ -33,7 +33,7 @@ proptest! {
 
     #[test]
     fn random_crystals_survive_every_format(s in crystal()) {
-        for format in Format::ALL {
+        for format in Format::WRITABLE {
             let text = write_string(std::slice::from_ref(&s), format).expect("writable");
             prop_assert_eq!(Format::sniff(&text), Some(format));
             let again = read_str(&text, format).expect("readable").structures.remove(0);
@@ -42,7 +42,8 @@ proptest! {
                 Format::Pdb => 1e-3,
                 Format::Mol => 1e-4,
                 Format::Cif => 1e-4,
-                Format::Poscar | Format::Xyz => 1e-8,
+                Format::Poscar | Format::Xyz | Format::Xsf => 1e-8,
+                Format::Cube => unreachable!("not writable alone"),
             };
             for (p, q) in s.atoms.positions().iter().zip(again.atoms.positions()) {
                 prop_assert!(p.distance(*q) < tolerance, "{}: {} vs {}", format, p, q);

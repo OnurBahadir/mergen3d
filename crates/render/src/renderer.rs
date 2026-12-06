@@ -1,5 +1,5 @@
 //! One frame of the 3D view: shadow map, G-buffer, ambient occlusion,
-//! lighting, translucent meshes and temporal resolve.
+//! lighting, translucent meshes and isosurfaces, and temporal resolve.
 
 use std::borrow::Cow;
 
@@ -12,6 +12,7 @@ use crate::cull::{
     ARGS_BONDS_FIRST, ARGS_BONDS_SECOND, ARGS_SPHERES_FIRST, ARGS_SPHERES_SECOND, CullPipelines,
     Culler,
 };
+use crate::isosurface::{GridValues, IsosurfaceSpec, Isosurfaces, SurfaceVertex, VolumeUpload};
 use crate::labels::{LabelLayer, LabelUniform};
 use crate::pick::Picked;
 use crate::scene::{
@@ -30,6 +31,7 @@ const COMMON: &str = include_str!("common.wgsl");
 const SHADING: &str = include_str!("shading.wgsl");
 const GEOMETRY: &str = include_str!("geometry.wgsl");
 const MESH: &str = include_str!("mesh.wgsl");
+const SURFACE: &str = include_str!("surface.wgsl");
 const AO: &str = include_str!("ao.wgsl");
 const LIGHTING: &str = include_str!("lighting.wgsl");
 const OIT: &str = include_str!("oit.wgsl");
@@ -41,7 +43,7 @@ const TAA: &str = include_str!("taa.wgsl");
 pub(crate) fn shader_sources(conservative_depth: bool) -> [(&'static str, String); 5] {
     let marker = "/*conservative depth*/";
     let attribute = if conservative_depth { "@early_depth_test(less_equal)" } else { "" };
-    let geometry = format!("{SHADING}\n{GEOMETRY}\n{MESH}");
+    let geometry = format!("{SHADING}\n{GEOMETRY}\n{MESH}\n{SURFACE}");
     let lighting = format!("{SHADING}\n{LIGHTING}");
     [
         ("geometry", geometry.as_str()),
@@ -98,6 +100,9 @@ struct Pipelines {
     bond_shadow: wgpu::RenderPipeline,
     mesh_shadow: wgpu::RenderPipeline,
     mesh_translucent: wgpu::RenderPipeline,
+    surface: wgpu::RenderPipeline,
+    surface_shadow: wgpu::RenderPipeline,
+    surface_translucent: wgpu::RenderPipeline,
     ao: wgpu::RenderPipeline,
     lighting: wgpu::RenderPipeline,
     translucent_composite: wgpu::RenderPipeline,
@@ -109,6 +114,8 @@ struct Pipelines {
 #[derive(Debug)]
 struct Layouts {
     geometry: wgpu::BindGroupLayout,
+    /// Group 1 of the isosurface pipelines.
+    surface: wgpu::BindGroupLayout,
     ao: wgpu::BindGroupLayout,
     lighting: wgpu::BindGroupLayout,
     translucency: wgpu::BindGroupLayout,
@@ -144,6 +151,7 @@ struct Bounds {
     lines: Extent,
     meshes: Extent,
     arrows: Extent,
+    surfaces: Extent,
     /// Largest unscaled sphere radius.
     max_radius: f32,
     /// Largest radius of ellipsoids and of spheres with a fixed radius.
@@ -239,6 +247,7 @@ pub struct Renderer {
     pixel_scale: f32,
     /// Background the label colors are chosen for, if not the one drawn.
     label_backdrop: Option<[u8; 3]>,
+    isosurfaces: Isosurfaces,
 }
 
 /// A rectangle of a larger image, as one tile of it is rendered: the
@@ -361,6 +370,7 @@ impl Renderer {
             window: None,
             pixel_scale: 1.0,
             label_backdrop: None,
+            isosurfaces: Isosurfaces::new(device),
         }
     }
 
@@ -499,6 +509,78 @@ impl Renderer {
         self.buffers.opaque_triangles + self.buffers.translucent_triangles
     }
 
+    /// Uploads the grid isosurfaces are made from (`None`: none), dropping
+    /// the surfaces and the color grid.
+    pub fn set_volume(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        volume: Option<&VolumeUpload>,
+    ) {
+        self.isosurfaces.set_volume(device, queue, volume);
+        self.bounds.surfaces = None;
+        self.invalidate();
+    }
+
+    /// Whether a grid is uploaded.
+    pub fn has_volume(&self) -> bool {
+        self.isosurfaces.has_volume()
+    }
+
+    /// Uploads a second grid over the same box (`None`: none), which
+    /// isosurfaces with a color map take their colors from. Takes effect
+    /// with the next [`set_isosurfaces`](Self::set_isosurfaces).
+    pub fn set_color_grid(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: Option<&GridValues>,
+    ) {
+        self.isosurfaces.set_color_grid(device, queue, grid);
+    }
+
+    /// Computes the isosurfaces of the grid and draws them from now on,
+    /// replacing those drawn; returns each one's triangle count. Waits for
+    /// the GPU.
+    pub fn set_isosurfaces(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surfaces: &[IsosurfaceSpec],
+    ) -> Vec<u32> {
+        let max = max_binding(device);
+        let counts =
+            self.isosurfaces.set_surfaces(device, queue, &self.layouts.surface, surfaces, max);
+        self.bounds.surfaces = self.isosurfaces.surfaces.iter().map(|s| s.extent).fold(None, union);
+        self.invalidate();
+        counts
+    }
+
+    /// Vertices of isosurface `index`, three per triangle, read back from
+    /// the GPU (for tests and export).
+    pub fn isosurface_vertices(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: usize,
+    ) -> Vec<SurfaceVertex> {
+        self.isosurfaces.read_vertices(device, queue, index)
+    }
+
+    fn has_surfaces(&self, opaque: bool) -> bool {
+        self.isosurfaces.surfaces.iter().any(|s| s.opaque == opaque && s.vertex_count > 0)
+    }
+
+    /// Draws the opaque or the translucent isosurfaces with the pipeline set.
+    fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, opaque: bool) {
+        for surface in &self.isosurfaces.surfaces {
+            if surface.opaque == opaque && surface.vertex_count > 0 {
+                pass.set_bind_group(1, &surface.bind, &[]);
+                pass.draw(0..surface.vertex_count, 0..1);
+            }
+        }
+    }
+
     /// Bind groups for the current buffers; starts the image over.
     fn rebind(&mut self, device: &wgpu::Device) {
         let (layout, b) = (&self.layouts.geometry, &self.buffers);
@@ -629,6 +711,7 @@ impl Renderer {
             + b.pies.size()
             + b.lines.size()
             + b.triangles.size()
+            + self.isosurfaces.gpu_bytes()
             + b.arrows.size()
             + self.camera_cull.gpu_bytes()
             + self.light_cull.gpu_bytes()
@@ -694,7 +777,8 @@ impl Renderer {
             && (s.show_atoms && b.sphere_count > 0
                 || s.show_bonds && !s.bond_lines && b.bond_count > 0
                 || s.show_meshes && b.opaque_triangles > 0
-                || s.show_arrows && b.arrow_count > 0);
+                || s.show_arrows && b.arrow_count > 0
+                || self.has_surfaces(true));
         let texel = 2.0 * light_extent / SHADOW_SIZE as f32;
         let bg = s.background.map(|c| srgb_to_linear(c) as f32);
         let geometry = [
@@ -776,7 +860,7 @@ impl Renderer {
         self.geometry_passes(device, queue, encoder, target);
         self.ao_pass(device, encoder, target);
         self.lighting_pass(device, encoder, target);
-        if s.show_meshes && self.buffers.translucent_triangles > 0 {
+        if s.show_meshes && self.buffers.translucent_triangles > 0 || self.has_surfaces(false) {
             self.translucent_passes(device, encoder, target);
         }
         self.taa_pass(device, encoder, target, history_in, history_out);
@@ -890,6 +974,10 @@ impl Renderer {
                 pass.set_pipeline(&self.pipelines.mesh_shadow);
                 pass.draw(0..b.opaque_triangles * 3, 0..1);
             }
+            if second && self.has_surfaces(true) {
+                pass.set_pipeline(&self.pipelines.surface_shadow);
+                self.draw_surfaces(&mut pass, true);
+            }
             if second && s.show_arrows && b.arrow_count > 0 {
                 pass.set_pipeline(&self.pipelines.arrow_shadow);
                 pass.draw(0..b.arrow_count * 6, 0..1);
@@ -972,6 +1060,10 @@ impl Renderer {
             if second && s.show_meshes && b.opaque_triangles > 0 {
                 pass.set_pipeline(&self.pipelines.mesh);
                 pass.draw(0..b.opaque_triangles * 3, 0..1);
+            }
+            if second && self.has_surfaces(true) {
+                pass.set_pipeline(&self.pipelines.surface);
+                self.draw_surfaces(&mut pass, true);
             }
             if second && s.show_arrows && b.arrow_count > 0 {
                 pass.set_pipeline(&self.pipelines.arrow);
@@ -1081,10 +1173,16 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipelines.mesh_translucent);
             pass.set_bind_group(0, &self.camera_bind, &[]);
-            let first = b.opaque_triangles * 3;
-            pass.draw(first..first + b.translucent_triangles * 3, 0..1);
+            if self.settings.show_meshes && b.translucent_triangles > 0 {
+                pass.set_pipeline(&self.pipelines.mesh_translucent);
+                let first = b.opaque_triangles * 3;
+                pass.draw(first..first + b.translucent_triangles * 3, 0..1);
+            }
+            if self.has_surfaces(false) {
+                pass.set_pipeline(&self.pipelines.surface_translucent);
+                self.draw_surfaces(&mut pass, false);
+            }
         }
         let view = wgpu::BindingResource::TextureView;
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1149,7 +1247,7 @@ impl Renderer {
 impl Bounds {
     /// Center and radius of a sphere around everything.
     fn sphere(&self) -> (Vec3, f32) {
-        [self.lines, self.meshes, self.arrows]
+        [self.lines, self.meshes, self.arrows, self.surfaces]
             .into_iter()
             .fold(self.spheres, union)
             .unwrap_or((Vec3::ZERO, 0.0))
@@ -1381,6 +1479,7 @@ impl Layouts {
             })
         };
         Self {
+            surface: crate::isosurface::draw_layout(device),
             geometry: layout(
                 "geometry",
                 &[
@@ -1451,6 +1550,11 @@ impl Pipelines {
             })
         };
         let geometry_layout = pipeline_layout("geometry", &layouts.geometry);
+        let surface_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("isosurfaces"),
+            bind_group_layouts: &[Some(&layouts.geometry), Some(&layouts.surface)],
+            immediate_size: 0,
+        });
         let target = |format| {
             Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })
         };
@@ -1565,7 +1669,37 @@ impl Pipelines {
                 &geometry,
                 ("vs_mesh", "fs_mesh_translucent"),
                 &translucent_targets(),
-                Some(wgpu::DepthStencilState { depth_write_enabled: Some(false), ..depth_state }),
+                Some(wgpu::DepthStencilState {
+                    depth_write_enabled: Some(false),
+                    ..depth_state.clone()
+                }),
+            ),
+            surface: make(
+                "isosurfaces",
+                &surface_layout,
+                &geometry,
+                ("vs_surface", "fs_surface"),
+                &gbuffer,
+                depth.clone(),
+            ),
+            surface_shadow: make(
+                "isosurface shadows",
+                &surface_layout,
+                &geometry,
+                ("vs_surface", "fs_surface_depth"),
+                &[],
+                depth.clone(),
+            ),
+            surface_translucent: make(
+                "translucent isosurfaces",
+                &surface_layout,
+                &geometry,
+                ("vs_surface", "fs_surface_translucent"),
+                &translucent_targets(),
+                Some(wgpu::DepthStencilState {
+                    depth_write_enabled: Some(false),
+                    ..depth_state.clone()
+                }),
             ),
             ao: fullscreen("ambient occlusion", &layouts.ao, &ao, "fs_ao", &[target(AO_FORMAT)]),
             lighting: fullscreen(
@@ -1655,8 +1789,9 @@ mod tests {
         {
             let culling = crate::cull::shader_sources(COMMON);
             let labels = crate::labels::shader_source();
+            let isosurfaces = crate::isosurface::shader_source();
             for (name, source) in
-                shader_sources(conservative).into_iter().chain(culling).chain([labels])
+                shader_sources(conservative).into_iter().chain(culling).chain([labels, isosurfaces])
             {
                 let module = naga::front::wgsl::parse_str(&source)
                     .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&source)));
@@ -1692,6 +1827,7 @@ mod tests {
             lines: extent(lines.iter().copied()),
             meshes: extent(mesh.iter().copied()),
             arrows: extent([Vec3::new(0.0, -7.0, 0.0)].into_iter()),
+            surfaces: None,
             max_radius: 1.5,
             max_fixed_radius: 0.0,
         };

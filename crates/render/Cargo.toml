@@ -1,6 +1,6 @@
 [package]
 name = "mergen3d-render"
-description = "MERGEN3D GPU renderer (wgpu): impostor atoms and bonds, picking, labels"
+description = "MERGEN3D GPU renderer (wgpu): impostor atoms and bonds, isosurfaces, picking, labels"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,8 @@ repository.workspace = true
 wgpu.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
+rayon.workspace = true
+half.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 ab_glyph.workspace = true
@@ -19,6 +21,9 @@ epaint_default_fonts.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
+# The marching cubes table and the CPU isosurfaces the GPU's are checked against.
+mergen3d-core.workspace = true
+mergen3d-geometry.workspace = true
 # Same version wgpu 30 uses internally; validates shaders without a GPU.
 naga = { version = "30", features = ["wgsl-in"] }
 

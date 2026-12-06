@@ -12,6 +12,7 @@ use mergen3d_render::{
 
 use crate::cli::Args;
 use crate::export::{self, ExportJob, Progress};
+use crate::isosurfaces::{self, ColorSource, IsosurfaceStyle};
 use crate::measure::{self, MeasureKind, Measurement};
 use crate::palette::Palette;
 use crate::phases::{Overlay, Phase, PhaseSettings, Placement};
@@ -113,6 +114,9 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     if let Some(range) = args.boundary {
         crate::app::apply_boundary(&mut scene, range);
     }
+    // Isosurfaces are of the first structure's data, also under phases.
+    let volume = scene.volume.clone();
+    let (volume_lattice, volume_boundary) = (scene.structure.lattice, scene.options.boundary);
     let mut phase_centers = Vec::new();
     if !args.phases.is_empty() {
         let mut phases = Vec::new();
@@ -189,6 +193,44 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     }
     if !triangles.is_empty() {
         renderer.set_triangles(&ctx.device, &ctx.queue, &triangles);
+    }
+    if let Some(volume) = &volume {
+        let lattice = volume_lattice.as_ref();
+        let (mut style, mut info) = IsosurfaceStyle::for_volume(volume, lattice);
+        let other =
+            isosurfaces::apply_args(&args.isosurfaces, volume, lattice, &mut style, &mut info)?;
+        if style.show {
+            let started = Instant::now();
+            let (dev, queue) = (&ctx.device, &ctx.queue);
+            let (fit, dims) =
+                isosurfaces::upload_volume(&mut renderer, dev, queue, volume, style.field);
+            info.stored = Some((fit, dims));
+            match (style.coloring.source, &other) {
+                (ColorSource::Field(c), _) => {
+                    isosurfaces::upload_color_grid(&mut renderer, dev, queue, volume, c);
+                }
+                (ColorSource::Other(c), Some(other)) => {
+                    isosurfaces::upload_color_grid(&mut renderer, dev, queue, &other.volume, c);
+                }
+                _ => {}
+            }
+            let uploaded = started.elapsed().as_secs_f64() * 1e3;
+            let grid = isosurfaces::grid_of(volume, dims);
+            let specs = isosurfaces::specs(&grid, &style, &info, &volume_boundary);
+            let started = Instant::now();
+            let counts = renderer.set_isosurfaces(dev, queue, &specs);
+            let first = started.elapsed().as_secs_f64() * 1e3;
+            let started = Instant::now();
+            renderer.set_isosurfaces(dev, queue, &specs);
+            let again = started.elapsed().as_secs_f64() * 1e3;
+            let triangles: u64 = counts.iter().map(|&c| u64::from(c)).sum();
+            println!(
+                "  isosurfaces: {} on a {} grid, {} triangles; uploaded in {uploaded:.0} ms, computed in {first:.1} ms (again: {again:.1} ms)",
+                specs.len(),
+                info.stored_text().unwrap_or_default(),
+                group_thousands(triangles as usize),
+            );
+        }
     }
     let measurements: Vec<Measurement> = args
         .measure

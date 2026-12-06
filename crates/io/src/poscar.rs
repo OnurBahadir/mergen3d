@@ -3,13 +3,34 @@
 use std::fmt::Write as _;
 
 use glam::DVec3;
-use mergen3d_core::{Column, ColumnData, Element, Lattice, Structure};
+use mergen3d_core::{Column, ColumnData, Element, Lattice, Structure, Volume};
 
 use crate::columns::SELECTIVE_DYNAMICS;
 use crate::text::{ElementSites, Lines, logical, one_line, real};
+use crate::volume::VaspKind;
 use crate::{Format, ReadError, WriteError};
 
 pub fn read(text: &str, warnings: &mut Vec<String>) -> Result<Vec<Structure>, ReadError> {
+    Ok(vec![read_parts(text, warnings)?.0])
+}
+
+/// The structure and, for CHGCAR-like files, the grids after it.
+pub fn read_with_grids(
+    text: &str,
+    kind: VaspKind,
+    warnings: &mut Vec<String>,
+) -> Result<(Structure, Option<Volume>), ReadError> {
+    let (structure, rest) = read_parts(text, warnings)?;
+    let Some(lattice) = structure.lattice else { return Ok((structure, None)) };
+    let volume = crate::volume::read_vasp_grids(rest, &lattice, kind, warnings)?;
+    Ok((structure, volume))
+}
+
+/// The structure and the text after its atom positions.
+fn read_parts<'a>(
+    text: &'a str,
+    warnings: &mut Vec<String>,
+) -> Result<(Structure, &'a str), ReadError> {
     let mut lines = Lines::new(text);
     let title = lines.expect("the title line")?.trim().to_owned();
 
@@ -99,6 +120,7 @@ pub fn read(text: &str, warnings: &mut Vec<String>) -> Result<Vec<Structure>, Re
         }
         trailing_labels.push(tokens.next().map(str::to_owned));
     }
+    let rest = lines.rest();
 
     let species = species(names, &counts, &title, &trailing_labels, warnings)?;
     let mut structure = Structure::crystal(title, lattice);
@@ -117,7 +139,7 @@ pub fn read(text: &str, warnings: &mut Vec<String>) -> Result<Vec<Structure>, Re
             data: ColumnData::Logical { width: 3, values: flags },
         });
     }
-    Ok(vec![structure])
+    Ok((structure, rest))
 }
 
 /// Species names from the VASP 5 line, else (VASP 4) from the title or the

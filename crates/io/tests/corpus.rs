@@ -55,7 +55,7 @@ fn corpus() -> &'static [(String, Structure)] {
 fn every_structure_survives_every_format() {
     let mut failures = String::new();
     for (key, structure) in corpus() {
-        for format in Format::ALL {
+        for format in Format::WRITABLE {
             if let Err(message) = round_trip(structure, format) {
                 let _ = writeln!(failures, "{key} via {format}: {message}");
             }
@@ -68,7 +68,7 @@ fn every_structure_survives_every_format() {
         "{} structures through {} formats; {partial} with partial occupancy; \
          largest {atoms} atoms",
         corpus().len(),
-        Format::ALL.len()
+        Format::WRITABLE.len()
     );
     assert!(failures.is_empty(), "{failures}");
 }
@@ -76,11 +76,11 @@ fn every_structure_survives_every_format() {
 fn round_trip(s: &Structure, format: Format) -> Result<(), String> {
     let partial = s.atoms.occupancies().iter().any(|&o| o < 1.0);
     let written = write_string(std::slice::from_ref(s), format);
-    if format == Format::Poscar && partial {
-        // POSCAR cannot hold partial occupancy and must say so.
+    if matches!(format, Format::Poscar | Format::Xsf) && partial {
+        // POSCAR and XSF cannot hold partial occupancy and must say so.
         return match written {
             Err(_) => Ok(()),
-            Ok(_) => Err("wrote partial occupancy to POSCAR".into()),
+            Ok(_) => Err(format!("wrote partial occupancy to {format}")),
         };
     }
     let text = written.map_err(|e| format!("writing: {e}"))?;
@@ -94,9 +94,10 @@ fn round_trip(s: &Structure, format: Format) -> Result<(), String> {
     }
     let (position_tolerance, occupancy_tolerance) = match format {
         Format::Cif => (1e-3, 1e-4),
-        Format::Poscar | Format::Xyz => (1e-6, 1e-6),
+        Format::Poscar | Format::Xyz | Format::Xsf => (1e-6, 1e-6),
         Format::Pdb => (1.5e-3, 5e-3),
         Format::Mol => (2e-4, f32::INFINITY),
+        Format::Cube => unreachable!("cube files are not written without a grid"),
     };
     let worst = s
         .atoms

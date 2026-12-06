@@ -97,6 +97,27 @@ pub fn objects(ui: &mut Ui, state: &mut UiState) {
                 state.actions.push(Action::VectorsChanged);
             }
             ui.end_row();
+            let grid = state.volume.is_some();
+            let response = widgets::check(ui, &mut state.isosurfaces.show, "Isosurfaces", grid);
+            let response = if grid {
+                response.on_hover_text("Surfaces of the volumetric data (Objects › Isosurfaces)")
+            } else {
+                response.on_disabled_hover_text(
+                    "The file has no grid: open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file",
+                )
+            };
+            if response.changed() {
+                state.actions.push(Action::IsosurfacesChanged);
+            }
+            if grid
+                && ui
+                    .small_button("Levels…")
+                    .on_hover_text("Levels, colors and fields of the isosurfaces")
+                    .clicked()
+            {
+                state.windows.isosurfaces = true;
+            }
+            ui.end_row();
         });
         ui.horizontal(|ui| {
             ui.label(caps("Labels", 10.0, TEXT_MUTED));
@@ -340,10 +361,17 @@ fn site_table(ui: &mut Ui, state: &mut UiState) {
             state.windows.measurements = true;
         }
     }
-    let row = widgets::table_row(ui, ROW_HEIGHT, None);
-    widgets::cell(ui, row, row.left() + SITE_COLUMNS[1], "Isosurfaces", TEXT_DISABLED);
-    let note = caps("phase 4", 9.5, TEXT_DISABLED);
-    widgets::cell_right(ui, row, row.right() - 12.0, note, TEXT_DISABLED);
+    if state.volume.is_some() {
+        let shown = state.isosurfaces.show && state.isosurfaces.levels.iter().any(|l| l.visible);
+        let triangles =
+            if shown { group_thousands(state.isosurface_triangles as usize) } else { "off".into() };
+        if link_row(ui, "isosurfaces_row", "Isosurfaces", &triangles)
+            .on_hover_text("Isosurfaces of the volumetric data: field, levels, colors (triangles)")
+            .clicked()
+        {
+            state.windows.isosurfaces = true;
+        }
+    }
 }
 
 /// A row of the objects table that opens a window: name and a count.

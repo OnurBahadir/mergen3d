@@ -1,10 +1,12 @@
-//! MERGEN3D geometry on atom positions: convex hulls and coordination
-//! polyhedra, lattice planes, hydrogen bonds and measurements. Positions are
-//! `f64` Cartesian Å; nothing here knows about drawing.
+//! MERGEN3D geometry on atom positions and grids: convex hulls and
+//! coordination polyhedra, lattice planes, hydrogen bonds, measurements and
+//! isosurfaces. Positions are `f64` Cartesian Å (isosurface vertices, made
+//! from `f32` grid values, are `f32`); nothing here knows about drawing.
 
 pub mod adp;
 pub mod hbond;
 pub mod hull;
+pub mod isosurface;
 pub mod measure;
 pub mod plane;
 pub mod polyhedron;
@@ -15,5 +17,6 @@ pub use adp::{
 };
 pub use hbond::{HydrogenBondCriteria, hydrogen_bonds, is_donor_or_acceptor};
 pub use hull::{Hull, HullTriangle, convex_hull};
+pub use isosurface::{CaseTable, IsoMesh, case_table, cells_in_box, isosurface};
 pub use plane::{d_spacing, lattice_plane, plane_normal};
 pub use polyhedron::Polyhedron;

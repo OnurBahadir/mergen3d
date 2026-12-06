@@ -1,7 +1,9 @@
 //! Project files (`.mergen`): a ZIP archive of `project.json`, which holds a
-//! tab's phases (placement, style, boundary, bond rules) and its view, and
-//! of the structure files the phases came from, byte for byte, so a project
-//! opens on any machine. Later versions add volumetric data (Phase 4).
+//! tab's phases (placement, style, boundary, bond rules) and its view
+//! (isosurfaces included), and of the files the phases came from, byte for
+//! byte, so a project opens on any machine: volumetric data travels in its
+//! CHGCAR, cube or XSF file, as does a second file the isosurfaces are
+//! colored by.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,10 +12,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result, bail};
 use mergen3d_core::demo::Cells;
 use mergen3d_core::display::{Boundary, Completion, DisplayOptions};
-use mergen3d_core::{BondRule, BondRules, Element, Structure};
-use mergen3d_io::Format;
+use mergen3d_core::{BondRule, BondRules, Element, Quantity, Structure, Volume};
+use mergen3d_io::{Format, VolumeFormat};
 use serde_json::{Value, json};
 
+use crate::isosurfaces::ColorVolume;
 use crate::phases::{Phase, PhaseSettings, Placement};
 use crate::scene::{self, AtomStyle, BondSettings, Scene};
 
@@ -21,8 +24,9 @@ use crate::scene::{self, AtomStyle, BondSettings, Scene};
 pub const EXTENSION: &str = "mergen";
 /// `format` of `project.json`.
 const FORMAT: &str = "mergen3d-project";
-/// Version of `project.json` this build writes and reads in full.
-pub const VERSION: u64 = 1;
+/// Version of `project.json` this build writes and reads in full: 2 adds
+/// isosurfaces and the file they are colored by.
+pub const VERSION: u64 = 2;
 const SETTINGS: &str = "project.json";
 
 /// Whether `path` names a project file.
@@ -43,6 +47,8 @@ pub enum Source {
         block: usize,
         bytes: Option<Arc<[u8]>>,
         structure: Arc<Structure>,
+        /// The file's volumetric data, kept with `structure` if need be.
+        volume: Option<Arc<Volume>>,
     },
 }
 
@@ -56,6 +62,7 @@ impl Source {
                 block: scene.block,
                 bytes: scene.bytes.clone(),
                 structure: scene.structure.clone(),
+                volume: scene.volume.clone(),
             },
         }
     }
@@ -89,6 +96,8 @@ impl ProjectPhase {
 pub struct Project {
     pub phases: Vec<ProjectPhase>,
     pub view: Value,
+    /// Another file's data the isosurfaces are colored by.
+    pub color_volume: Option<ColorVolume>,
 }
 
 /// A project as opened: its scenes built, with the saved boundaries and
@@ -105,6 +114,7 @@ pub struct OpenedRest {
     pub first_visible: bool,
     pub phases: Vec<Phase>,
     pub view: Value,
+    pub color_volume: Option<ColorVolume>,
     /// What could not be read as saved.
     pub notes: Vec<String>,
 }
@@ -118,7 +128,7 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
     for (k, phase) in project.phases.iter().enumerate() {
         let source = match &phase.source {
             Source::Demo(cells) => json!({ "demo": cells }),
-            Source::File { name, path: original, block, bytes, structure } => {
+            Source::File { name, path: original, block, bytes, structure, volume } => {
                 let kept = bytes
                     .as_deref()
                     .map(<[u8]>::to_vec)
@@ -126,20 +136,12 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
                 let (file_name, data, block) = match kept {
                     Some(data) => (name.clone(), data, *block),
                     None => {
-                        // The file is gone: keep the structure as shown.
-                        let format =
-                            if structure.lattice.is_some() { Format::Cif } else { Format::Xyz };
-                        let text =
-                            mergen3d_io::write_string(std::slice::from_ref(structure), format)
-                                .with_context(|| format!("could not write {name} as {format}"))?;
-                        notes.push(format!(
-                            "{name} could not be read again: it is kept as {format}"
-                        ));
-                        let stem = Path::new(name).file_stem().map_or_else(
-                            || "structure".to_owned(),
-                            |s| s.to_string_lossy().into_owned(),
-                        );
-                        (format!("{stem}.{}", format.extensions()[0]), text.into_bytes(), 0)
+                        // The file is gone: keep the structure (and its
+                        // data) as shown.
+                        let (file_name, text, note) =
+                            rewritten(name, structure, volume.as_deref())?;
+                        notes.push(note);
+                        (file_name, text.into_bytes(), 0)
                     }
                 };
                 // A file several phases came from is kept once.
@@ -164,12 +166,29 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
             "placement": placement_json(&phase.settings.placement),
         }));
     }
+    let mut color_volume = Value::Null;
+    if let Some(other) = &project.color_volume {
+        let name = other.name();
+        let kept =
+            other.bytes.as_deref().map(<[u8]>::to_vec).or_else(|| std::fs::read(&other.path).ok());
+        match kept {
+            Some(data) => {
+                let entry = format!("volumes/{name}");
+                files.push((entry.clone(), data));
+                color_volume = json!({ "file": entry, "path": other.path.display().to_string() });
+            }
+            None => notes.push(format!(
+                "{name} could not be read again: the isosurfaces are not colored by it in the project"
+            )),
+        }
+    }
     let settings = json!({
         "format": FORMAT,
         "version": VERSION,
         "app": concat!("MERGEN3D ", env!("CARGO_PKG_VERSION")),
         "phases": phases,
         "view": project.view,
+        "color_volume": color_volume,
     });
     let text = serde_json::to_string_pretty(&settings).context("could not write the settings")?;
     let mut entries: Vec<(&str, &[u8])> = vec![(SETTINGS, text.as_bytes())];
@@ -186,6 +205,42 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
         })
         .with_context(|| format!("could not write {}", path.display()))?;
     Ok(notes)
+}
+
+/// A file that can no longer be read, written again from what was read:
+/// its name in the project, its text and a note saying so.
+fn rewritten(
+    name: &str,
+    structure: &Arc<Structure>,
+    volume: Option<&Volume>,
+) -> Result<(String, String, String)> {
+    let stem = Path::new(name)
+        .file_stem()
+        .map_or_else(|| "structure".to_owned(), |s| s.to_string_lossy().into_owned());
+    if let Some(volume) = volume {
+        // VASP files say what their grid holds by name; XSF keeps the rest.
+        let vasp = match volume.quantity {
+            Quantity::ChargeDensity => Some("CHGCAR"),
+            Quantity::Potential => Some("LOCPOT"),
+            Quantity::Elf => Some("ELFCAR"),
+            Quantity::Orbital | Quantity::Other => None,
+        }
+        .filter(|_| structure.lattice.is_some() && volume.periodic);
+        let (file_name, format) = match vasp {
+            Some(file) => (file.to_owned(), VolumeFormat::Vasp),
+            None => (format!("{stem}.xsf"), VolumeFormat::Xsf),
+        };
+        if let Ok(text) = mergen3d_io::write_volume_string(structure, volume, 0, format) {
+            let note = format!("{name} could not be read again: it is kept as {}", format.name());
+            return Ok((file_name, text, note));
+        }
+    }
+    let format = if structure.lattice.is_some() { Format::Cif } else { Format::Xyz };
+    let text = mergen3d_io::write_string(std::slice::from_ref(structure), format)
+        .with_context(|| format!("could not write {name} as {format}"))?;
+    let lost = if volume.is_some() { ", without its volumetric data" } else { "" };
+    let note = format!("{name} could not be read again: it is kept as {format}{lost}");
+    Ok((format!("{stem}.{}", format.extensions()[0]), text, note))
 }
 
 /// Reads a project and builds its scenes.
@@ -255,15 +310,48 @@ pub fn open(path: &Path) -> Result<Opened> {
         scenes.push(Phase { scene, settings });
     }
     let first = scenes.remove(0);
+    let color_volume = read_color_volume(&root["color_volume"], &entries, &mut notes);
     Ok(Opened {
         first: first.scene,
         rest: OpenedRest {
             first_visible: first.settings.visible,
             phases: scenes,
             view: root["view"].clone(),
+            color_volume,
             notes,
         },
     })
+}
+
+/// The second file's data the isosurfaces are colored by, if the project
+/// keeps one.
+fn read_color_volume(
+    saved: &Value,
+    entries: &[mergen3d_io::zip::Entry],
+    notes: &mut Vec<String>,
+) -> Option<ColorVolume> {
+    let entry = saved["file"].as_str()?;
+    let path = saved["path"].as_str().map_or_else(|| PathBuf::from(entry), PathBuf::from);
+    let Some(data) = entries.iter().find(|e| e.name == entry) else {
+        notes.push(format!("{entry} is missing from the project"));
+        return None;
+    };
+    let read = mergen3d_io::read_bytes(data.data.clone(), Some(&path), None);
+    match read.map(|r| r.volume) {
+        Ok(Some(volume)) => Some(ColorVolume {
+            path,
+            volume: Arc::new(volume),
+            bytes: Some(Arc::from(data.data.as_slice())),
+        }),
+        Ok(None) => {
+            notes.push(format!("{entry} holds no volumetric data"));
+            None
+        }
+        Err(error) => {
+            notes.push(format!("{entry} could not be read: {error}"));
+            None
+        }
+    }
 }
 
 fn boundary_json(options: &DisplayOptions) -> Value {
@@ -439,6 +527,7 @@ mod tests {
                 ProjectPhase::of(&Scene::demo([2, 1, 1]), PhaseSettings::default()),
             ],
             view: json!({ "style": "space" }),
+            color_volume: None,
         };
         let saved = dir.join("both.mergen");
         assert!(write(&saved, &project).unwrap().is_empty());
@@ -466,6 +555,7 @@ mod tests {
         let again = Project {
             phases: vec![ProjectPhase::of(&opened.first, PhaseSettings::default())],
             view: Value::Null,
+            color_volume: None,
         };
         let dir = std::env::temp_dir().join(format!("mergen3d-project2-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -473,6 +563,79 @@ mod tests {
         assert!(write(&path, &again).unwrap().is_empty());
         assert_eq!(open(&path).unwrap().first.atom_count(), 6);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A small VASP file of a 3 Å cubic cell, its grid `n` points a side.
+    fn vasp_text(n: usize, value: impl Fn(usize) -> f64) -> String {
+        let mut text =
+            format!("Si\n1.0\n3 0 0\n0 3 0\n0 0 3\nSi\n1\nDirect\n0 0 0\n\n{n} {n} {n}\n");
+        for i in 0..n * n * n {
+            text.push_str(&format!(" {:.6}", value(i)));
+            if i % 5 == 4 {
+                text.push('\n');
+            }
+        }
+        text.push('\n');
+        text
+    }
+
+    #[test]
+    fn projects_keep_volumes_and_the_file_they_are_colored_by() {
+        let dir = std::env::temp_dir().join(format!("mergen3d-project4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chgcar = dir.join("CHGCAR");
+        let locpot = dir.join("LOCPOT");
+        std::fs::write(&chgcar, vasp_text(4, |i| 27.0 * i as f64)).unwrap();
+        std::fs::write(&locpot, vasp_text(3, |i| -(i as f64))).unwrap();
+        let scene = Scene::open(&chgcar).unwrap();
+        let volume = scene.volume.clone().unwrap();
+        let other = mergen3d_io::read_file(&locpot).unwrap().volume.unwrap();
+        assert_eq!(other.quantity, Quantity::Potential);
+        let color_volume =
+            ColorVolume { path: locpot.clone(), volume: Arc::new(other), bytes: None };
+        let project = Project {
+            phases: vec![ProjectPhase::of(&scene, PhaseSettings::default())],
+            view: json!({ "isosurfaces": { "show": true } }),
+            color_volume: Some(color_volume),
+        };
+        let path = dir.join("si.mergen");
+        assert!(write(&path, &project).unwrap().is_empty());
+        std::fs::remove_file(&chgcar).unwrap();
+        std::fs::remove_file(&locpot).unwrap();
+        let opened = open(&path).unwrap();
+        let back = opened.first.volume.as_deref().unwrap();
+        assert_eq!(back.dims, [4; 3]);
+        assert_eq!(back.fields[0].values, volume.fields[0].values);
+        let rest = &opened.rest;
+        assert!(rest.notes.is_empty(), "{:?}", rest.notes);
+        let colors = rest.color_volume.as_ref().unwrap();
+        assert_eq!((colors.name(), colors.volume.dims), ("LOCPOT".to_owned(), [3; 3]));
+        assert_eq!(colors.volume.quantity, Quantity::Potential);
+        assert!(colors.bytes.is_some());
+        assert_eq!(rest.view["isosurfaces"]["show"], true);
+
+        // Files gone before saving: the data is written again from what was
+        // read; the coloring file is left out, with notes.
+        let gone = Project {
+            phases: vec![ProjectPhase::of(&scene, PhaseSettings::default())],
+            view: Value::Null,
+            color_volume: Some(ColorVolume {
+                path: locpot,
+                volume: colors.volume.clone(),
+                bytes: None,
+            }),
+        };
+        let notes = write(&path, &gone).unwrap();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].contains("VASP CHGCAR"), "{notes:?}");
+        let opened = open(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let back = opened.first.volume.as_deref().unwrap();
+        assert_eq!((back.quantity, back.dims), (Quantity::ChargeDensity, [4; 3]));
+        for (a, b) in back.fields[0].values.iter().zip(&volume.fields[0].values) {
+            assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{a} vs {b}");
+        }
+        assert!(opened.rest.color_volume.is_none());
     }
 
     #[test]
@@ -494,6 +657,7 @@ mod tests {
         let project = Project {
             phases: vec![ProjectPhase::of(&scene, PhaseSettings::default())],
             view: Value::Null,
+            color_volume: None,
         };
         let notes = write(&path, &project).unwrap();
         assert_eq!(notes.len(), 1, "{notes:?}");

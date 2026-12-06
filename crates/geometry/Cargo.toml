@@ -1,6 +1,6 @@
 [package]
 name = "mergen3d-geometry"
-description = "MERGEN3D geometry: convex hulls, coordination polyhedra, lattice planes, hydrogen bonds, measurements"
+description = "MERGEN3D geometry: convex hulls, coordination polyhedra, lattice planes, hydrogen bonds, measurements, marching cubes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

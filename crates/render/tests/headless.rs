@@ -899,3 +899,266 @@ fn larger_images_draw_pixel_sizes_larger() {
     assert!((2..=4).contains(&thin), "{thin} rows");
     assert!((3 * thin - 2..=3 * thin + 2).contains(&thick), "{thin} rows, then {thick}");
 }
+
+// Isosurfaces.
+
+use glam::DVec3;
+use mergen3d_core::{Field, Quantity, Volume};
+use mergen3d_geometry::{case_table, cells_in_box, isosurface};
+use mergen3d_render::{ColorMap, GridValues, IsosurfaceSpec, SurfaceVertex, VolumeUpload};
+
+const YELLOW: [u8; 4] = [235, 200, 40, 255];
+
+/// A grid of `n` points a side over `size` Å around the origin; `periodic`
+/// grids hold i/n of the box, others i/(n − 1).
+fn volume(n: usize, size: f64, periodic: bool, f: impl Fn(DVec3) -> f32) -> Volume {
+    let edges = [DVec3::X * size, DVec3::Y * size, DVec3::Z * size];
+    let origin = DVec3::splat(-0.5 * size);
+    let span = if periodic { n as f64 } else { (n - 1) as f64 };
+    let mut values = Vec::with_capacity(n * n * n);
+    for k in 0..n {
+        for j in 0..n {
+            for i in 0..n {
+                let frac = DVec3::new(i as f64, j as f64, k as f64) / span;
+                values.push(f(origin + frac * size));
+            }
+        }
+    }
+    let fields = vec![Field { name: "test".into(), values }];
+    Volume::new(Quantity::Other, [n; 3], origin, edges, periodic, fields).unwrap()
+}
+
+fn upload<'a>(volume: &'a Volume, table: &'a [u32], half: bool) -> VolumeUpload<'a> {
+    VolumeUpload {
+        grid: GridValues {
+            dims: volume.dims,
+            values: &volume.fields[0].values,
+            periodic: volume.periodic,
+            half,
+        },
+        origin: volume.origin.as_vec3(),
+        steps: volume.steps().map(|s| s.as_vec3()),
+        table,
+    }
+}
+
+fn spec(cells: [std::ops::Range<i64>; 3], color: [u8; 4]) -> IsosurfaceSpec {
+    IsosurfaceSpec {
+        level: 0.0,
+        negate: false,
+        color,
+        cells: cells.map(|r| [r.start, r.end]),
+        clip: None,
+        color_map: None,
+    }
+}
+
+/// A rippled sphere of radius about 1.2 Å.
+fn blob(p: DVec3) -> f32 {
+    (1.2 - p.length() + 0.15 * (5.0 * p.x).sin() * (4.0 * p.y).sin() * (3.0 * p.z).sin()) as f32
+}
+
+fn area(vertices: &[SurfaceVertex]) -> f64 {
+    vertices
+        .chunks(3)
+        .map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|v| Vec3::from_array(v.position).as_dvec3());
+            0.5 * (b - a).cross(c - a).length()
+        })
+        .sum()
+}
+
+#[test]
+fn isosurfaces_match_the_cpu_reference() {
+    let Some(ctx) = context() else { return };
+    let table = case_table().words();
+    let grid = volume(33, 4.0, false, blob);
+    let cells = cells_in_box(&grid, DVec3::ZERO, DVec3::ONE);
+    let mut renderer = Renderer::new(&ctx.device);
+    renderer.set_volume(&ctx.device, &ctx.queue, Some(&upload(&grid, &table, false)));
+    for negate in [false, true] {
+        let level = if negate { -0.3 } else { 0.1 };
+        let cpu = isosurface(&grid, 0, level, negate, cells.clone());
+        let wanted = IsosurfaceSpec { level, negate, ..spec(cells.clone(), YELLOW) };
+        let counts = renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[wanted]);
+        assert_eq!(counts, [cpu.triangle_count() as u32], "negate {negate}");
+        let gpu = renderer.isosurface_vertices(&ctx.device, &ctx.queue, 0);
+        assert_eq!(gpu.len(), cpu.positions.len());
+        let (a, b) = (area(&gpu), cpu.area());
+        assert!((a - b).abs() < 1e-4 * b, "area {a} vs {b}");
+        let sum =
+            |v: &mut dyn Iterator<Item = Vec3>| v.fold(glam::DVec3::ZERO, |s, p| s + p.as_dvec3());
+        let gpu_center = sum(&mut gpu.iter().map(|v| Vec3::from_array(v.position)));
+        let cpu_center = sum(&mut cpu.positions.iter().copied());
+        assert!(gpu_center.distance(cpu_center) < 1e-3, "{gpu_center} vs {cpu_center}");
+        let gpu_normals = sum(&mut gpu.iter().map(|v| Vec3::from_array(v.normal)));
+        let cpu_normals = sum(&mut cpu.normals.iter().copied());
+        assert!(gpu_normals.distance(cpu_normals) < 1e-2, "{gpu_normals} vs {cpu_normals}");
+        assert!(gpu.iter().all(|v| v.color == u32::from_le_bytes(YELLOW)));
+    }
+    // Half floats move the surface a little.
+    renderer.set_volume(&ctx.device, &ctx.queue, Some(&upload(&grid, &table, true)));
+    let counts = renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[spec(cells.clone(), YELLOW)]);
+    let full = isosurface(&grid, 0, 0.0, false, cells).triangle_count() as f64;
+    assert!((f64::from(counts[0]) - full).abs() < 0.02 * full, "{counts:?} vs {full}");
+    // Without a grid there is nothing to draw.
+    renderer.set_volume(&ctx.device, &ctx.queue, None);
+    let none =
+        renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[spec([0..1, 0..1, 0..1], YELLOW)]);
+    assert_eq!(none, [0]);
+}
+
+#[test]
+fn periodic_isosurfaces_tile_and_grow_their_buffers() {
+    let Some(ctx) = context() else { return };
+    let table = case_table().words();
+    let tau = std::f64::consts::TAU;
+    let wave = |p: DVec3| {
+        let f = p / 3.0 + DVec3::splat(0.5);
+        ((tau * f.x).sin() * (tau * 2.0 * f.y).cos() + (tau * (f.z + f.x)).cos() * 0.7) as f32
+    };
+    let grid = volume(12, 3.0, true, wave);
+    let one = isosurface(&grid, 0, 0.2, false, [0..12, 0..12, 0..12]).triangle_count() as u32;
+    let mut renderer = Renderer::new(&ctx.device);
+    renderer.set_volume(&ctx.device, &ctx.queue, Some(&upload(&grid, &table, false)));
+    // 27 images: far more than the first guess of room.
+    let tiled = IsosurfaceSpec { level: 0.2, ..spec([-12..24, -12..24, -12..24], YELLOW) };
+    let small = IsosurfaceSpec { level: 0.2, ..spec([0..12, 0..12, 0..12], YELLOW) };
+    let counts = renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[small.clone(), tiled.clone()]);
+    assert_eq!(counts, [one, 27 * one]);
+    // Again, in the buffers now large enough, and in the other order.
+    let counts = renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[tiled, small]);
+    assert_eq!(counts, [27 * one, one]);
+}
+
+fn surface_frame(
+    ctx: &GpuContext,
+    spheres: &[SphereInstance],
+    grid: &Volume,
+    color_grid: Option<&Volume>,
+    surfaces: &[IsosurfaceSpec],
+) -> Frame {
+    let table = case_table().words();
+    let target = ViewportTarget::new(&ctx.device, SIZE, SIZE);
+    let mut renderer = Renderer::new(&ctx.device);
+    renderer.set_settings(plain(Lighting::Classic));
+    renderer.set_scene(&ctx.device, &ctx.queue, &atoms(spheres));
+    renderer.set_volume(&ctx.device, &ctx.queue, Some(&upload(grid, &table, false)));
+    if let Some(color) = color_grid {
+        let values = GridValues {
+            dims: color.dims,
+            values: &color.fields[0].values,
+            periodic: color.periodic,
+            half: false,
+        };
+        renderer.set_color_grid(&ctx.device, &ctx.queue, Some(&values));
+    }
+    let counts = renderer.set_isosurfaces(&ctx.device, &ctx.queue, surfaces);
+    assert!(counts.iter().all(|&n| n > 0), "{counts:?}");
+    let camera = framed_camera(Projection::Perspective);
+    let mut encoder = ctx.device.create_command_encoder(&Default::default());
+    renderer.render(&ctx.device, &ctx.queue, &mut encoder, &target, &camera);
+    ctx.queue.submit([encoder.finish()]);
+    Frame {
+        pixels: target.read_rgba8(&ctx.device, &ctx.queue),
+        ids: target.read_ids(&ctx.device, &ctx.queue),
+    }
+}
+
+fn luma([r, g, b]: [u8; 3]) -> u32 {
+    2 * u32::from(r) + 5 * u32::from(g) + u32::from(b)
+}
+
+#[test]
+fn isosurfaces_are_lit_cut_and_blended() {
+    let Some(ctx) = context() else { return };
+    let sphere = |p: DVec3| (1.2 - p.length()) as f32;
+    let grid = volume(33, 4.0, false, sphere);
+    let all = cells_in_box(&grid, DVec3::ZERO, DVec3::ONE);
+    let opaque = spec(all.clone(), YELLOW);
+    let frame = surface_frame(&ctx, &[], &grid, None, std::slice::from_ref(&opaque));
+    let [r, g, b] = frame.center();
+    assert!(r > 120 && g > 100 && b < 80, "yellow in the middle: {:?}", frame.center());
+    assert!(frame.ids.iter().all(|&id| id == 0), "isosurfaces are not picked");
+    // Lit from the upper left, in front: normals point out.
+    let (q, m) = (SIZE / 2 - 14, SIZE / 2 + 14);
+    assert!(
+        luma(frame.rgb(q, q)) > luma(frame.rgb(m, m)) + 40,
+        "{:?} vs {:?}",
+        frame.rgb(q, q),
+        frame.rgb(m, m)
+    );
+
+    // Cut at the middle of the box: the right half is gone; the inside
+    // shows on the cut.
+    let clipped =
+        IsosurfaceSpec { clip: Some([Vec3::ZERO, Vec3::new(0.5, 1.0, 1.0)]), ..opaque.clone() };
+    let frame = surface_frame(&ctx, &[], &grid, None, &[clipped]);
+    assert_near(frame.rgb(SIZE / 2 + 12, SIZE / 2), BACKGROUND);
+    assert!(luma(frame.rgb(SIZE / 2 - 12, SIZE / 2)) > luma(BACKGROUND) + 100);
+
+    // A translucent surface tints the atom inside it, which stays clickable.
+    let spheres = [SphereInstance::new(Vec3::ZERO, 0.6, BLUE)];
+    let alone = render(
+        &ctx,
+        &atoms(&spheres),
+        &framed_camera(Projection::Perspective),
+        plain(Lighting::Classic),
+    );
+    let glass = spec(all.clone(), [235, 200, 40, 110]);
+    let frame = surface_frame(&ctx, &spheres, &grid, None, &[glass]);
+    assert_eq!(frame.id(SIZE / 2, SIZE / 2), 1);
+    let ([r, g, _], [r0, g0, _]) = (frame.center(), alone.center());
+    assert!(r > r0 + 30 && g > g0 + 30, "{:?} over {:?}", frame.center(), alone.center());
+
+    // Colored by a second grid holding x: red on the left, blue on the right.
+    let x = volume(9, 4.0, false, |p| p.x as f32);
+    let mut colors = [0u32; 256];
+    for (k, c) in colors.iter_mut().enumerate() {
+        *c = u32::from_le_bytes(if k < 128 { [230, 40, 40, 255] } else { [40, 60, 230, 255] });
+    }
+    let mapped =
+        IsosurfaceSpec { color_map: Some(ColorMap { range: [-1.2, 1.2], colors }), ..opaque };
+    let frame = surface_frame(&ctx, &[], &grid, Some(&x), &[mapped]);
+    let (left, right) = (frame.rgb(SIZE / 2 - 12, SIZE / 2), frame.rgb(SIZE / 2 + 12, SIZE / 2));
+    assert!(is_reddish(left) && is_bluish(right), "{left:?} {right:?}");
+}
+
+#[test]
+#[ignore = "a 256³ grid; run in release with --ignored --nocapture"]
+fn isosurfaces_of_a_256_cubed_grid_recompute_in_under_30_ms() {
+    let Some(ctx) = context() else { return };
+    let table = case_table().words();
+    let (_, grid) = mergen3d_core::demo::perovskite_density(256, false);
+    let cells = cells_in_box(&grid, DVec3::ZERO, DVec3::ONE);
+    let mut renderer = Renderer::new(&ctx.device);
+    let started = std::time::Instant::now();
+    renderer.set_volume(&ctx.device, &ctx.queue, Some(&upload(&grid, &table, false)));
+    let uploaded = started.elapsed().as_secs_f64() * 1e3;
+    let at = |level: f32| IsosurfaceSpec { level, ..spec(cells.clone(), YELLOW) };
+    // Pipelines and buffers made once, as when the window opens.
+    renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[at(0.1)]);
+    // A slider dragged up and down a logarithmic scale.
+    let levels = [0.05, 0.07, 0.1, 0.15, 0.2, 0.3, 0.45, 0.7, 1.0, 0.6, 0.25, 0.08];
+    let mut times = Vec::new();
+    let mut triangles = Vec::new();
+    for level in levels {
+        let started = std::time::Instant::now();
+        let counts = renderer.set_isosurfaces(&ctx.device, &ctx.queue, &[at(level)]);
+        times.push(started.elapsed().as_secs_f64() * 1e3);
+        triangles.push(counts[0]);
+    }
+    let mut sorted = times.clone();
+    sorted.sort_by(f64::total_cmp);
+    let median = sorted[sorted.len() / 2];
+    println!(
+        "256³ grid uploaded in {uploaded:.0} ms; recomputed in {median:.1} ms (median), {:.1} ms at most; {}–{} triangles",
+        sorted[sorted.len() - 1],
+        triangles.iter().min().unwrap(),
+        triangles.iter().max().unwrap()
+    );
+    assert!(triangles.iter().all(|&t| t > 1000));
+    if !cfg!(debug_assertions) {
+        assert!(median < 30.0, "median {median:.1} ms");
+    }
+}

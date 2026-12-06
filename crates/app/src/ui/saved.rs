@@ -1,6 +1,6 @@
 //! The view settings a project file keeps (see [`crate::project`]): camera,
-//! style, colors, lighting, objects and measurements. What a file lacks or
-//! gets wrong keeps its current value.
+//! style, colors, lighting, objects, isosurfaces and measurements. What a
+//! file lacks or gets wrong keeps its current value.
 
 use glam::{DVec3, Vec3};
 use mergen3d_core::{ColorScheme, Element};
@@ -8,6 +8,7 @@ use mergen3d_render::{Lighting, Projection};
 use serde_json::{Value, json};
 
 use super::{LabelMode, Shading, UiState};
+use crate::isosurfaces::{ColorSource, FieldChoice, Gradient, IsoLevel, field_named};
 use crate::measure::{AtomImage, MeasureKind, Measurement};
 use crate::planes::LatticePlane;
 use crate::project::{color_from, color_hex, numbers};
@@ -130,7 +131,113 @@ impl UiState {
             "manual_vectors": manual,
             "measurements": measurements,
             "atoms_filter": self.atoms.filter,
+            "isosurfaces": self.isosurfaces_json(),
         })
+    }
+
+    /// The isosurface settings, fields by name.
+    fn isosurfaces_json(&self) -> Value {
+        let Some(info) = &self.volume else { return Value::Null };
+        let name =
+            |c: FieldChoice| info.choices.iter().find(|(f, _)| *f == c).map(|(_, n)| n.clone());
+        let style = &self.isosurfaces;
+        let levels: Vec<Value> = style
+            .levels
+            .iter()
+            .map(|l| {
+                json!({
+                    "level": l.level,
+                    "color": color_hex(l.color),
+                    "negative": color_hex(l.negative),
+                    "opacity": l.opacity,
+                    "visible": l.visible,
+                })
+            })
+            .collect();
+        let coloring = &style.coloring;
+        let color_by = match coloring.source {
+            ColorSource::Levels => Value::Null,
+            ColorSource::Field(c) => json!({ "field": name(c) }),
+            ColorSource::Other(c) => {
+                let field = self.color_volume.as_ref().map(|o| c.name(&o.volume));
+                json!({ "other": field })
+            }
+        };
+        json!({
+            "show": style.show,
+            "field": name(style.field),
+            "levels": levels,
+            "both_signs": style.both_signs,
+            "follow_boundary": style.follow_boundary,
+            "color_by": color_by,
+            "color_scale": coloring.gradient.key(),
+            "color_range": coloring.range,
+        })
+    }
+
+    /// Takes saved isosurface settings, finding fields by name; the field
+    /// drawn may change, so what the window shows about it must be
+    /// recomputed.
+    fn apply_isosurfaces(&mut self, saved: &Value, notes: &mut Vec<String>) {
+        let Some(info) = &self.volume else { return };
+        if !saved.is_object() {
+            return;
+        }
+        let float = |v: &Value| v.as_f64().filter(|x| x.is_finite()).map(|x| x as f32);
+        let find = |name: &str| info.choices.iter().find(|(_, n)| n == name).map(|(c, _)| *c);
+        let style = &mut self.isosurfaces;
+        if let Some(name) = saved["field"].as_str() {
+            match find(name) {
+                Some(field) => style.field = field,
+                None => notes.push(format!("the data has no field {name:?} to draw")),
+            }
+        }
+        if let Some(b) = saved["show"].as_bool() {
+            style.show = b;
+        }
+        if let Some(levels) = saved["levels"].as_array() {
+            style.levels = levels
+                .iter()
+                .enumerate()
+                .filter_map(|(i, l)| {
+                    let mut level = IsoLevel::new(float(&l["level"])?, i);
+                    level.color = color_from(&l["color"]).unwrap_or(level.color);
+                    level.negative = color_from(&l["negative"]).unwrap_or(level.negative);
+                    level.opacity =
+                        float(&l["opacity"]).map_or(level.opacity, |o| o.clamp(0.0, 1.0));
+                    level.visible = l["visible"].as_bool().unwrap_or(true);
+                    Some(level)
+                })
+                .collect();
+        }
+        for (field, key) in
+            [(&mut style.both_signs, "both_signs"), (&mut style.follow_boundary, "follow_boundary")]
+        {
+            if let Some(b) = saved[key].as_bool() {
+                *field = b;
+            }
+        }
+        let coloring = &mut style.coloring;
+        if let Some(gradient) = saved["color_scale"].as_str().and_then(Gradient::named) {
+            coloring.gradient = gradient;
+        }
+        if let Some([lo, hi]) = numbers::<2>(&saved["color_range"]).map(|r| r.map(|x| x as f32))
+            && lo < hi
+        {
+            coloring.range = [lo, hi];
+        }
+        let color_by = &saved["color_by"];
+        coloring.source = if let Some(name) = color_by["field"].as_str() {
+            find(name).map_or(ColorSource::Levels, ColorSource::Field)
+        } else if let Some(name) = color_by["other"].as_str() {
+            let other = self.color_volume.as_ref().and_then(|o| field_named(&o.volume, name));
+            if other.is_none() {
+                notes.push(format!("the isosurfaces' colors from {name:?} were left out"));
+            }
+            other.map_or(ColorSource::Levels, ColorSource::Other)
+        } else {
+            ColorSource::Levels
+        };
     }
 
     /// Takes the view settings of a project file for the shown structure,
@@ -342,6 +449,7 @@ impl UiState {
         if let Some(filter) = view["atoms_filter"].as_str() {
             self.atoms.set_filter(filter);
         }
+        self.apply_isosurfaces(&view["isosurfaces"], notes);
     }
 }
 
@@ -392,5 +500,71 @@ mod tests {
         small.apply_project_view(&view, 1, &mut notes);
         assert!(small.measurements.is_empty() && small.manual_vectors.is_empty());
         assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn isosurfaces_round_trip_by_field_name() {
+        use crate::isosurfaces::{self, ColorVolume, IsosurfaceStyle};
+        use mergen3d_core::{Field, Quantity, Volume};
+        use std::sync::Arc;
+        let volume = |names: &[&str], quantity| {
+            let edges = [DVec3::X * 3.0, DVec3::Y * 3.0, DVec3::Z * 3.0];
+            let values: Vec<f32> = (0..8).map(|i| i as f32).collect();
+            let fields =
+                names.iter().map(|n| Field { name: (*n).into(), values: values.clone() }).collect();
+            Volume::new(quantity, [2; 3], DVec3::ZERO, edges, true, fields).unwrap()
+        };
+        let density = volume(&["total", "magnetization"], Quantity::ChargeDensity);
+        let potential = volume(&["potential"], Quantity::Potential);
+        let new = || {
+            let mut ui =
+                UiState::new(egui::TextureId::default(), LogBuffer::default(), String::new());
+            let (style, info) = IsosurfaceStyle::for_volume(&density, None);
+            (ui.isosurfaces, ui.volume) = (style, Some(info));
+            ui.color_volume = Some(ColorVolume {
+                path: "LOCPOT".into(),
+                volume: Arc::new(potential.clone()),
+                bytes: None,
+            });
+            ui
+        };
+        let mut ui = new();
+        let style = &mut ui.isosurfaces;
+        style.field = FieldChoice::SpinDown;
+        style.levels = vec![IsoLevel::new(0.5, 0), IsoLevel::new(2.0, 1)];
+        style.levels[1].visible = false;
+        style.levels[1].opacity = 1.0;
+        style.follow_boundary = false;
+        style.coloring.source = ColorSource::Other(FieldChoice::Stored(0));
+        style.coloring.gradient = Gradient::Heat;
+        style.coloring.range = [-3.0, 0.5];
+        let view = ui.project_view();
+        assert_eq!(view["isosurfaces"]["field"], "spin down");
+        assert_eq!(view["isosurfaces"]["color_by"]["other"], "potential");
+
+        let mut back = new();
+        let mut notes = Vec::new();
+        back.apply_project_view(&view, 1, &mut notes);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(back.isosurfaces, ui.isosurfaces);
+
+        // Colors by a field of the same data; a field the data lacks is noted.
+        ui.isosurfaces.coloring.source = ColorSource::Field(FieldChoice::Stored(1));
+        let mut view = ui.project_view();
+        let mut back = new();
+        back.apply_project_view(&view, 1, &mut notes);
+        assert_eq!(back.isosurfaces.coloring.source, ui.isosurfaces.coloring.source);
+        view["isosurfaces"]["field"] = json!("ELF");
+        back.color_volume = None;
+        view["isosurfaces"]["color_by"] = json!({ "other": "potential" });
+        back.apply_project_view(&view, 1, &mut notes);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert_eq!(back.isosurfaces.coloring.source, ColorSource::Levels);
+        // Without data, nothing is saved or taken.
+        let mut plain =
+            UiState::new(egui::TextureId::default(), LogBuffer::default(), String::new());
+        assert!(plain.project_view()["isosurfaces"].is_null());
+        plain.apply_project_view(&view, 1, &mut notes);
+        assert_eq!(plain.isosurfaces, isosurfaces::IsosurfaceStyle::default());
     }
 }

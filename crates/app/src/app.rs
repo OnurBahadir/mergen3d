@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use egui_dock::DockState;
 use glam::{DVec3, Vec3};
-use mergen3d_io::{Compression, Format};
+use mergen3d_core::Volume;
+use mergen3d_io::{Compression, Format, VolumeFormat};
 use mergen3d_render::{
     Picked, Picker, Renderer, SphereInstance, ViewportTarget, pick_adapter, read_texture_rgba8,
     request_device,
@@ -23,6 +24,7 @@ use winit::window::{Window, WindowId};
 use crate::bench::{BENCH_YAW_STEP, FrameStats, WARMUP_FRAMES, save_png};
 use crate::cli::Args;
 use crate::export::{self, ExportJob, Progress};
+use crate::isosurfaces::{self, ColorSource, ColorVolume, FieldChoice, VolumeInfo};
 use crate::logging::LogBuffer;
 use crate::picking::{PickRouter, Routed};
 use mergen3d_geometry::probability_scale;
@@ -84,6 +86,12 @@ enum JobResult {
     PhaseRebuilt {
         built: Box<Built>,
         phase: usize,
+        generation: u64,
+    },
+    /// Another file's volumetric data, to color the isosurfaces of the
+    /// scene shown as `generation` by.
+    ColorVolumeOpened {
+        result: Result<(PathBuf, Volume)>,
         generation: u64,
     },
 }
@@ -252,6 +260,10 @@ struct Running {
     export: Option<ExportJob>,
     /// A finished image being written to its file.
     export_write: Option<mpsc::Receiver<Result<PathBuf>>>,
+    /// The volume and field whose grid the GPU holds for isosurfaces.
+    uploaded_volume: Option<(Arc<Volume>, FieldChoice)>,
+    /// The volume and field whose grid the GPU colors isosurfaces by.
+    uploaded_color: Option<(Arc<Volume>, FieldChoice)>,
 }
 
 /// Rendering an image takes at most this long a frame, so the window stays
@@ -420,9 +432,12 @@ impl Running {
             next_repaint: None,
             export: None,
             export_write: None,
+            uploaded_volume: None,
+            uploaded_color: None,
         };
         running.ui.labels = args.labels;
         running.show_scene();
+        running.apply_isosurface_args(&args.isosurfaces);
         if let Some((rest, path)) = startup_project {
             running.finish_project(rest, path);
         }
@@ -526,6 +541,7 @@ impl Running {
         self.reset_spheres();
         self.selection_changed();
         self.update_title();
+        self.upload_isosurfaces();
     }
 
     /// The window title: the project, else the structure.
@@ -580,6 +596,7 @@ impl Running {
         }
         if boundary_changed {
             self.ui.fit();
+            self.upload_isosurfaces();
         }
         self.selection_changed();
         let message = format!(
@@ -674,7 +691,7 @@ impl Running {
                 self.ui.status.message = message;
             }
             JobResult::Saved(Err(error)) => {
-                self.fail_dialog("Could not save the structure", &format!("{error:#}"));
+                self.fail_dialog("Could not save the file", &format!("{error:#}"));
             }
             JobResult::ProjectOpened { result: Ok(opened), path } => {
                 let opened = *opened;
@@ -743,6 +760,17 @@ impl Running {
             JobResult::PhaseOpened { .. } | JobResult::PhaseRebuilt { .. } => {
                 tracing::info!("a phase for a scene no longer shown was dropped");
             }
+            JobResult::ColorVolumeOpened { result: Ok((path, volume)), generation }
+                if generation == self.generation =>
+            {
+                self.use_color_volume(path, volume);
+            }
+            JobResult::ColorVolumeOpened { result: Err(error), .. } => {
+                self.fail_dialog("Could not open the data to color by", &format!("{error:#}"));
+            }
+            JobResult::ColorVolumeOpened { .. } => {
+                tracing::info!("data to color a scene no longer shown by was dropped");
+            }
         }
     }
 
@@ -778,6 +806,144 @@ impl Running {
         }
     }
 
+    /// Asks for another file's volumetric data to color the isosurfaces by.
+    fn color_volume_dialog(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Color isosurfaces by the data of")
+            .add_filter("All files", &["*"]);
+        for format in [Format::Cube, Format::Xsf] {
+            dialog = dialog.add_filter(format.name(), format.extensions());
+        }
+        if let Some(folder) = self.dialog_folder() {
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(path) = dialog.pick_file() else { return };
+        let generation = self.generation;
+        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        tracing::info!("opening {} to color isosurfaces by", path.display());
+        self.start_job(format!("Opening {name}…"), move || {
+            let result = mergen3d_io::read_file(&path)
+                .with_context(|| format!("could not read {}", path.display()))
+                .and_then(|read| {
+                    read.volume
+                        .with_context(|| format!("{} holds no volumetric data", path.display()))
+                })
+                .map(|volume| (path, volume));
+            JobResult::ColorVolumeOpened { result, generation }
+        });
+    }
+
+    /// Colors the isosurfaces by the first field of `volume`, read from
+    /// `path`, if it spans the same box as the shown data.
+    fn use_color_volume(&mut self, path: PathBuf, volume: Volume) {
+        let Some(shown) = self.volume_scene().volume.clone() else { return };
+        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if !isosurfaces::same_box(&shown, &volume) {
+            self.fail_dialog(
+                "The data spans another box",
+                &format!(
+                    "The grid of {name} does not span the same box as the open file's, so it cannot color its isosurfaces."
+                ),
+            );
+            return;
+        }
+        let [x, y, z] = volume.dims;
+        self.ui.status.message = format!("Coloring isosurfaces by {name} ({x}×{y}×{z})");
+        self.ui.color_volume = Some(ColorVolume { path, volume: Arc::new(volume), bytes: None });
+        self.ui.isosurfaces.coloring.source = ColorSource::Other(FieldChoice::Stored(0));
+        self.fit_color_range();
+        self.upload_isosurfaces();
+    }
+
+    /// The volume and field the isosurfaces are colored by, if any.
+    fn color_source(&self) -> Option<(Arc<Volume>, FieldChoice)> {
+        match self.ui.isosurfaces.coloring.source {
+            ColorSource::Levels => None,
+            ColorSource::Field(c) => Some((self.volume_scene().volume.clone()?, c)),
+            ColorSource::Other(c) => Some((self.ui.color_volume.as_ref()?.volume.clone(), c)),
+        }
+    }
+
+    /// Spans the isosurface colors over the values seen on the surfaces.
+    fn fit_color_range(&mut self) {
+        let Some(volume) = self.volume_scene().volume.clone() else { return };
+        let Some(info) = &self.ui.volume else { return };
+        let started = Instant::now();
+        let other = self.ui.color_volume.as_ref();
+        if let Some(range) =
+            isosurfaces::fitted_color_range(&volume, &self.ui.isosurfaces, info, other)
+        {
+            self.ui.isosurfaces.coloring.range = range;
+            tracing::debug!(
+                "isosurface colors span {range:?}, found in {:.0} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
+    }
+
+    /// Asks where to save the volumetric data, then saves it: every field
+    /// in a CHGCAR or XSF file, the field drawn in a cube file.
+    fn save_volume_dialog(&mut self) {
+        let scene = self.volume_scene();
+        let Some(volume) = scene.volume.clone() else { return };
+        let structure = scene.structure.clone();
+        let stem = scene
+            .path
+            .as_deref()
+            .and_then(|p| Path::new(p.file_stem()?).file_stem())
+            .map_or_else(|| scene.info.name.clone(), |s| s.to_string_lossy().into_owned());
+        let crystal = structure.lattice.is_some() && volume.periodic;
+        let vasp_name = match volume.quantity {
+            mergen3d_core::Quantity::Potential => "LOCPOT",
+            mergen3d_core::Quantity::Elf => "ELFCAR",
+            _ => "CHGCAR",
+        };
+        let (first, file_name) = if crystal {
+            (VolumeFormat::Vasp, vasp_name.to_owned())
+        } else {
+            (VolumeFormat::Cube, format!("{stem}.cube"))
+        };
+        let mut dialog =
+            rfd::FileDialog::new().set_title("Save volumetric data as").set_file_name(file_name);
+        for format in
+            std::iter::once(first).chain(VolumeFormat::ALL.into_iter().filter(|&f| f != first))
+        {
+            dialog = dialog.add_filter(format.name(), format.extensions());
+        }
+        if let Some(folder) = self.dialog_folder() {
+            dialog = dialog.set_directory(folder);
+        }
+        let Some(path) = dialog.save_file() else { return };
+        let Some(format) = VolumeFormat::from_path(&path) else {
+            self.fail_dialog(
+                "Unknown file type",
+                "Name the file CHGCAR, LOCPOT or ELFCAR, or give it one of .vasp, .cube or .xsf (optionally followed by .gz, .xz, .bz2 or .zst).",
+            );
+            return;
+        };
+        // A cube file holds one field: the one drawn, made if need be.
+        let field = self.ui.isosurfaces.field;
+        let (volume, index) = match (format, field) {
+            (VolumeFormat::Cube, FieldChoice::SpinUp | FieldChoice::SpinDown) => {
+                let values = field.values(&volume).into_owned();
+                let name = field.name(&volume);
+                let fields = vec![mergen3d_core::Field { name, values }];
+                (Arc::new(Volume { fields, ..isosurfaces::grid_of(&volume, volume.dims) }), 0)
+            }
+            (_, FieldChoice::Stored(i)) => (volume, i),
+            _ => (volume, 0),
+        };
+        let label = format!("Saving {} as {}…", path.display(), format.name());
+        tracing::info!("saving volumetric data to {} ({})", path.display(), format.name());
+        self.start_job(label, move || {
+            let result =
+                mergen3d_io::write_volume_file(&path, &structure, &volume, index, Some(format))
+                    .with_context(|| format!("could not write {}", path.display()))
+                    .map(|()| path);
+            JobResult::Saved(result)
+        });
+    }
+
     fn save_as_dialog(&mut self) {
         let crystal = self.scene.structure.lattice.is_some();
         let first = if crystal { Format::Cif } else { Format::Xyz };
@@ -791,7 +957,8 @@ impl Running {
             .set_title("Save structure as")
             .set_file_name(format!("{stem}.{}", first.extensions()[0]));
         // The first filter is the default the dialog shows.
-        for format in std::iter::once(first).chain(Format::ALL.into_iter().filter(|&f| f != first))
+        for format in
+            std::iter::once(first).chain(Format::WRITABLE.into_iter().filter(|&f| f != first))
         {
             dialog = dialog.add_filter(format.name(), format.extensions());
         }
@@ -802,7 +969,7 @@ impl Running {
         let Some(format) = Format::from_path(&path) else {
             self.fail_dialog(
                 "Unknown file type",
-                "Name the file with one of .cif, .vasp, .xyz, .pdb or .sdf (optionally followed by .gz, .xz, .bz2 or .zst).",
+                "Name the file with one of .cif, .vasp, .xyz, .pdb, .sdf or .xsf (optionally followed by .gz, .xz, .bz2 or .zst).",
             );
             return;
         };
@@ -1189,6 +1356,7 @@ impl Running {
             Action::OpenDialog => self.open_dialog(),
             Action::Open(path) => self.open(path),
             Action::SaveAsDialog => self.save_as_dialog(),
+            Action::SaveVolumeDialog => self.save_volume_dialog(),
             Action::BuildDemo(n) => {
                 let started = Instant::now();
                 self.scene = Scene::demo(n);
@@ -1267,6 +1435,38 @@ impl Running {
             Action::LinesChanged => self.upload_lines(),
             Action::EllipsoidsChanged => self.upload_scene(),
             Action::VectorsChanged => self.upload_arrows(),
+            Action::IsosurfacesChanged => self.upload_isosurfaces(),
+            Action::IsosurfaceField(field) => {
+                let scene = self.volume_scene();
+                if let Some(volume) = scene.volume.clone() {
+                    let lattice = scene.structure.lattice;
+                    let stored = self.ui.volume.as_ref().and_then(|v| v.stored);
+                    let info = self.ui.isosurfaces.choose_field(&volume, lattice.as_ref(), field);
+                    self.ui.volume = Some(VolumeInfo { stored, ..info });
+                    self.upload_isosurfaces();
+                }
+            }
+            Action::IsosurfaceColoring(source) => {
+                self.ui.isosurfaces.coloring.source = source;
+                self.fit_color_range();
+                self.upload_isosurfaces();
+            }
+            Action::FitIsosurfaceColors => {
+                self.fit_color_range();
+                self.upload_isosurfaces();
+            }
+            Action::OpenColorVolume => self.color_volume_dialog(),
+            Action::DefaultIsosurfaceLevel => {
+                if let Some(volume) = self.volume_scene().volume.clone() {
+                    self.ui.isosurfaces.default_levels(&volume);
+                    if let Some(info) = &self.ui.volume {
+                        for level in &mut self.ui.isosurfaces.levels {
+                            level.level = info.range.clamp(level.level);
+                        }
+                    }
+                    self.upload_isosurfaces();
+                }
+            }
             Action::MeasurementsChanged => self.upload_measurements(),
             Action::SelectBy(by) => self.select_by(by),
             Action::LassoSelect { points, extend } => {
@@ -1437,7 +1637,7 @@ impl Running {
     /// Shows what a project adds to its first scene, which the shown tab
     /// has just opened: its phases and view.
     fn finish_project(&mut self, rest: OpenedRest, path: PathBuf) {
-        let OpenedRest { first_visible, phases, view, mut notes } = rest;
+        let OpenedRest { first_visible, phases, view, color_volume, mut notes } = rest;
         if !phases.is_empty() {
             self.overlay = Some(Overlay {
                 first: std::mem::replace(&mut self.scene, Scene::empty()),
@@ -1448,7 +1648,9 @@ impl Running {
         let atoms = self.overlay.as_ref().map_or(self.scene.atom_count(), |o| {
             o.first.atom_count() + o.phases.iter().map(|p| p.scene.atom_count()).sum::<usize>()
         });
+        self.ui.color_volume = color_volume;
         self.ui.apply_project_view(&view, atoms, &mut notes);
+        self.refresh_volume_info();
         self.ui.project_path = Some(path);
         if self.overlay.is_some() {
             self.show_phases(false);
@@ -1459,12 +1661,25 @@ impl Running {
             self.upload_scene();
             self.update_title();
         }
+        self.upload_isosurfaces();
         for note in &notes {
             tracing::warn!("{note}");
         }
         if !notes.is_empty() {
             self.ui.error = Some(("Parts of the project were left out".into(), notes.join("\n")));
         }
+    }
+
+    /// Recomputes what the Isosurfaces window shows about the field drawn.
+    fn refresh_volume_info(&mut self) {
+        let scene = self.volume_scene();
+        let (Some(volume), lattice) = (scene.volume.clone(), scene.structure.lattice) else {
+            return;
+        };
+        let stored = self.ui.volume.as_ref().and_then(|v| v.stored);
+        let values = self.ui.isosurfaces.field.values(&volume);
+        let info = isosurfaces::info(&volume, lattice.as_ref(), &values);
+        self.ui.volume = Some(VolumeInfo { stored, ..info });
     }
 
     /// The shown tab as a project.
@@ -1479,7 +1694,7 @@ impl Running {
             }
             None => vec![ProjectPhase::of(&self.scene, PhaseSettings::default())],
         };
-        Project { phases, view: self.ui.project_view() }
+        Project { phases, view: self.ui.project_view(), color_volume: self.ui.color_volume.clone() }
     }
 
     /// Asks where to save the shown tab as a project, then saves it.
@@ -1574,6 +1789,7 @@ impl Running {
             self.upload_scene();
             self.upload_lines();
         }
+        self.upload_isosurfaces();
         self.selection_changed();
         self.update_title();
         self.ui.status.message = format!(
@@ -1908,6 +2124,142 @@ impl Running {
         self.upload_measure_labels();
         self.upload_arrows();
         self.update_labels();
+    }
+
+    /// The scene whose volumetric data isosurfaces are made of: of several
+    /// phases, the first.
+    fn volume_scene(&self) -> &Scene {
+        self.overlay.as_ref().map_or(&self.scene, |o| &o.first)
+    }
+
+    /// Computes the isosurfaces the UI asks for, first giving the GPU the
+    /// grid of the field shown if it does not hold it yet.
+    fn upload_isosurfaces(&mut self) {
+        let volume = self.volume_scene().volume.clone();
+        let Some(volume) = volume.filter(|_| self.ui.volume.is_some()) else {
+            if self.uploaded_volume.take().is_some() {
+                self.renderer.set_volume(&self.device, &self.queue, None);
+            }
+            self.uploaded_color = None;
+            self.ui.isosurface_triangles = 0;
+            return;
+        };
+        let field = self.ui.isosurfaces.field;
+        let wanted =
+            self.ui.isosurfaces.show && self.ui.isosurfaces.levels.iter().any(|l| l.visible);
+        let held =
+            matches!(&self.uploaded_volume, Some((v, f)) if Arc::ptr_eq(v, &volume) && *f == field);
+        if wanted && !held {
+            let started = Instant::now();
+            let (fit, dims) = isosurfaces::upload_volume(
+                &mut self.renderer,
+                &self.device,
+                &self.queue,
+                &volume,
+                field,
+            );
+            self.uploaded_volume = Some((volume.clone(), field));
+            // A new grid drops the one colors come from.
+            self.uploaded_color = None;
+            if let Some(info) = &mut self.ui.volume {
+                info.stored = Some((fit, dims));
+            }
+            let [x, y, z] = dims;
+            tracing::info!(
+                "gave the GPU a {x}×{y}×{z} grid ({}{}) in {:.0} ms",
+                if fit.half { "16-bit" } else { "32-bit" },
+                if fit.factor > 1 {
+                    format!(", every {}. point", fit.factor)
+                } else {
+                    String::new()
+                },
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        self.upload_color_grid(wanted);
+        let started = Instant::now();
+        let specs = match (&self.ui.volume, wanted) {
+            (Some(info), true) => {
+                let dims = info.stored.map_or(volume.dims, |(_, d)| d);
+                let grid = isosurfaces::grid_of(&volume, dims);
+                let boundary = self.volume_scene().options.boundary;
+                isosurfaces::specs(&grid, &self.ui.isosurfaces, info, &boundary)
+            }
+            _ => Vec::new(),
+        };
+        let counts = self.renderer.set_isosurfaces(&self.device, &self.queue, &specs);
+        self.ui.isosurface_triangles = counts.iter().map(|&c| u64::from(c)).sum();
+        if !specs.is_empty() {
+            tracing::debug!(
+                "{} isosurfaces, {} triangles, in {:.1} ms",
+                specs.len(),
+                group_thousands(self.ui.isosurface_triangles as usize),
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
+        self.ui.status.gpu_mb = self.renderer.gpu_bytes() as f64 / 1e6;
+        self.window.request_redraw();
+    }
+
+    /// Sets up the isosurfaces as the command line asks.
+    fn apply_isosurface_args(&mut self, args: &crate::cli::IsoArgs) {
+        if *args == crate::cli::IsoArgs::default() {
+            return;
+        }
+        let scene = self.volume_scene();
+        let (volume, lattice) = (scene.volume.clone(), scene.structure.lattice);
+        let (Some(volume), Some(info)) = (volume, self.ui.volume.as_mut()) else {
+            tracing::warn!("isosurface options given, but the file has no volumetric data");
+            return;
+        };
+        let stored = info.stored;
+        match isosurfaces::apply_args(
+            args,
+            &volume,
+            lattice.as_ref(),
+            &mut self.ui.isosurfaces,
+            info,
+        ) {
+            Ok(other) => {
+                info.stored = stored;
+                if other.is_some() {
+                    self.ui.color_volume = other;
+                }
+                self.upload_isosurfaces();
+            }
+            Err(error) => {
+                tracing::error!("{error:#}");
+                self.ui.error = Some(("Isosurface options".into(), format!("{error:#}")));
+            }
+        }
+    }
+
+    /// Gives the GPU the grid the isosurfaces are colored by, if they are
+    /// drawn (`wanted`) and it does not hold it yet.
+    fn upload_color_grid(&mut self, wanted: bool) {
+        let source = self.color_source().filter(|_| wanted && self.uploaded_volume.is_some());
+        let held = match (&self.uploaded_color, &source) {
+            (Some((v, f)), Some((w, g))) => Arc::ptr_eq(v, w) && f == g,
+            (None, None) => true,
+            _ => false,
+        };
+        if held {
+            return;
+        }
+        let Some((volume, field)) = source else {
+            self.renderer.set_color_grid(&self.device, &self.queue, None);
+            self.uploaded_color = None;
+            return;
+        };
+        let [x, y, z] = isosurfaces::upload_color_grid(
+            &mut self.renderer,
+            &self.device,
+            &self.queue,
+            &volume,
+            field,
+        );
+        tracing::info!("gave the GPU a {x}×{y}×{z} grid to color isosurfaces by");
+        self.uploaded_color = Some((volume, field));
     }
 
     /// Builds the polyhedra as the UI asks, then uploads the meshes.
