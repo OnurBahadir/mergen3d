@@ -5,7 +5,7 @@ from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
 ## v0.1.0 — Phases 0–3: a fast crystal structure viewer
 
-The first release: a structure viewer meant to match VESTA's structure display, much faster.
+The first release: a fast viewer for crystal structures and molecules.
 
 ### Files
 - Reads and writes CIF 1.1 (and CIF 2.0 syntax), VASP POSCAR/CONTCAR, XYZ and extended XYZ,
