@@ -3,11 +3,17 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
-## Unreleased — Phase 5c: surfaces
+## v0.2.0 — Phases 4–5: volumetric data and a structure builder
 
-The last of three parts of Phase 5 (structure builder): slabs, interfaces and adsorption.
+The second release adds volumetric data (Phase 4: isosurfaces, slices and 2D maps, volume
+arithmetic, sphere integrals, volume rendering) and a structure builder (Phase 5: editing,
+cell operations and doping, surfaces). The phases are listed newest first.
 
-### Slab
+### Phase 5c: surfaces
+
+The last of three parts of Phase 5: slabs, interfaces and adsorption.
+
+#### Slab
 - A **Slab** tab in the Transform window cuts the crystal along any plane (h k l), or
   (h k i l) for hexagonal cells, from an oriented unit cell whose a′ and b′ lie in the plane
   (found with integer arithmetic, so high-index planes work). The window gives the
@@ -24,7 +30,7 @@ The last of three parts of Phase 5 (structure builder): slabs, interfaces and ad
   a′ along x; its atoms stay grouped by their sites and per-atom columns come along. A
   1,000,000-atom slab is cut in about 14 ms.
 
-### Interface
+#### Interface
 - An **Interface** tab stacks the crystal of another tab (the film) on the open one (the
   substrate), both by their a–b faces. Matching supercells (Zur–McGill) are searched up to a
   largest area within length and angle tolerances in 1–2 ms; the table lists atoms, area,
@@ -35,7 +41,7 @@ The last of three parts of Phase 5 (structure builder): slabs, interfaces and ad
   the substrate or both (meeting halfway); the gap and the vacuum are set in Å. The result
   is one P1 structure: substrate, gap, film, vacuum.
 
-### Adsorption
+#### Adsorption
 - An **Adsorb** edit tool marks the sites of a slab's top face: top, bridge, fcc and hcp
   hollows (an atom of the next layer under the triangle makes it hcp) and four-fold hollows,
   from a periodic Delaunay triangulation of the surface atoms. Sites with the same
@@ -52,7 +58,7 @@ The last of three parts of Phase 5 (structure builder): slabs, interfaces and ad
 - **Select → Below Height** selects the atoms lower than a height along the slab normal, so
   the bottom of a slab can be fixed.
 
-### Transform window
+#### Transform window
 - Five tabs: Cell, Strain, Doping, Slab and Interface.
 - **Reduce** previews the standard cell as a box where it will lie, with the space group and
   the atom count. Standard cells now keep site labels, per-atom columns and anisotropic
@@ -60,13 +66,13 @@ The last of three parts of Phase 5 (structure builder): slabs, interfaces and ad
 - After **Apply** the fields go back to no change (1 × 1 × 1 copies, the identity matrix,
   no strain), so a second Apply does not repeat the edit.
 
-### Fixes
+#### Fixes
 - Supercells and other new cells turn anisotropic displacement parameters (U11…U23, given
   in the cell's axes) into the new cell instead of copying them unchanged.
 - A window opened with command-line edits frames the edited structure, and `--zoom`,
   `--along` and `--normal` apply to it (a slab's `--normal 0,0,1` looks down on its face).
 
-### Command line
+#### Command line
 - `--slab HKL` with `--layers`, `--thickness`, `--termination`, `--same-faces`,
   `--at-bottom`, `--fix-bottom` and `--vacuum`; prints the terminations and the slab.
 - `--interface FILM` with `--interface-match`, `--interface-gap`,
@@ -77,21 +83,21 @@ The last of three parts of Phase 5 (structure builder): slabs, interfaces and ad
 - `--select-below HEIGHT`.
 - `--offscreen` warns that it draws the file as read when edits are given.
 
-### Development
+#### Development
 - 413 tests (32 more than Phase 5b), with ignored timing tests for the slab, the site
   search and the lattice match.
 
-## Unreleased — Phase 5b: cell operations and doping
+### Phase 5b: cell operations and doping
 
-The second of three parts of Phase 5 (structure builder). Surfaces (5c) follow.
+The second of three parts of Phase 5.
 
-### Transform window
+#### Transform window
 - **Edit → Transform…** (`--show transform`) has three tabs: Cell, Strain and Doping. Each
   operation is an undoable edit, or opens its result in a new tab named after it. A dashed
   box with a′ b′ c′ labels previews the new cell in the 3D view, and the window gives its
   parameters, volume and atom count before anything changes.
 
-### Cell
+#### Cell
 - Supercells (copies along a, b, c) and any transformation matrix, its rows the new vectors
   in terms of a, b, c, with fractions (`1/2`) and an origin shift; presets for √2×√2 R45°,
   the orthohexagonal cell and F → P and I → P. Copies a fractional matrix lands on one
@@ -101,14 +107,14 @@ The second of three parts of Phase 5 (structure builder). Surfaces (5c) follow.
 - **Reduce:** the Niggli-reduced cell (P1), and the standard conventional or primitive cell
   (from moyo), which keep the space group found with its sites.
 
-### Strain
+#### Strain
 - Percentages along a, b and c (angles kept), or a strain tensor in Voigt order (percent),
   with the change of volume shown. Atoms keep their fractional coordinates; the space group
   stays if all its operations still fit the cell, otherwise the crystal becomes P1. A
   volumetric grid follows the strained cell (but not a supercell or a new basis, whose atoms
   stay where they are).
 
-### Doping
+#### Doping
 - Choose among the selected atoms, all atoms of an element, or a site; a count or a
   percentage; substitute an element picked from the periodic table, or make vacancies.
   **Random** is reproducible from its seed; **Spread** picks each next atom farthest from
@@ -118,7 +124,7 @@ The second of three parts of Phase 5 (structure builder). Surfaces (5c) follow.
 - **Sort atoms by element** puts the atoms in one block per element (one POSCAR block each),
   dopants last.
 
-### Symmetry
+#### Symmetry
 - Wyckoff positions of supercells and other cells count atoms per standard cell: the sites of
   a rutile supercell show 2a and 4f, as in the unit cell.
 - Supercells are searched quickly: their pure translations are found first (only translations
@@ -129,21 +135,20 @@ The second of three parts of Phase 5 (structure builder). Surfaces (5c) follow.
   seconds (2.9 s for one vacancy in 6,144 atoms). When its estimated cost is too high it is
   not searched, and the Symmetry panel says so.
 
-### Command line
+#### Command line
 - `--supercell` is an edit when a file is open or a structure is new; `--transform` (with
   `--origin`), `--reduce niggli|primitive|conventional`, `--strain`, `--strain-tensor`,
   `--substitute FROM:TO:N` (or `N%`; FROM is an element, a site or `selection`),
   `--vacancy FROM:N`, `--spread`, `--seed` and `--sort-atoms`.
 
-### Development
+#### Development
 - 381 tests (27 more than Phase 5a).
 
-## Unreleased — Phase 5a: editing
+### Phase 5a: editing
 
-The first of three parts of Phase 5 (structure builder): the editing foundation. Cell
-operations and doping (5b) and surfaces (5c) follow.
+The first of three parts of Phase 5: the editing foundation.
 
-### Edit mode
+#### Edit mode
 - **EDIT DATA** in the toolbar, or `Tab`, enters edit mode: the tool strip offers Select,
   Move, Turn and Add, a gizmo (axis arrows, a free square, rings) sits on the selection,
   and a panel takes exact shifts (Å or fractions of a, b, c), angles and new atoms.
@@ -162,7 +167,7 @@ operations and doping (5b) and surfaces (5c) follow.
 - Undo and redo for every edit (`Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`, and in the Edit menu
   and toolbar with the edit's name), 200 steps per tab within 1 GiB.
 
-### Structure data and new structures
+#### Structure data and new structures
 - **Edit → Edit Data…** opens Structure Data: cell parameters (atoms keep their fractional
   or Cartesian positions), the space group by number or Hermann–Mauguin symbol (atoms made
   again from the sites) or **Reduce to P1**, and the site table (label, element, x, y, z,
@@ -172,24 +177,24 @@ operations and doping (5b) and surfaces (5c) follow.
   molecule in a new tab, in edit mode.
 - A volumetric grid that spans the cell stretches with a new cell.
 
-### Selective dynamics
+#### Selective dynamics
 - The panel's *Fix* row fixes the selected atoms along any of x, y, z, or frees them. Fixed
   atoms are marked in the 3D view, the Atoms table gains a *Fixed* column, and POSCAR
   files write the flags.
 
-### Projects
+#### Projects
 - Edited and new structures are saved in the project as a native record (JSON, every
   number read back exactly): atoms, sites, symmetry operations and per-atom columns, with
   the box of a volumetric grid that followed a new cell. Unedited structures still travel
   as their source files. Project version 4; older projects open as before.
 
-### Command line
+#### Command line
 - `--edit`; edits of the atoms `--select` picks: `--move`, `--turn`, `--element`,
   `--delete`, `--fix`; `--add`, `--cell`, `--space-group`, `--no-symmetry`,
   `--new crystal|molecule` and `--save-structure`. `--show data` and `--show new` open
   the windows.
 
-### Fixes and speed
+#### Fixes and speed
 - CIF files no longer write `-0.000000` for coordinates an edit left a hair below zero, and
   the hover card, the Output panel, the Atoms table and Structure Data no longer show `-0.00000`.
 - The display model of a scene is built faster: bonds already in order are used as they
@@ -198,15 +203,15 @@ operations and doping (5b) and surfaces (5c) follow.
   display. Showing an edited 1,026,895-atom structure takes 0.33 s (0.50 s before); while
   1,000 of its atoms are dragged, a frame takes about 7 ms.
 
-### Development
+#### Development
 - 354 tests (36 more than Phase 4).
 
-## v0.2.0 (unreleased) — Phase 4: volumetric data
+### Phase 4: volumetric data
 
 Phases 4a (formats and isosurfaces), 4b (slices and 2D maps) and 4c (volume arithmetic,
-sphere integrals, volume rendering) are done.
+sphere integrals, volume rendering).
 
-### Files
+#### Files
 - Reads and writes the VASP CHGCAR family (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR),
   Gaussian cube and XCrySDen XSF files with their volumetric grids, also compressed.
   Numbers are parsed in parallel: a 300³ CHGCAR (491 MB) reads in 0.40 s.
@@ -219,7 +224,7 @@ sphere integrals, volume rendering) are done.
   isosurface settings and a second file the surfaces are colored by. A source file that is
   gone when saving is written again from the data read, as a CHGCAR, LOCPOT or ELFCAR.
 
-### Isosurfaces
+#### Isosurfaces
 - Computed on the GPU with marching cubes: a 256³ grid in 12 ms, so the level slider
   follows the mouse. The case table resolves ambiguous faces consistently, so surfaces
   are closed; a CPU version serves as the reference in tests.
@@ -238,7 +243,7 @@ sphere integrals, volume rendering) are done.
   `--color-by`, `--color-scale`, `--color-range`; isosurfaces also appear in `--offscreen`
   renders and `--image` exports.
 
-### Slices and 2D maps
+#### Slices and 2D maps
 - **Objects → Slices** cuts the data with lattice planes (h k l) at a distance from the
   origin, or with the plane through three selected atoms. Each slice is cut at the
   boundary box and drawn in the scene, unlit, colored through a linear or logarithmic
@@ -258,7 +263,7 @@ sphere integrals, volume rendering) are done.
   `--slice-range`, `--slice-log`, `--slice-linear`, `--contours`, `--slice-opacity`,
   `--map-image`; `--tab map` and `--show slices` open the tab and the window.
 
-### Volume arithmetic
+#### Volume arithmetic
 - **Utilities → Volume Arithmetic** makes a field from a formula over letters A, B, C…, each
   a field of the open data or of another file over the same box: numbers, + − × ÷ ^,
   parentheses, abs, sqrt, exp, log, log10, min and max, as in `A - B - C` for the charge a
@@ -270,7 +275,7 @@ sphere integrals, volume rendering) are done.
 - Projects keep each formula with its operands' files, byte for byte, and make the field
   again on opening.
 
-### Sphere integrals
+#### Sphere integrals
 - **Utilities → Sphere Integrals** sums every field over spheres around the atoms of the
   cell (a radius per element, covalent radii to start with), the selected atoms, or a point
   in fractional coordinates.
@@ -281,7 +286,7 @@ sphere integrals, volume rendering) are done.
   spin-polarized data, and the sums over the spheres and the cell; **Copy** copies it as
   tab-separated text. Five spheres over a spin-polarized 300³ grid take 60–75 ms.
 
-### Volume rendering
+#### Volume rendering
 - **Objects → Volume Rendering** draws a field as a glowing cloud: rays marched through the
   grid on the GPU, unlit emission and absorption, stopping at atoms and other opaque
   surfaces, blended with translucent surfaces without sorting.
@@ -299,7 +304,7 @@ sphere integrals, volume rendering) are done.
   `--volume-opacity`, `--volume-density`; `--show arithmetic`, `--show integrals` and
   `--show volume` open the windows.
 
-### Development
+#### Development
 - 318 tests (60 more than v0.1), with GPU tests that compare the GPU surfaces with the CPU
   reference and check tiling, cutting, blending and colors, slice colors, contours and
   translucency, and how volume rendering absorbs, maps colors and stops at surfaces. Benchmarks for large grids run with

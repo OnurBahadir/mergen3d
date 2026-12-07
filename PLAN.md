@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). Sırada yol haritası soruları (§9, madde 7). v0.1.0 yayımlandı; v0.2.0 (4a–5c) henüz yayımlanmadı; 5b ve 5c yalnız yerelde commit edildi. Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
+> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. Sırada sonraki fazın ve ertelenenlerin önceliğinin seçimi (§9, madde 7). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
 >
 > Genel durum, yapılanlar, yapılacaklar ve ertelenenler §0'da.
 
@@ -28,13 +28,13 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 | 4b | Kesitler ve 2D harita | 2026-12-06 | `606dc5c` | 300 | ✔ |
 | 4c | Aritmetik, integraller, hacim render | 2026-12-06 | `fc5b643` | 318 | ✔ |
 | 5a | Düzenleme temeli | 2026-12-07 | `7ff3639` | 354 | ✔ |
-| 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✗ yalnız yerelde |
-| 5c | Yüzeyler: slab, heteroyapı, adsorpsiyon | 2026-12-08 | — | 413 | ✗ yalnız yerelde |
+| 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✔ |
+| 5c | Yüzeyler → **v0.2.0** (etiket ve sürüm) | 2026-12-08 | `1da62f7` | 413 | ✔ |
 
 - **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 62.500 satır Rust ve WGSL. 413 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
 - **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). 5a'da yeşildi.
-- **Sürümler:** v0.1.0 yayımlandı (Faz 0–3). v0.2.0'a girecek olanlar (4a–5c) commit edildi ama sürüm yok. 5b ve 5c GitHub'a gönderilmedi; `main` `origin/main`'in iki commit önünde. Sürüm ve push kullanıcı isteyince.
-- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG ("Unreleased" altında 4a–5c), `docs/images/` (README görüntüleri), bu plan.
+- **Sürümler:** v0.1.0 (Faz 0–3, 2026-12-06) ve v0.2.0 (Faz 4–5, 2026-12-08) yayımlandı; ikisi de yalnız kaynak ve sürüm notlarıyla (hazır ikili yok). Sürüm ve push kullanıcı isteyince.
+- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c), `docs/images/` (README görüntüleri), bu plan.
 - **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Symmetry…*, *Powder Diffraction Pattern…*, *Crystal Shape (Wulff)…* (Faz 6); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
 - **§3.3 performans hedefleri** (referans makine):
 
@@ -103,7 +103,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Görüntü dışa aktarma: PNG 8/16 bit, TIFF 16 bit, EXR; karo karo 16K'ya kadar; şeffaf zemin, DPI~~ ✔
 - ~~1M atomda Atoms tablosu açıkken hız korunuyor (84,2 FPS); 258 test; referans görüntüler, README~~ ✔
 
-**Faz 4a — Biçimler ve izoyüzeyler** (onay 2026-12-06; v0.2.0 içinde, henüz yayımlanmadı)
+**Faz 4a — Biçimler ve izoyüzeyler** (onay 2026-12-06; v0.2.0'da yayımlandı)
 - ~~CHGCAR ailesi (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR; spin ve kolineer olmayan bloklar), Gaussian cube, XSF okuma/yazma; paralel ayrıştırma (300³ CHGCAR 0,40 s)~~ ✔
 - ~~GPU marching cubes: çoklu seviye, ± loblar, periyodik döşeme ve sınırda kesme, başka alanla ya da başka dosyayla renklendirme; şeffaf izoyüzeyler OIT ile, opaklar AO ve gölgelerde~~ ✔
 - ~~256³ ızgarada yeniden hesaplama 12,4 ms; GPU'ya sığmayan ızgaralar f16'ya, sonra seyreltmeye iniyor, durum çubuğunda yazıyor~~ ✔
@@ -111,14 +111,14 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Hacim projeye kaynak dosyasıyla gömülüyor; izoyüzey ayarları ve renklendirme dosyası da projede~~ ✔
 - ~~285 test; referans görüntüler, README, CHANGELOG~~ ✔
 
-**Faz 4b — Kesitler ve 2D harita** (onay 2026-12-06; v0.2.0 içinde, henüz yayımlanmadı)
+**Faz 4b — Kesitler ve 2D harita** (onay 2026-12-06; v0.2.0'da yayımlandı)
 - ~~Kesit düzlemi (hkl) ve uzaklıkla ya da seçili üç atomdan geçen düzlem olarak; sahnede ışıksız renkli çokgen, sınır kutusuyla kesilmiş~~ ✔
 - ~~Doğrusal ya da logaritmik renk skalası, Fit ile otomatik skala; ekranda sabit kalınlıkta konturlar; şeffaf kesitler OIT ile~~ ✔
 - ~~Alt paneldeki 2D MAP sekmesi: Å eksenleri, renk çubuğu, yakınlaştırma ve kaydırma, değer okuma, çizgi profilleri, PNG ve metin dışa aktarma~~ ✔
 - ~~Slices penceresi, projede kesitler, komut satırı (`--slice`, `--slice-atoms`, `--map-image` …), ekran dışı render~~ ✔
 - ~~300³ ızgarada üç kesit (2,66 milyon örnek) 42 ms; 300 test; referans görüntüler, README, CHANGELOG~~ ✔
 
-**Faz 4c — Aritmetik, integraller ve hacim render** (onay 2026-12-06; v0.2.0 içinde, henüz yayımlanmadı)
+**Faz 4c — Aritmetik, integraller ve hacim render** (onay 2026-12-06; v0.2.0'da yayımlandı)
 - ~~Formül alanıyla hacim aritmetiği (A, B, C… harfleri; sayılar, + − × ÷ ^, parantez, abs, sqrt, exp, log, log10, min, max); aynı kutudaki farklı ızgaralar üç doğrusal enterpolasyonla; sonuç aynı sekmede yeni alan; 300³'te 28 ms~~ ✔
 - ~~Hücredeki ya da seçili atomlar ya da bir nokta etrafında küre integrali; her alan için bir sütun, spinli veride yukarı ve aşağı spin; 300³'te beş küre 60–75 ms~~ ✔
 - ~~GPU'da ışın yürütmeyle doğrudan hacim render (ışıksız emisyon-soğurma); opak yüzeylerde duruyor, şeffaf yüzeylerle OIT ile karışıyor; histogramlı transfer fonksiyonu düzenleyicisi; 300³ ızgara 2×2×2 hücrede 1600×900'de 5,2 ms/kare~~ ✔
@@ -133,7 +133,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Düzenlenen yapı projede kayıpsız yerel kayıtla (proje sürümü 4); hücreyle birlikte giden hacim ızgarası~~ ✔
 - ~~1M atomda 1000 atom sürüklenirken kare 6,5–7,3 ms; bırakınca yeniden kurulum 0,50 s'den 0,31–0,33 s'ye indi; 354 test; README, CHANGELOG~~ ✔
 
-**Faz 5b — Hücre işlemleri ve katkılama** (onay 2026-12-07; yerelde commit edildi, GitHub'a gönderilmedi)
+**Faz 5b — Hücre işlemleri ve katkılama** (onay 2026-12-07; v0.2.0'da yayımlandı)
 - ~~Edit › Transform… penceresi: Cell, Strain, Doping sekmeleri; 3D'de kesik çizgili yeni hücre kutusu; her işlem geri alınabilir ya da yeni sekmede~~ ✔
 - ~~Süperhücre ve dönüşüm matrisi (kesirler, köken kayması, hazır ayarlar); Niggli, standart konvansiyonel ve primitif hücre; 1M atomluk süperhücre 35 ms~~ ✔
 - ~~Gerinim: eksen başına yüzde ya da Voigt tensörü; simetri uyuyorsa kalıyor, ızgara hücreyle gidiyor~~ ✔
@@ -141,7 +141,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Süperhücrelerde Wyckoff katlılığı standart hücreye göre; süperhücrelerin simetrisi ilkel hücreden (18.432 atom 4,6 s → 10 ms); neredeyse tekrarlanan büyük hücreler aranmıyor~~ ✔
 - ~~381 test; README, CHANGELOG~~ ✔
 
-**Faz 5c — Yüzeyler** (onay 2026-12-08; yerelde commit edildi, GitHub'a gönderilmedi)
+**Faz 5c — Yüzeyler** (onay 2026-12-08; v0.2.0'da yayımlandı)
 - ~~Transform › Slab: (hkl) ya da (hkil), yönelimli birim hücre (Bezout), katman ya da en az Å, vakum, sonlanma listesi (üst | alt, yüzler eşleşiyor mu), Same faces, ortada ya da altta, a′ × b′ kopya, alttaki N katmanı sabitleme; stokiyometri ve dipol uyarıları; 1M atomluk slab ≈ 14 ms~~ ✔
 - ~~Transform › Interface: film başka sekmeden, ZSL eşleşme tablosu (atom, alan, εa′, εb′, Δγ, dönme, hücre sayıları; bir eşleşmenin süperhücreleri ayıklanıyor), alttaş hücresinin 3D çerçevesi; gerinim film, alttaş ya da ikisi; ara mesafe ve vakum; arama 1–2 ms~~ ✔
 - ~~Adsorb aracı: top, bridge, fcc, hcp ve dörtlü hollow siteleri 3D'de sınıf renkleriyle; üzerine gelince sınıf adı, tıklayınca molekül (26 hazır tür ya da başka sekmeden); eklenenler `adsorbate` sütunuyla işaretli, siteler çıplak yüzeyinki kalıyor; 960 yüzey atomunda site araması ≈ 15 ms~~ ✔
@@ -150,9 +150,8 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 
 ### 0.3 Yapılacaklar
 
-**Şu an: yol haritası soruları** (Faz 5 bitti; 5c 2026-12-08'de onaylandı ve yerelde commit edildi).
-- *Sorular* (§9, madde 7): GitHub'a gönderme ve v0.2.0'ın zamanı, Faz 6 mı 7 mi önce (gerçek VASP dosyalarıyla deneme 7'yle birlikte açılıyor), §0.4'teki ertelenenlerin yeri.
-- *Sürüm:* Faz 5 bitince v0.2.0'ı (4a–5c) yayımlamak için doğal bir nokta; karar kullanıcının.
+**Şu an: sonraki fazın ve ertelenenlerin önceliğinin seçimi** (Faz 5 bitti, v0.2.0 2026-12-08'de yayımlandı).
+- Kullanıcı sonraki faz için yapılanlarla tutarlı bir öneri ve §0.4'teki ertelenenler için bir öncelik sırası istedi (2026-12-08); ikisi sunuldu, karar onlara göre verilecek (§9, madde 7).
 
 **Faz 4'ten açık kalan**
 - Gerçek VASP çıktılarıyla deneme ve görsel karşılaştırma (CHGCAR, LOCPOT, ELFCAR, PARCHG; spinli ve kolineer olmayan). 4a–4c sentetik verilerle yapıldı. Dosya kullanıcıdan gelebilir ya da açık bir veri kümesinden indirilebilir (indirme için izin istenir).
@@ -1079,7 +1078,7 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - Gerinim ve süperhücre alanları Apply'dan sonra değerlerini koruyor; yeniden Apply etkiyi katlıyor.
     - Neredeyse tekrarlanan büyük hücrelerde (birkaç kusurlu süperhücre; tek boşluklu rutilde ≈2.500 atomdan itibaren) simetri aranmıyor; ANALYSIS_LIMIT (20.000 atom) aynı kaldı, çünkü süperhücrenin işlem listesi öteleme sayısıyla büyüyor.
     - Büyük bir P1 yapıda uzay grubu atamak O(n²) (5a'dan).
-- **Onay (2026-12-07):** Faz 5b onaylandı. Yerelde commit edildi; kullanıcının isteğiyle GitHub'a gönderilmedi. Etiket ve sürüm yok.
+- **Onay (2026-12-07):** Faz 5b onaylandı. Yerelde commit edildi; kullanıcının isteğiyle o gün GitHub'a gönderilmedi. 2026-12-08'de 5c ile birlikte gönderildi ve v0.2.0'da yayımlandı.
 - **Faz 5c kararları (2026-12-07, 5b onayından sonra):**
   - *Kullanıcının kararları:*
     - Yerleşim karma: Transform penceresine iki yeni sekme, **Slab** ve **Interface** (önizleme kutusu, Apply / New tab). Adsorpsiyon düzenleme modunda yeni bir **Adsorb** aracı: siteler 3D'de işaretleniyor, tıklanan siteye molekül konuyor, gizmoyla ince ayar yapılıyor.
@@ -1160,7 +1159,7 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - Dörtlü hollow ayrı bir tür oldu (kare yüzeylerde iki fcc/hcp üçgeni yerine).
     - `--match-tolerance` (yüzde) ve `--offscreen` uyarısı eklendi.
   - **Bilinen sınırlar:** §0.4'te [5c] diye işaretli (adsorpsiyon tek tek ve yalnız üst yüzde, 1.000 yüzey atomu sınırı; dipol yükseltgenme basamağı ister; heteroyapıda iki taraf da slab olmalı, yanal kayma taraması yok; düzenlemeler `--offscreen`'de uygulanmıyor).
-- **Onay (2026-12-08):** Faz 5c onaylandı; Faz 5 böylece tamamlandı. Yerelde commit edildi; GitHub'a gönderilmedi. Etiket ve sürüm yok.
+- **Onay (2026-12-08):** Faz 5c onaylandı; Faz 5 böylece tamamlandı. Yerelde commit edildi (`1da62f7`). Kullanıcının isteğiyle aynı gün 5b ile birlikte GitHub'a gönderildi; v0.2.0 (Faz 4–5) etiketi ve GitHub sürümü yayımlandı.
 
 ### Faz 6 — Bilimsel analiz
 - Simetri paneli, kırınım (XRD/nötron/SAED + deneysel bindirme), Wulff morfolojisi, geometri/koordinasyon analizleri
@@ -1251,7 +1250,7 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
    - Hazır adsorbat listesi (ör. H, O, N, C, OH, H₂O, CO, CO₂, NO, NH₃, CH₄, O₂, H₂) ve açık sekmeden molekül alma; bağlanan atom, yükseklik, dönüş.
    - Alt katmanları sabitleme: z eşiği mi, katman sayısı mı.
    - 5b'den küçük işler 5c'ye mi (Reduce önizleme kutusu, Apply'dan sonra alanların sıfırlanması, standart hücrede sütunların korunması)?
-7. **Yol haritası** (5c onaylanınca sorulacak):
-   - 5b'nin GitHub'a gönderilmesi ve v0.2.0'ın zamanı (önerilen: Faz 5 bitince).
-   - Faz sırası: 6 (analiz) mı, 7 (DFT çıktıları ve kuantum kimya) mı önce? Gerçek VASP dosyaları 4'teki açık maddeyi ve 7'yi birlikte açıyor.
-   - §0.4'teki ertelenenlerden hangileri bir fazın içine alınsın, hangileri Faz 10'a kalsın.
+7. **Yol haritası** (5c onaylanınca soruldu, 2026-12-08):
+   - ~~5b'nin GitHub'a gönderilmesi ve v0.2.0'ın zamanı~~ ✔ Kullanıcı "şimdi push ve v0.2.0" dedi; 5b ve 5c gönderildi, v0.2.0 yayımlandı.
+   - Faz sırası: 6 (analiz) mı, 7 (DFT çıktıları ve kuantum kimya) mı önce? Gerçek VASP dosyaları 4'teki açık maddeyi ve 7'yi birlikte açıyor. Kullanıcı yapılanlarla tutarlı bir öneri istedi; öneri sunuldu, karar bekleniyor.
+   - §0.4'teki ertelenenlerden hangileri bir fazın içine alınsın, hangileri Faz 10'a kalsın. Kullanıcı önce bir öncelik sırası istedi; sıra sunuldu, karar bekleniyor.

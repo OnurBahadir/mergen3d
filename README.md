@@ -7,7 +7,7 @@ structures, molecules, volumetric data (electron/nuclear densities, orbitals) an
 morphologies. Written in Rust on wgpu and egui. 
 
 > **Status: Phase 5 (structure builder) is done: editing (5a), cell operations and doping
-> (5b), and surfaces, interfaces and adsorption (5c). Latest release: v0.1.** MERGEN3D
+> (5b), and surfaces, interfaces and adsorption (5c). Latest release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube
 > and XSF files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
