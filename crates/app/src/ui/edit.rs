@@ -398,6 +398,8 @@ pub enum TableFor {
     Add,
     /// The new element of the selected atoms.
     Change,
+    /// The element doped atoms become (Transform window).
+    Dope,
 }
 
 impl Default for EditUi {
@@ -1158,6 +1160,7 @@ pub fn table_window(ctx: &egui::Context, state: &mut UiState) {
     let title = match purpose {
         TableFor::Add => "Add Atom",
         TableFor::Change => "Change Element",
+        TableFor::Dope => "Dopant Element",
     };
     let mut open = true;
     let mut picked = None;
@@ -1183,7 +1186,11 @@ pub fn table_window(ctx: &egui::Context, state: &mut UiState) {
                     ui.make_persistent_id(("element", element.z())),
                     egui::Sense::click(),
                 );
-                let current = purpose == TableFor::Add && element == state.edit.element;
+                let current = match purpose {
+                    TableFor::Add => element == state.edit.element,
+                    TableFor::Change => false,
+                    TableFor::Dope => Some(element) == state.transform.element,
+                };
                 let [red, green, blue] = state.palette.color(element);
                 let painter = ui.painter();
                 let fill = if response.hovered() {
@@ -1229,6 +1236,7 @@ pub fn table_window(ctx: &egui::Context, state: &mut UiState) {
                     "Then click in the 3D view: on an atom to bond to it, or anywhere else"
                 }
                 TableFor::Change => "The selected atoms become this element",
+                TableFor::Dope => "The atoms the doping chooses become this element",
             };
             ui.label(egui::RichText::new(hint).font(mono(10.5)).color(TEXT_MUTED));
         });
@@ -1241,6 +1249,7 @@ pub fn table_window(ctx: &egui::Context, state: &mut UiState) {
                 state.status.message = format!("Click to place {}", element.symbol());
             }
             TableFor::Change => state.actions.push(Action::SetElement(element)),
+            TableFor::Dope => state.transform.element = Some(element),
         }
     }
     if !open {

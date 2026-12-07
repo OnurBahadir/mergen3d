@@ -39,6 +39,17 @@ pub enum BuildError {
     NoSite(usize),
     #[error("the sites have no positions to edit")]
     NoSitePositions,
+    #[error("the matrix makes no cell (its determinant is zero)")]
+    Singular,
+    #[error("the new cell would hold {0} atoms, more than the limit of 10,000,000")]
+    TooMany(usize),
+    #[error(
+        "the new cell holds {atoms} atoms where its volume asks for {expected:.2}: \
+         the structure does not repeat with these translations"
+    )]
+    Mismatch { atoms: usize, expected: f64 },
+    #[error("there are no atoms to choose from")]
+    NoCandidates,
 }
 
 /// How close (Å) a site must come to an image of an earlier one of the
@@ -414,13 +425,22 @@ pub fn set_space_group(
     structure: &Structure,
     symmetry: DeclaredSymmetry,
 ) -> Result<Box<dyn Edit>, BuildError> {
-    let lattice = structure.lattice.ok_or(BuildError::NotCrystal)?;
-    let (sites, origin) = asymmetric_unit(structure, &lattice);
     let name = symmetry
         .hm_symbol
         .clone()
         .or_else(|| symmetry.number.map(|n| format!("No. {n}")))
         .unwrap_or_else(|| "with new operations".into());
+    let edited = with_space_group(structure, symmetry)?;
+    Ok(Box::new(ReplaceContents::new(format!("Set space group {name}"), edited)))
+}
+
+/// `structure` with another space group (see [`set_space_group`]).
+pub fn with_space_group(
+    structure: &Structure,
+    symmetry: DeclaredSymmetry,
+) -> Result<Structure, BuildError> {
+    let lattice = structure.lattice.ok_or(BuildError::NotCrystal)?;
+    let (sites, origin) = asymmetric_unit(structure, &lattice);
     let mut base = structure.clone();
     base.symmetry = Some(symmetry);
     let ops = base.operations();
@@ -440,8 +460,7 @@ pub fn set_space_group(
         kept.push(site);
         kept_origin.push(from);
     }
-    let edited = expanded(&base, kept, &kept_origin);
-    Ok(Box::new(ReplaceContents::new(format!("Set space group {name}"), edited)))
+    Ok(expanded(&base, kept, &kept_origin))
 }
 
 /// The sites to expand a crystal from: its own if all have positions (each
@@ -605,12 +624,12 @@ fn check(structure: &Structure, atoms: impl Iterator<Item = u32>) -> Result<(), 
 }
 
 /// `"atom"`, `"3 atoms"`.
-fn noun(n: usize, word: &str) -> String {
+pub(crate) fn noun(n: usize, word: &str) -> String {
     if n == 1 { word.to_owned() } else { format!("{n} {word}s") }
 }
 
 /// The atoms of each site.
-fn atoms_per_site(structure: &Structure) -> Vec<Vec<usize>> {
+pub(crate) fn atoms_per_site(structure: &Structure) -> Vec<Vec<usize>> {
     let mut per_site = vec![Vec::new(); structure.sites.len()];
     for (atom, &site) in structure.atoms.sites().iter().enumerate() {
         per_site[site as usize].push(atom);
@@ -697,7 +716,7 @@ fn expanded(structure: &Structure, sites: Vec<Site>, origin: &[Option<u32>]) -> 
 
 /// `structure` without `atoms` (and without sites left empty); explicit
 /// bonds between the atoms kept stay.
-fn without_atoms(structure: &Structure, atoms: &[u32]) -> Structure {
+pub(crate) fn without_atoms(structure: &Structure, atoms: &[u32]) -> Structure {
     let n = structure.atoms.len();
     let mut keep = vec![true; n];
     for &atom in atoms {
@@ -746,7 +765,7 @@ fn with_atoms(mut structure: Structure, atoms: &[(Element, DVec3)]) -> Structure
 }
 
 /// The sites that still have atoms, with the atoms renumbered to them.
-fn prune_sites(sites: &[Site], atoms: &mut Atoms) -> Vec<Site> {
+pub(crate) fn prune_sites(sites: &[Site], atoms: &mut Atoms) -> Vec<Site> {
     let mut used = vec![false; sites.len()];
     for &site in atoms.sites() {
         used[site as usize] = true;
@@ -796,7 +815,7 @@ pub fn next_label(sites: &[Site], element: Element) -> String {
 
 /// Per-atom columns for atoms taken from `rows` of the old ones (`None`:
 /// a new atom, with zeros, empty text, or free axes).
-fn gather_columns(columns: &[Column], rows: &[Option<usize>]) -> Vec<Column> {
+pub(crate) fn gather_columns(columns: &[Column], rows: &[Option<usize>]) -> Vec<Column> {
     columns
         .iter()
         .map(|column| {

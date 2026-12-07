@@ -23,7 +23,7 @@ use mergen3d_render::{
     ArrowInstance, BondInstance, LineInstance, PieTable, RenderSettings, SceneGeometry,
     SphereInstance, TriangleInstance,
 };
-use mergen3d_symmetry::{Analysis, CrystalSystem, DEFAULT_SYMPREC, analyze, tables};
+use mergen3d_symmetry::{Analysis, CrystalSystem, DEFAULT_SYMPREC, SymmetryError, analyze, tables};
 use rayon::prelude::*;
 
 use crate::palette::Palette;
@@ -258,6 +258,19 @@ fn volume_following(volume: &Arc<Volume>, old: &Lattice, new: &Lattice) -> Arc<V
     Arc::new(moved)
 }
 
+/// Whether the atoms of `new` sit where those of `old` did, in fractional
+/// coordinates of their cells: the cell was strained and the space with it
+/// (a grid goes along), not exchanged for another cell of the same crystal
+/// (a supercell, another basis), which leaves the atoms and the grid where
+/// they are.
+fn moved_with_cell(old: &Structure, new: &Structure, from: &Lattice, to: &Lattice) -> bool {
+    old.atoms.len() == new.atoms.len()
+        && old.atoms.positions().par_iter().zip(new.atoms.positions()).all(|(&p, &q)| {
+            let d = from.to_fractional(p) - to.to_fractional(q);
+            (d - d.round()).abs().max_element() < 1e-6
+        })
+}
+
 /// Added to a scene's meta text once its structure is edited.
 const EDITED_MARK: &str = " · edited";
 
@@ -297,6 +310,11 @@ fn search_symmetry(
     } else {
         match analyze(structure, DEFAULT_SYMPREC) {
             Ok(analysis) => (Some(analysis), String::new()),
+            Err(error @ SymmetryError::TooSlow(_)) => {
+                let why = error.to_string();
+                warnings.push(why.clone());
+                (None, why)
+            }
             Err(error) => {
                 warnings.push(error.to_string());
                 (None, format!("The search failed: {error}"))
@@ -731,7 +749,14 @@ structure {i} of {n}: {}",
         scene.bytes = self.bytes.clone();
         scene.volume = match (&self.volume, self.structure.lattice, scene.structure.lattice) {
             (Some(volume), Some(old), Some(new)) if old != new => {
-                Some(volume_following(volume, &old, &new))
+                if moved_with_cell(&self.structure, &scene.structure, &old, &new) {
+                    Some(volume_following(volume, &old, &new))
+                } else {
+                    tracing::info!(
+                        "the volumetric grid keeps its box: the cell changed, the atoms stayed"
+                    );
+                    Some(volume.clone())
+                }
             }
             _ => self.volume.clone(),
         };
@@ -1665,6 +1690,13 @@ fn density(structure: &Structure) -> Option<f64> {
 }
 
 fn site_rows(structure: &Structure, analysis: Option<&Analysis>) -> Vec<SiteRow> {
+    // Atoms per orbit, by its first atom.
+    let mut orbit_size = vec![0_usize; structure.atoms.len()];
+    if let Some(a) = analysis.filter(|a| a.orbits.len() == structure.atoms.len()) {
+        for &first in &a.orbits {
+            orbit_size[first as usize] += 1;
+        }
+    }
     let mut counts = vec![0_usize; structure.sites.len()];
     let mut first_atom: Vec<Option<usize>> = vec![None; structure.sites.len()];
     let mut letters: Vec<BTreeSet<char>> = vec![BTreeSet::new(); structure.sites.len()];
@@ -1684,7 +1716,8 @@ fn site_rows(structure: &Structure, analysis: Option<&Analysis>) -> Vec<SiteRow>
             let (wyckoff, site_symmetry) = match (letters[i].len(), analysis, first_atom[i]) {
                 (1, Some(a), Some(first)) => {
                     let letter = letters[i].first().expect("one letter");
-                    (format!("{}{letter}", counts[i]), a.site_symmetry[first].clone())
+                    let size = a.orbits.get(first).map_or(counts[i], |&o| orbit_size[o as usize]);
+                    (format!("{}{letter}", a.multiplicity(size)), a.site_symmetry[first].clone())
                 }
                 (0 | 1, ..) => (String::new(), String::new()),
                 _ => (
@@ -1847,6 +1880,36 @@ mod tests {
         let counts: Vec<usize> = scene.info.sites.iter().map(|r| r.count).collect();
         assert_eq!(counts, [24, 24, 72]);
         assert!(scene.info.summary.contains("demo supercell 2 × 4 × 3"), "{}", scene.info.summary);
+    }
+
+    #[test]
+    fn supercells_show_the_wyckoff_multiplicities_of_the_standard_cell() {
+        let ops = tables::operations_for_number(136).unwrap();
+        let symmetry =
+            mergen3d_core::DeclaredSymmetry { number: Some(136), ops, ..Default::default() };
+        let lattice = Lattice::from_parameters(mergen3d_core::LatticeParameters {
+            a: 4.594,
+            b: 4.594,
+            c: 2.959,
+            alpha: 90.0,
+            beta: 90.0,
+            gamma: 90.0,
+        })
+        .unwrap();
+        let sites = vec![
+            mergen3d_core::Site::new("Ti1", Element::from_symbol("Ti").unwrap()).at(DVec3::ZERO),
+            mergen3d_core::Site::new("O1", Element::O).at(DVec3::new(0.3053, 0.3053, 0.0)),
+        ];
+        let rutile =
+            Structure::from_asymmetric_unit("rutile", lattice, sites, symmetry, Default::default());
+        let scene = Scene::created(rutile);
+        let change = mergen3d_core::cell::CellChange::supercell([2, 2, 3]);
+        let big = mergen3d_core::cell::changed(&scene.structure, &change).unwrap();
+        let edited = scene.edited(big, false);
+        let wyckoff: Vec<&str> = edited.info.sites.iter().map(|r| r.wyckoff.as_str()).collect();
+        assert_eq!(wyckoff, ["2a", "4f"]);
+        let counts: Vec<usize> = edited.info.sites.iter().map(|r| r.count).collect();
+        assert_eq!(counts, [24, 48]);
     }
 
     #[test]

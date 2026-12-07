@@ -5,10 +5,14 @@
 //! - [`tables`]: space-group operations from Hall or Hermann–Mauguin symbols
 //!   and ITA numbers, for files that name a group without listing its
 //!   operations.
+//! - [`standard`]: the Niggli-reduced cell and the standard conventional and
+//!   primitive cells.
 
 mod detect;
 pub mod geometry;
+pub mod standard;
 pub mod tables;
+mod translations;
 
 pub use detect::{
     Analysis, CrystalSystem, DEFAULT_SYMPREC, SymmetryError, SymmetryInput, analyze, point_group,

@@ -10,7 +10,7 @@ use mergen3d_render::Lighting;
 use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
 use crate::isosurfaces::Gradient;
 use crate::scene::AtomStyle;
-use crate::ui::LabelMode;
+use crate::ui::{Amount, LabelMode};
 
 pub const USAGE: &str = "\
 MERGEN3D - Molecular & Electronic Rendering Graphics Engine
@@ -25,8 +25,9 @@ ARGS:
                           Further files open in tabs of their own; options apply to the first
 
 OPTIONS:
-    --supercell <N|AxBxC> Demo SrTiO3 supercell: N x N x N cells, or A x B x C cells
-                          along a, b and c (5 atoms per cell) [default: 12]
+    --supercell <N|AxBxC> N x N x N cells, or A x B x C cells along a, b and c: a supercell
+                          of the opened structure, or without a file the size of the SrTiO3
+                          demo (5 atoms per cell) [default: 12]
     --size <WxH>          Initial window size in logical pixels [default: 1600x900]
     --no-vsync            Present without waiting for vertical sync
     --benchmark <FRAMES>  Render FRAMES frames with a turning camera, print timings, exit
@@ -121,8 +122,8 @@ OPTIONS:
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
                           (the first --phase), export, elements (the periodic table of
-                          edit mode's Add tool), data (Structure Data) or new (New
-                          Structure); may be repeated
+                          edit mode's Add tool), data (Structure Data), new (New
+                          Structure) or transform (Transform); may be repeated
     --edit                Start in edit mode
     --move <DX,DY,DZ>     Move the selected atoms (--select) by DX,DY,DZ Å; may be repeated
     --turn <DEG:AXIS>     Turn the selected atoms by DEG degrees about x, y, z, a, b or c
@@ -139,6 +140,22 @@ OPTIONS:
                           Fd-3m:1); its atoms are made again from its sites
     --fix <AXES>          Fix the selected atoms along AXES (xyz, z, …) and free them along
                           the others, or free them with none (selective dynamics)
+    --transform <MATRIX>  Change the crystal's cell: rows a′/b′/c′ in terms of a, b, c, e.g.
+                          1,-1,0/1,1,0/0,0,1 (fractions such as 1/2 allowed); the result is P1
+    --origin <X,Y,Z>      Origin of the --transform before it, in fractions of a, b, c
+    --reduce <CELL>       Make the niggli, primitive or conventional cell (the standard
+                          cells keep the space group found)
+    --strain <EA,EB,EC>   Lengthen a, b and c by these percentages, angles kept
+    --strain-tensor <XX,YY,ZZ,YZ,XZ,XY>
+                          Strain the cell by a Cartesian tensor, in percent
+    --substitute <FROM:TO:N>
+                          Change N atoms (or N%) of element or site FROM, or of the
+                          selected atoms with FROM = selection, to element TO
+    --vacancy <FROM:N>    Remove N atoms (or N%) of FROM, leaving vacancies
+    --spread              Doping picks atoms as far apart as possible [default: at random]
+    --seed <N>            Seed of the doping's choice [default: 1]
+    --sort-atoms          Put the atoms in one group per element (one POSCAR block each),
+                          dopants last
     --new <KIND>          Start with an empty crystal (a 5 Å cube in P1) or molecule
                           instead of a file, in edit mode; build it with the edits above
     --no-symmetry         Edits reduce a crystal to P1 and move atoms alone (by default
@@ -232,6 +249,10 @@ pub struct Args {
     pub keep_symmetry: bool,
     /// Save the first structure here once the window opens.
     pub save_structure: Option<PathBuf>,
+    /// Doping picks atoms spread apart, not at random.
+    pub spread: bool,
+    /// Seed of the doping's choice.
+    pub seed: u64,
 }
 
 /// Volume rendering options; any of them turns it on.
@@ -352,7 +373,7 @@ impl Args {
 pub const TABS: [&str; 6] = ["output", "atoms", "summary", "symmetry", "map", "log"];
 
 /// Names `--show` accepts.
-pub const WINDOWS: [&str; 20] = [
+pub const WINDOWS: [&str; 21] = [
     "properties",
     "atoms",
     "bond-style",
@@ -373,6 +394,7 @@ pub const WINDOWS: [&str; 20] = [
     "elements",
     "data",
     "new",
+    "transform",
 ];
 
 impl Default for Args {
@@ -421,6 +443,8 @@ impl Default for Args {
             edits: Vec::new(),
             keep_symmetry: true,
             save_structure: None,
+            spread: false,
+            seed: 1,
         }
     }
 }
@@ -451,6 +475,38 @@ pub enum EditArg {
     /// Fix them along these axes and free them along the others
     /// (selective dynamics).
     Fix([bool; 3]),
+    /// Make a supercell of the opened structure (the demo is built at
+    /// this size instead).
+    Supercell([u32; 3]),
+    /// Change the cell: rows give the new vectors in terms of a, b, c;
+    /// `origin` is the new one in fractions of a, b, c.
+    Transform {
+        matrix: [[f64; 3]; 3],
+        origin: [f64; 3],
+    },
+    /// Make the Niggli-reduced or a standard cell.
+    Reduce(ReduceArg),
+    /// Lengthen a, b, c by these percentages.
+    Strain([f64; 3]),
+    /// Strain by a Cartesian tensor in percent, Voigt order.
+    StrainTensor([f64; 6]),
+    /// Substitute atoms (with `to`) or remove them (without), chosen among
+    /// `from`: an element, a site label, or `selection`.
+    Dope {
+        from: String,
+        to: Option<Element>,
+        amount: Amount,
+    },
+    /// Group the atoms by element.
+    SortAtoms,
+}
+
+/// A cell `--reduce` makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReduceArg {
+    Niggli,
+    Primitive,
+    Conventional,
 }
 
 #[derive(Debug, PartialEq)]
@@ -467,7 +523,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
         match arg.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
-            "--supercell" => parsed.supercell = parse_cells(&value("--supercell")?)?,
+            "--supercell" => {
+                parsed.supercell = parse_cells(&value("--supercell")?)?;
+                parsed.edits.push(EditArg::Supercell(parsed.supercell));
+            }
             "--size" => parsed.window_size = parse_size(&value("--size")?)?,
             "--no-vsync" => parsed.vsync = false,
             "--benchmark" => {
@@ -550,6 +609,39 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 }
                 parsed.edits.push(EditArg::Fix(axes));
             }
+            "--transform" => {
+                let matrix = parse_matrix(&value("--transform")?)?;
+                parsed.edits.push(EditArg::Transform { matrix, origin: [0.0; 3] });
+            }
+            "--origin" => {
+                let text = value("--origin")?;
+                let Some(EditArg::Transform { origin, .. }) = parsed.edits.last_mut() else {
+                    bail!("--origin must follow a --transform");
+                };
+                *origin = parse_fractions::<3>(&text, "--origin")?;
+            }
+            "--reduce" => {
+                let cell = match value("--reduce")?.to_lowercase().as_str() {
+                    "niggli" => ReduceArg::Niggli,
+                    "primitive" => ReduceArg::Primitive,
+                    "conventional" => ReduceArg::Conventional,
+                    other => bail!("--reduce: `{other}` is not niggli, primitive or conventional"),
+                };
+                parsed.edits.push(EditArg::Reduce(cell));
+            }
+            "--strain" => {
+                let percent = parse_fractions::<3>(&value("--strain")?, "--strain")?;
+                parsed.edits.push(EditArg::Strain(percent));
+            }
+            "--strain-tensor" => {
+                let voigt = parse_fractions::<6>(&value("--strain-tensor")?, "--strain-tensor")?;
+                parsed.edits.push(EditArg::StrainTensor(voigt));
+            }
+            "--substitute" => parsed.edits.push(parse_dope(&value("--substitute")?, true)?),
+            "--vacancy" => parsed.edits.push(parse_dope(&value("--vacancy")?, false)?),
+            "--spread" => parsed.spread = true,
+            "--sort-atoms" => parsed.edits.push(EditArg::SortAtoms),
+            "--seed" => parsed.seed = parse_number(&value("--seed")?, "--seed")?,
             "--save-structure" => {
                 parsed.save_structure = Some(PathBuf::from(value("--save-structure")?));
             }
@@ -968,6 +1060,78 @@ fn parse_range(text: &str) -> Result<(f64, f64)> {
     Ok((lo, hi))
 }
 
+/// A number as typed: a decimal or a fraction such as `1/2` or `-1/3`.
+fn parse_fraction(text: &str, name: &str) -> Result<f64> {
+    let text = text.trim();
+    let value = match text.split_once('/') {
+        Some((p, q)) => parse_number::<f64>(p.trim(), name)? / parse_number::<f64>(q.trim(), name)?,
+        None => parse_number(text, name)?,
+    };
+    if !value.is_finite() {
+        bail!("{name}: `{text}` is not a finite number");
+    }
+    Ok(value)
+}
+
+/// Parses `N` comma-separated numbers or fractions.
+fn parse_fractions<const N: usize>(text: &str, name: &str) -> Result<[f64; N]> {
+    let numbers: Vec<f64> =
+        text.split(',').map(|n| parse_fraction(n, name)).collect::<Result<_>>()?;
+    <[f64; N]>::try_from(numbers)
+        .ok()
+        .with_context(|| format!("{name} needs {N} numbers separated by commas (`{text}`)"))
+}
+
+/// Parses a cell matrix: rows a′/b′/c′, e.g. `1,-1,0/1,1,0/0,0,1`.
+fn parse_matrix(text: &str) -> Result<[[f64; 3]; 3]> {
+    let rows: Vec<[f64; 3]> = text
+        .split('/')
+        .map(|row| parse_fractions::<3>(row, "--transform"))
+        .collect::<Result<_>>()?;
+    let Ok(matrix) = <[[f64; 3]; 3]>::try_from(rows) else {
+        bail!("--transform needs three rows a′/b′/c′ such as 1,-1,0/1,1,0/0,0,1 (`{text}`)");
+    };
+    Ok(matrix)
+}
+
+/// Parses `FROM:TO:N` (`--substitute`, `substitute` true) or `FROM:N`
+/// (`--vacancy`); N is a count or a percentage (`10%`).
+fn parse_dope(text: &str, substitute: bool) -> Result<EditArg> {
+    let name = if substitute { "--substitute" } else { "--vacancy" };
+    let parts: Vec<&str> = text.split(':').map(str::trim).collect();
+    let (from, to, amount) = match (substitute, &parts[..]) {
+        (true, [from, to, amount]) => {
+            let element = Element::from_symbol(to)
+                .filter(|e| !e.is_dummy())
+                .with_context(|| format!("{name}: `{to}` is not an element"))?;
+            (*from, Some(element), *amount)
+        }
+        (false, [from, amount]) => (*from, None, *amount),
+        _ if substitute => bail!("{name} needs FROM:TO:N, e.g. Ti:Nb:2 or Ti:Nb:10%"),
+        _ => bail!("{name} needs FROM:N, e.g. O:2 or O:5%"),
+    };
+    if from.is_empty() {
+        bail!("{name}: name the element, site or `selection` to choose from");
+    }
+    let amount = match amount.strip_suffix('%') {
+        Some(percent) => {
+            let p: f64 = parse_number(percent.trim(), name)?;
+            if !(p > 0.0 && p <= 100.0) {
+                bail!("{name}: the percentage must be above 0 and at most 100");
+            }
+            Amount::Percent(p)
+        }
+        None => {
+            let n: usize = parse_number(amount, name)?;
+            if n == 0 {
+                bail!("{name}: the count must be at least 1");
+            }
+            Amount::Count(n)
+        }
+    };
+    Ok(EditArg::Dope { from: from.to_owned(), to, amount })
+}
+
 /// Parses `N` (N × N × N cells) or `AxBxC`, e.g. `2x4x3`.
 fn parse_cells(text: &str) -> Result<Cells> {
     let counts: Vec<&str> = text.split(['x', 'X', '×']).map(str::trim).collect();
@@ -1153,6 +1317,72 @@ mod tests {
         assert!(run(&["--fix", "w"]).is_err());
         assert!(run(&["--new", "polymer"]).is_err());
         assert!(run(&["--new", "molecule", "a.cif"]).is_err());
+    }
+
+    #[test]
+    fn cell_and_doping_options_parse_in_order() {
+        let Command::Run(args) = run(&[
+            "--supercell",
+            "2x2x1",
+            "--transform",
+            "1,-1,0/1,1,0/0,0,1",
+            "--origin",
+            "1/2,0,0",
+            "--reduce",
+            "Niggli",
+            "--strain",
+            "1,1,-0.5",
+            "--strain-tensor",
+            "0,0,0,0,0,1",
+            "--substitute",
+            "Ti:Nb:10%",
+            "--vacancy",
+            "O1:2",
+            "--spread",
+            "--seed",
+            "7",
+            "--sort-atoms",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.supercell, [2, 2, 1]);
+        assert_eq!(
+            args.edits,
+            vec![
+                EditArg::Supercell([2, 2, 1]),
+                EditArg::Transform {
+                    matrix: [[1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                    origin: [0.5, 0.0, 0.0]
+                },
+                EditArg::Reduce(ReduceArg::Niggli),
+                EditArg::Strain([1.0, 1.0, -0.5]),
+                EditArg::StrainTensor([0.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
+                EditArg::Dope {
+                    from: "Ti".into(),
+                    to: Element::from_symbol("Nb"),
+                    amount: Amount::Percent(10.0)
+                },
+                EditArg::Dope { from: "O1".into(), to: None, amount: Amount::Count(2) },
+                EditArg::SortAtoms,
+            ]
+        );
+        assert!(args.spread);
+        assert_eq!(args.seed, 7);
+        for bad in [
+            &["--origin", "0,0,0"][..],
+            &["--transform", "1,0,0/0,1,0"],
+            &["--transform", "1,0,0/0,1,0/0,0,q"],
+            &["--reduce", "minimal"],
+            &["--strain", "1,2"],
+            &["--substitute", "Ti:Qq:1"],
+            &["--substitute", "Ti:Nb:0"],
+            &["--substitute", "Ti:2"],
+            &["--vacancy", "O:150%"],
+            &["--vacancy", ":2"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
     }
 
     fn run(args: &[&str]) -> Result<Command> {

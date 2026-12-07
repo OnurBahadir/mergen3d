@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı ve onaylandı (bkz. §5 Faz 4b sonuçları). Faz 4c (aritmetik, integraller, hacim render) tamamlandı ve onaylandı (bkz. §5 Faz 4c sonuçları); böylece Faz 4 tamam. Faz 5 (yapı oluşturucu) üç parçaya bölündü; 5a (düzenleme temeli) tamamlandı ve onaylandı (bkz. §5 Faz 5a sonuçları); sıradaki 5b (hücre işlemleri ve katkılama). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-07
+> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı ve onaylandı (bkz. §5 Faz 4b sonuçları). Faz 4c (aritmetik, integraller, hacim render) tamamlandı ve onaylandı (bkz. §5 Faz 4c sonuçları); böylece Faz 4 tamam. Faz 5 (yapı oluşturucu) üç parçaya bölündü; 5a (düzenleme temeli) tamamlandı ve onaylandı (bkz. §5 Faz 5a sonuçları); 5b (hücre işlemleri ve katkılama) tamamlandı ve onaylandı (bkz. §5 Faz 5b sonuçları); sıradaki 5c (yüzeyler). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-07
 >
 > Yapılanların ve yapılacakların kısa listesi §0'da.
 
@@ -98,13 +98,20 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Düzenlenen yapı projede kayıpsız yerel kayıtla (proje sürümü 4); hücreyle birlikte giden hacim ızgarası~~ ✔
 - ~~1M atomda 1000 atom sürüklenirken kare 6,5–7,3 ms; bırakınca yeniden kurulum 0,50 s'den 0,31–0,33 s'ye indi; 354 test; README, CHANGELOG~~ ✔
 
+**Faz 5b — Hücre işlemleri ve katkılama** (onay 2026-12-07; yerelde commit edildi, GitHub'a gönderilmedi)
+- ~~Edit › Transform… penceresi: Cell, Strain, Doping sekmeleri; 3D'de kesik çizgili yeni hücre kutusu; her işlem geri alınabilir ya da yeni sekmede~~ ✔
+- ~~Süperhücre ve dönüşüm matrisi (kesirler, köken kayması, hazır ayarlar); Niggli, standart konvansiyonel ve primitif hücre; 1M atomluk süperhücre 35 ms~~ ✔
+- ~~Gerinim: eksen başına yüzde ya da Voigt tensörü; simetri uyuyorsa kalıyor, ızgara hücreyle gidiyor~~ ✔
+- ~~Katkılama ve boşluk: seçim, element ya da site arasından; sayı ya da yüzde; Random (tohumlu) ve Spread (en uzak yayılım; 1M atomda 1000 katkı 0,22 s); önizleme; atomları elemente göre sıralama~~ ✔
+- ~~Süperhücrelerde Wyckoff katlılığı standart hücreye göre; süperhücrelerin simetrisi ilkel hücreden (18.432 atom 4,6 s → 10 ms); neredeyse tekrarlanan büyük hücreler aranmıyor~~ ✔
+- ~~381 test; README, CHANGELOG~~ ✔
+
 ### 0.2 Yapılacaklar
 
 **Faz 4 — Hacimsel veri** ← 4a, 4b ve 4c onaylandı (yukarıda); açık kalan tek madde:
 - *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (gerçek VASP dosyaları bulununca)
 
-**Faz 5 — Yapı oluşturucu** ← 5a onaylandı (yukarıda); sıradaki 5b; üç parça, ara onaylı
-- *5b — Hücre işlemleri ve katkılama:* süperhücre ve dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim; boşluk, rastgele ya da sıralı katkılama
+**Faz 5 — Yapı oluşturucu** ← 5a ve 5b onaylandı (yukarıda); sıradaki 5c; üç parça, ara onaylı
 - *5c — Yüzeyler:* slab oluşturucu, heteroyapı (ZSL), adsorpsiyon siteleri; molekül yerleştirme küçük bir hazır adsorbat listesinden ve açık dosyalardan
 - *Bitiş:* TiO₂(110) slab → molekül adsorpsiyonu → alt katmanları sabitle → POSCAR, baştan sona arayüzde
 
@@ -879,14 +886,86 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
   - **Bilinen sınırlar:**
     - Sürüklerken hücre sınırını geçen atom (yeniden kurulan önizlemede) öbür yüzdeki görüntüsüyle görünüyor; gizmo ise sürüklenen yerde kalıyor.
     - Büyük yapılarda sürüklerken yalnız küreler kaydığı için seçili atomların bağları uzayarak çiziliyor; bırakınca düzeliyor.
-    - Bir süperhücre düzenlenince simetri bütün hücre için bulunuyor; Objects tablosunda site sütunu atom sayısını Wyckoff harfiyle yazıyor (`27a`) — süperhücre dosyası açıldığında da böyle (Faz 3'ten beri).
-- **Onay (2026-12-07):** Faz 5a onaylandı. Yerelde commit edildi ve 4a–4c commit'leriyle birlikte GitHub'a gönderildi (CI'da `actions/checkout` v5'e geçti); etiket ve sürüm yok (v0.2.0 kullanıcı isteyince yayımlanacak).
+    - Bir süperhücre düzenlenince simetri bütün hücre için bulunuyor; Objects tablosunda site sütunu atom sayısını Wyckoff harfiyle yazıyor (`27a`) — süperhücre dosyası açıldığında da böyle (Faz 3'ten beri). *(5b'de düzeldi.)*
     - Hücre parametreleri kristal sistemine zorlanmıyor, yalnız uyarılıyor.
     - P1'e inişte etiketler korunuyor; anizotropik U'lu siteler kopya başına `etiket_k` olarak bölünüyor.
     - Serbest biçimde (P1 değil, site listesi olmayan yapı) element değiştirmek U_iso'yu düşürüyor.
     - Büyük bir P1 yapıda uzay grubu atamak O(n²) (yörüngeler birleştirilirken).
     - Büyük yapılarda sürükleme sırasında sabitleme işaretleri atomları izlemiyor, bırakınca yerine geliyor.
     - Bir metin alanı odaktayken Tab egui'de odağı taşıyor, düzenleme modunu değiştirmiyor.
+- **Onay (2026-12-07):** Faz 5a onaylandı. Yerelde commit edildi ve 4a–4c commit'leriyle birlikte GitHub'a gönderildi (CI'da `actions/checkout` v5'e geçti, CI yeşil); etiket ve sürüm yok (v0.2.0 kullanıcı isteyince yayımlanacak).
+- **Faz 5b kararları (2026-12-07, 5a onayından sonra):**
+  - *Kullanıcının kararları:*
+    - Arayüz: tek pencere, *Edit › Transform…*, üç sekme: **Cell**, **Strain**, **Doping**; Enstrüman görünümünde. Her işlem geri alınabiliyor; düzenleme modu gerekmiyor.
+    - Simetri: süperhücre, dönüşüm matrisi ve Niggli sonucu P1; site etiketleri atom grubu olarak kalıyor (Ti1 → 8 atom). Standartlaştırmada (konvansiyonel ya da primitif hücre) moyo'nun bulduğu uzay grubu, siteleriyle birlikte atanıyor.
+    - Katkılama ve boşluk: **rastgele** (tohumlu; aynı tohum aynı sonucu veriyor) ve **en uzak yayılım** (katkılar periyodik mesafeyle birbirinden en uzak; farthest-point). Kısmi doluluk ve farklı konfigürasyonların sayımı 5b'de yok.
+    - Gerinim: eksen başına yüzde ve istenirse tam tensör (Voigt, 6 bileşen); atomlar kesirli koordinatlarını koruyor; tek yapı üretiyor (seri yok).
+  - *Benim kararlarım (5b):*
+    - **Cell sekmesi:**
+      - Süperhücre: a, b, c sayıları ve "a = b = c" bağı (demo panelindeki gibi).
+      - Dönüşüm matrisi P: satırlar yeni a′, b′, c′'nü eski a, b, c cinsinden veriyor (pymatgen/ASE düzeni; satırlar a′ = … etiketli), kesir yazılabiliyor (`1/2`); ayrıca kesirli köken kayması. det P ≤ 0 reddediliyor. Yeni hücrenin atomları eski atomların öteleme kopyalarından toplanıyor; 0,01 Å içindeki kopyalar birleşiyor. Kesirli P'de yapıda o ötelemeler yoksa atom sayısı beklenenle tutmuyor ve uyarılıyor.
+      - Reduce: **Niggli** (moyo'nun public `Lattice::niggli_reduce`'u; yeni crate yok), **Primitive** ve **Conventional** (moyo'nun standart hücreleri, simetri aramasındaki toleransla).
+      - Önizleme: yeni hücre 3D'de kesik çizgili kutu; pencerede yeni hücre parametreleri ve atom sayısı. *Apply* uyguluyor.
+    - **Strain sekmesi:** eksen başına kipte a, b, c uzunlukları ayrı ayrı yüzde kadar değişiyor (açılar kalıyor); tensör kipinde Kartezyen ε (εxx εyy εzz εyz εxz εxy, tensör bileşenleri; kayma γ/2) ile hücre vektörleri (I + ε) ile çarpılıyor. Hacim değişimi gösteriliyor.
+    - **Doping sekmesi:**
+      - Hedef: seçili atomlar; seçim yoksa bir element ya da site (açılır liste).
+      - Miktar: sayı ya da yüzde (yuvarlanan sayı yazılıyor).
+      - İşlem: başka bir elemente değiştir (periyodik tablo) ya da boşluk (sil).
+      - Yöntem: *Random* (tohum alanı, yeni tohum düğmesi) ya da *Spread* (ilk atom tohumdan, sonrakiler seçilenlere periyodik mesafesi en büyük olan; eşitlikte küçük numara).
+      - Önizleme: değişecek atomlar sahnede seçiliyor; *Apply* uyguluyor. Simetrili yapı önce P1'e iniyor; değişen atomlar yeni etiketli bir site grubu oluyor (Nb1).
+      - Rastgele sayılar çekirdekte kısa bir SplitMix64 ile (yeni crate yok); aynı yapı ve tohum her makinede aynı atomları seçiyor.
+    - Sonuç aynı sekmede ve geri alınabilir (`ReplaceContents`); pencerede *New tab* seçeneği sonucu yeni sekmede açıyor.
+    - Atom numaraları değişince (süperhücre, dönüşüm, boşluk) seçim, gizlemeler ve ölçümler temizleniyor; sübstitüsyon numaraları koruyor.
+    - Hacimsel verili sekmede gerinim ızgarayı hücreyle birlikte götürüyor (5a'daki gibi); süperhücre, dönüşüm ve indirgemede ızgara eski kutusunda kalıyor ve Log'a not düşülüyor.
+    - Objects tablosundaki `27a` düzeltiliyor: Wyckoff katlılığı standart hücreye göre (1a), atom sayısı ayrı sütunda.
+    - Komut satırı: `--supercell` açılan dosyaya da uygulanıyor (dosya yoksa eskisi gibi demo); `--transform 1,-1,0/1,1,0/0,0,1` ve `--origin x,y,z`; `--reduce niggli|primitive|conventional`; `--strain 1,1,-0.5` (yüzde, a b c) ve `--strain-tensor xx,yy,zz,yz,xz,xy`; `--substitute Ti:Nb:10%`, `--vacancy O:2`, `--spread`, `--seed N`; `--show transform`.
+    - Hedef: 1M atomluk süperhücre (SrTiO₃ 59³) üretimi 0,3 s'nin altında (gösterim hariç); *Spread* 1M aday arasında 1000 katkıyı 1 s'nin altında seçiyor.
+- **Faz 5b sonuçları (2026-12-07):**
+  - **Çekirdek** (`mergen3d-core`):
+    - `cell` (yeni): `CellChange` (satır düzeninde matris + kesirli köken; `supercell`, `integral`, `determinant`, `lattice`, `expected_atoms`), `changed` ve `change_cell`. Yeni hücrenin atomları köşe kutusundaki ötelemelerden toplanıyor; kesirli matriste aynı türden ve 0,01 Å içindeki kopyalar periyodik hash ızgarasıyla birleşiyor; atom sayısı n·|det| ile tutmazsa reddediliyor (`BuildError::Mismatch`). Sınır 10 milyon atom (`MAX_ATOMS`). Gerinim: `strained_axes`, `strained_tensor`, `strain`; uzay grubu bütün işlemler metriği koruyorsa (WᵀGW = G) kalıyor, yoksa P1.
+    - `doping` (yeni): `SplitMix64`, `choose` (Random: kısmi Fisher–Yates; Spread: hücre ızgarasıyla en uzak nokta, her adımda yalnız son seçilenin menzilindeki hücreler güncelleniyor; eşitlikte küçük numara), `substitute`, `vacancies`, `sort_by_element`. Değişen atomlar `next_label` ile yeni bir site grubu.
+    - `build`: `set_space_group`'un çekirdeği `with_space_group` olarak ayrıldı (standart hücreler için); `BuildError`'a `Singular`, `TooMany`, `Mismatch`, `NoCandidates`.
+  - **Simetri** (`mergen3d-symmetry`):
+    - `standard` (yeni): `niggli_change` (moyo `Lattice::niggli_reduce`, P = Tᵀ) ve `standardized` (moyo'nun `std_cell` / `prim_std_cell`'i; yeniden analiz edilip `with_space_group` ile siteleriyle; merkezli grubun primitif hücresinde H-M sembolü yazılmıyor).
+    - `Analysis::cells_per_standard` ve `multiplicity`: Wyckoff katlılığı yörünge boyu ÷ hücredeki standart hücre sayısı.
+    - `translations` (yeni, elle denemede bulunan yavaşlık için): moyo süperhücrede her aday ötelemeyi bütün atomlarla eşleyip permütasyonları saklıyor, maliyet atom sayısının karesi (6.144 atom 0,48 s, 18.432 atom 4,6 s). Artık 64 konumdan büyük hücrede saf ötelemeler önce bulunuyor: aday yalnız bulunanların ürettiği gruba girmiyorsa (karışık sırada, erken çıkışla) doğrulanıyor, grup kapanışla büyüyor, ilkel taban tam sayılı Hermite biçimiyle (mod n) çıkıyor; moyo'ya ilkel hücre veriliyor, işlemler (giriş hücresinde tam sayılı olmayanlar moyo'daki gibi atlanarak), yörüngeler, Wyckoff harfleri ve site simetrileri geri taşınıyor. İki yol testlerde birebir aynı sonucu veriyor. Tolerans moyo'nunkinin yarısı: burada alınan her öteleme moyo'nun da alacağı bir öteleme.
+    - Neredeyse tekrarlanan hücre (birkaç kusurlu süperhücre) moyo'yu saniyelerce tutuyor (6.144 atomda tek boşluk 2,9 s). moyo'nun eşleme sayısı tahmin ediliyor (nadir türün atom sayısı × ilk başarısız eşlemeye kadar beklenen atom); 10⁶'yı (≈0,4 s) aşarsa arama yapılmıyor (`SymmetryError::TooSlow`), Symmetry panelinde ve Log'da yazıyor.
+  - **Uygulama:**
+    - `ui::transform` (yeni): Cell (Supercell / Matrix / Reduce), Strain (eksenler ya da tensör), Doping sekmeleri; özet (parametreler, hacim, atom sayısı; det ≤ 0, sınırı aşan ve kesirli matris uyarıları); 3D'de halkalı kesik çizgili kutu ve a′ b′ c′ etiketleri; dopant elementi periyodik tablodan (`TableFor::Dope`).
+    - `app::transform` (yeni): `change_cell`, `reduce_cell`, `strain_cell`, `preview_doping`, `apply_doping` (önizlenen seçimi aynen uyguluyor), `sort_atoms`; sonuç geçmişe ya da "başlık — açıklama" adlı yeni sekmeye.
+    - Objects tablosundaki `27a` düzeldi: rutil süperhücresinde 2a ve 4f, atom sayısı ayrı sütunda. Izgara kuralı: atomlar kesirli koordinatlarını koruduysa (gerinim) ızgara hücreyle gidiyor; süperhücre ve yeni tabanda kutusunda kalıyor, Log'a not.
+  - **Komut satırı:** `--supercell` açık dosyada ya da yeni yapıda düzenleme; `--transform`, `--origin`, `--reduce niggli|primitive|conventional`, `--strain`, `--strain-tensor`, `--substitute FROM:TO:N|N%` (FROM element, site ya da `selection`), `--vacancy FROM:N`, `--spread`, `--seed`, `--sort-atoms`; `--show transform`. Örnek: NaCl → `--reduce primitive --supercell 2x2x2 --substitute Na:K:25% --spread --vacancy Cl:1 --sort-atoms` → POSCAR `Na Cl K / 6 7 2`.
+  - **Ölçümler** (referans makine):
+
+    | İş | Atom | Süre |
+    |---|---|---|
+    | 59³ SrTiO₃ süperhücresi üretimi (çekirdek) | 1.026.895 | 35 ms (hedef 0,3 s ✔); arayüzde gösterim 0,43 s |
+    | 1M aday arasında 1000 katkı, Spread | 1.000.000 | 223 ms (hedef 1 s ✔; ızgarasız ilk sürüm 2,37 s) |
+    | Arayüzde 205.379 Ti arasında 1000 Nb, Spread | 205.379 | ≈110 ms |
+    | 32×32×3 rutil süperhücresinin simetrisi | 18.432 | 10 ms (önce 4,6 s) |
+    | Aynı süperhücreyi düzenlemeden sonra gösterme | 18.432 | 222 ms |
+    | 6.144 atomda tek boşluk: simetri | 6.143 | 1,5 ms'de "aranmadı" (önce 2,9 s) |
+    | Tek boşluklu 18.432 atomu gösterme | 18.431 | 22 ms |
+
+  - **Testler:** toplam 381 test geçiyor (5a'da 354), 7 test `--ignored` ile (zamanlamalar). Yenileri: süperhücre kopyaları ve etiketler, geri almanın bit bit aynılığı, kesirli F→P, uyumsuz/tekil/fazla büyük matrisin reddi, eğik matris + köken, ortohegzagonal hücre, gerinimde simetri; SplitMix64 referans değerleri, tohumla tekrar, Spread'in ızgara ile kaba kuvvete eşitliği (eğik hücre, slab, molekül), sübstitüsyon, boşluk, sıralama; Niggli, standart hücreler ve geri dönüş, `cells_per_standard`; doğrudan ve ilkel hücre yoluyla analizin eşitliği (rutil, NaCl, eğik hücre, 2×1×1 perovskit, vürtzit ortohegzagonal ve 2×2×1, karışık site, katkılı hücreler), Hermite tabanı, tek boşluklu büyük hücrenin atlanması; süperhücrede Wyckoff katlılığı; ızgaranın gerinimle gidip süperhücrede kalması; komut satırı. clippy ve rustfmt temiz.
+  - **Elle deneme (2026-12-07):** rutil üzerinde: 2×2×1 önizleme kutusu ve Apply; 32×32×3 süperhücre (sınırı aşacak bir sonraki adımda Apply kapalı ve uyarı); Summary/Symmetry'de P4₂/mnm ve 49.152 işlem; Doping'de All O, Vacancy, Preview ("1 of 12,288 atoms would change"), Apply; Ctrl+Z; Reduce › Primitive (6 atom, P4₂/mnm, 16 işlem; Keep symmetry geri geliyor); Strain a +%2 → Pnnm (58); 4×4×4 süperhücrede All Ti, 8 atom, periyodik tablodan Nb, Spread, New tab ("untitled — Substitute 8 Ti with Nb"); Matrix hazır ayarları. Bulunan ve düzeltilenler:
+    - Büyük süperhücrede her Apply arayüzü donduruyordu (simetri araması): `translations` ile düzeldi (yukarıda).
+    - Tek boşluklu büyük hücre saniyelerce aranıyordu: maliyet tahmini ve `TooSlow` (yukarıda).
+    - "F → P" ve "I → P" düğmelerinde ok, küçük düğme yazı tipinde yoktu (kutu görünüyordu): hazır ayar adları eş aralıklı yazı tipinde.
+  - **Karar değişiklikleri:**
+    - Kesirli matriste atom sayısı tutmazsa uyarı yerine ret (yapı o ötelemelerle tekrarlanmıyor).
+    - POSCAR yazıcısı atom sırasını koruyor (5a'daki test); katkıdan sonra blokların bölünmemesi için *Sort atoms by element* (ve `--sort-atoms`) eklendi.
+    - Izgara kuralı "hücre ölçeği" yerine "atomlar kesirli koordinatlarını korudu mu": gerinim götürüyor, süperhücre ve taban değişimi götürmüyor (geri alma ve yinelemede de).
+    - Simetri araması için ön adım ve maliyet sınırı (planda yoktu; elle denemede bulunan donmalar yüzünden).
+  - **Bilinen sınırlar:**
+    - Spread çok sayıda katkıda O(k · hücre) (her adımda en uzak hücre taranıyor): 205.379 Ti arasında 6.161 O boşluğu ≈0,9 s.
+    - Çok eğik hücrelerde Spread'in sarılmış kesirli farkla bulduğu en yakın görüntü yaklaşık.
+    - Standart hücreler atom başına sütunları (sabitleme, kuvvetler…) ve U_aniso'yu düşürüyor; etiketler yeniden veriliyor.
+    - Reduce › Primitive/Conventional uygulanmadan önce yeni hücreyi göstermiyor (yalnız açıklama); Niggli gösteriyor.
+    - Gerinim ve süperhücre alanları Apply'dan sonra değerlerini koruyor; yeniden Apply etkiyi katlıyor.
+    - Neredeyse tekrarlanan büyük hücrelerde (birkaç kusurlu süperhücre; tek boşluklu rutilde ≈2.500 atomdan itibaren) simetri aranmıyor; ANALYSIS_LIMIT (20.000 atom) aynı kaldı, çünkü süperhücrenin işlem listesi öteleme sayısıyla büyüyor.
+    - Büyük bir P1 yapıda uzay grubu atamak O(n²) (5a'dan).
+- **Onay (2026-12-07):** Faz 5b onaylandı. Yerelde commit edildi; kullanıcının isteğiyle GitHub'a gönderilmedi. Etiket ve sürüm yok.
 
 ### Faz 6 — Bilimsel analiz
 - Simetri paneli, kırınım (XRD/nötron/SAED + deneysel bindirme), Wulff morfolojisi, geometri/koordinasyon analizleri

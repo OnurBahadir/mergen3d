@@ -12,6 +12,7 @@ use super::edit::{self, AXIS_COLORS};
 use super::theme::{
     ACCENT, BG, CHROME, LINE, LINE_STRONG, MEASURE, TEXT, TEXT_MUTED, TEXT_STRONG, mono,
 };
+use super::transform;
 use super::{Action, EditTool, Tool, UiState, ViewClick};
 use crate::scene::{AtomStyle, InfoCard, group_thousands};
 
@@ -130,6 +131,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     draw_readouts(&painter, view, state);
     draw_compass(&painter, view, &state.camera, &state.axes);
     edit::draw(&painter, ui, state, view);
+    transform::draw(&painter, state, view);
     if let Some((a, b)) = state.drag_box {
         let rect = Rect::from_two_pos(a, b).intersect(view);
         painter.rect_filled(rect, 0.0, ACCENT.gamma_multiply(0.08));

@@ -129,7 +129,7 @@ fn wyckoff_rows(structure: &Structure, a: &Analysis) -> Vec<WyckoffRow> {
         let site = structure.atoms.sites()[atom] as usize;
         let label = structure.sites.get(site).map_or_else(String::new, |s| s.label.clone());
         let entry = letters.entry(letter).or_insert_with(|| Letter {
-            multiplicity: size,
+            multiplicity: a.multiplicity(size),
             site_symmetry: a.site_symmetry[atom].clone(),
             orbits: 0,
             atoms: 0,

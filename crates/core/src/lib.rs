@@ -3,8 +3,10 @@
 
 pub mod bonds;
 pub mod build;
+pub mod cell;
 pub mod demo;
 pub mod display;
+pub mod doping;
 pub mod edit;
 pub mod element;
 pub mod formula;

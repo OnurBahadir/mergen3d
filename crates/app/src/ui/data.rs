@@ -200,7 +200,7 @@ impl DataUi {
 
 /// A number as typed: a decimal (with a point or a comma), or a fraction
 /// such as `1/3` or `-2/3`.
-fn number(text: &str) -> Option<f64> {
+pub(super) fn number(text: &str) -> Option<f64> {
     let text = text.trim().replace(',', ".");
     let value = match text.split_once('/') {
         Some((p, q)) => p.trim().parse::<f64>().ok()? / q.trim().parse::<f64>().ok()?,
@@ -210,14 +210,14 @@ fn number(text: &str) -> Option<f64> {
 }
 
 /// `value` with at most `decimals` digits, without trailing zeros.
-fn short(value: f64, decimals: usize) -> String {
+pub(super) fn short(value: f64, decimals: usize) -> String {
     let text = format!("{value:.decimals$}");
     let text =
         if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { &text };
     if text == "-0" { "0".to_owned() } else { text.to_owned() }
 }
 
-fn warn(ui: &mut Ui, text: impl Into<String>) {
+pub(super) fn warn(ui: &mut Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).font(mono(10.5)).color(WARN));
 }
 

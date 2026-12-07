@@ -8,6 +8,8 @@ use std::time::Instant;
 
 use glam::{DVec3, Vec3};
 use mergen3d_core::build::{self, BuildError};
+use mergen3d_core::cell::{self, CellChange};
+use mergen3d_core::doping::Pick;
 use mergen3d_core::edit::Edit;
 use mergen3d_core::{
     Column, ColumnData, DeclaredSymmetry, Element, FoundBond, Lattice, LatticeParameters, Site,
@@ -15,14 +17,17 @@ use mergen3d_core::{
 };
 use mergen3d_io::Format;
 use mergen3d_render::Picked;
+use mergen3d_symmetry::standard::StandardCell;
 use mergen3d_symmetry::tables;
 
 use super::Running;
-use crate::cli::{Args, EditArg};
+use crate::cli::{Args, EditArg, ReduceArg};
 use crate::editor::{self, Reselect, Target, Transform};
 use crate::scene::{Scene, group_thousands};
 use crate::selection::SphereSet;
-use crate::ui::{DataRow, EditKind, EditTool, NewStructure, ViewClick};
+use crate::ui::{
+    DataRow, DopeTarget, Doping, EditKind, EditTool, NewStructure, Reduction, ViewClick,
+};
 
 /// Fixed atoms marked at most, in the order drawn.
 const MAX_MARKS: usize = 5_000;
@@ -167,7 +172,7 @@ impl Running {
 
     /// The selected atoms of the first phase, to select again after an
     /// edit that leaves them numbered as before (as many atoms as before).
-    fn reselect_same(&self, edited: &Structure) -> Reselect {
+    pub(super) fn reselect_same(&self, edited: &Structure) -> Reselect {
         if edited.atoms.len() != self.first_scene().atom_count() {
             return Reselect::Nothing;
         }
@@ -177,7 +182,7 @@ impl Running {
     }
 
     /// The selected atoms of the first phase, each once, where drawn.
-    fn edit_targets(&self) -> Vec<Target> {
+    pub(super) fn edit_targets(&self) -> Vec<Target> {
         let first = self.first_scene();
         editor::targets(
             &self.scene.display,
@@ -299,6 +304,7 @@ impl Running {
         let structure = &self.overlay.as_ref().map_or(&self.scene, |o| &o.first).structure;
         edit.space_group = build::has_space_group(structure);
         self.ui.data.set_structure(structure);
+        self.ui.transform.set_structure(structure);
         // Edit mode marks fixed atoms; found again when the drawing changes.
         let wanted = self.ui.edit.active.then_some(MarksFor {
             generation: self.generation,
@@ -789,6 +795,76 @@ impl Running {
                     let parameters = LatticeParameters { a, b, c, alpha, beta, gamma };
                     self.set_cell(parameters, true);
                 }
+                EditArg::Supercell(counts) => {
+                    // Without a file the demo is built at this size.
+                    if args.open.is_none() && args.new.is_none() {
+                        continue;
+                    }
+                    let description = cell::supercell_description(counts);
+                    self.change_cell(CellChange::supercell(counts), description, false);
+                }
+                EditArg::Transform { matrix, origin } => {
+                    let change = CellChange { matrix, origin: DVec3::from(origin) };
+                    if change.determinant() <= 0.0 {
+                        tracing::error!("--transform: the determinant must be positive");
+                        continue;
+                    }
+                    self.change_cell(change, "Transform cell".into(), false);
+                }
+                EditArg::Reduce(cell) => {
+                    let reduction = match cell {
+                        ReduceArg::Niggli => Reduction::Niggli,
+                        ReduceArg::Primitive => Reduction::Standard(StandardCell::Primitive),
+                        ReduceArg::Conventional => Reduction::Standard(StandardCell::Conventional),
+                    };
+                    self.reduce_cell(reduction, false);
+                }
+                EditArg::Strain(percent) => {
+                    let Some(lattice) = self.first_scene().structure.lattice else {
+                        tracing::error!("--strain: a molecule has no cell");
+                        continue;
+                    };
+                    match cell::strained_axes(&lattice, percent) {
+                        Ok(new) => self.strain_cell(new, cell::strain_description(percent), false),
+                        Err(error) => {
+                            tracing::error!("--strain: {error}");
+                            continue;
+                        }
+                    }
+                }
+                EditArg::StrainTensor(voigt) => {
+                    let Some(lattice) = self.first_scene().structure.lattice else {
+                        tracing::error!("--strain-tensor: a molecule has no cell");
+                        continue;
+                    };
+                    match cell::strained_tensor(&lattice, voigt) {
+                        Ok(new) => self.strain_cell(new, "Strain cell (tensor)".into(), false),
+                        Err(error) => {
+                            tracing::error!("--strain-tensor: {error}");
+                            continue;
+                        }
+                    }
+                }
+                EditArg::Dope { ref from, to, amount } => {
+                    let structure = &self.first_scene().structure;
+                    let target = if from.eq_ignore_ascii_case("selection") {
+                        DopeTarget::Selection
+                    } else if let Some(element) = Element::from_symbol(from).filter(|e| {
+                        e.symbol() == from.as_str() && structure.atoms.elements().contains(e)
+                    }) {
+                        DopeTarget::Element(element)
+                    } else if let Some(site) = structure.sites.iter().position(|s| s.label == *from)
+                    {
+                        DopeTarget::Site(site as u32)
+                    } else {
+                        tracing::error!("doping: the structure has no element or site `{from}`");
+                        continue;
+                    };
+                    let pick = if args.spread { Pick::Spread } else { Pick::Random };
+                    let doping = Doping { target, amount, replace: to, pick, seed: args.seed };
+                    self.apply_doping(doping, false);
+                }
+                EditArg::SortAtoms => self.sort_atoms(),
                 EditArg::SpaceGroup(ref text) => {
                     let parameters = self.first_scene().structure.lattice.map(|l| l.parameters());
                     match tables::declared_symmetry(text, parameters.as_ref()) {

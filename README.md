@@ -6,7 +6,8 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 5 (structure builder) under way: the editing foundation (5a) is done.
+> **Status: Phase 5 (structure builder) under way: the editing foundation (5a) and cell
+> operations and doping (5b) are done.
 > Phase 4 (volumetric data) is done. Latest release: v0.1.** MERGEN3D opens and saves CIF, POSCAR,
 > XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube and XSF files, detects the space group and
 > Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
@@ -26,7 +27,9 @@ morphologies. Written in Rust on wgpu and egui.
 > Blender-style keys, added, deleted, duplicated and changed to another element, with their
 > symmetry-equivalent atoms following; the cell, space group and sites are edited as numbers,
 > structures are started from scratch, atoms are fixed for selective dynamics, and every
-> change can be undone. Structures open in tabs, phases can be drawn over one another, a
+> change can be undone. Cells are transformed (supercells, any matrix, the Niggli-reduced
+> and standard cells) and strained, and atoms are substituted or removed, at random or
+> spread apart. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -74,11 +77,18 @@ file, or `B=.:magnetization` for one of the open data), `--integrate cell` or
 `--edit`, edits of the atoms `--select` picks (`--move 0,0,0.5`, `--turn 90:z`,
 `--element N`, `--delete`, `--fix z`), `--add O@0.5,0.5,0`, `--cell 5.64,5.64,5.64,90,90,90`,
 `--space-group Fm-3m`, `--no-symmetry`, `--new crystal` (or `molecule`) and
-`--save-structure out.vasp`:
+`--save-structure out.vasp`. Phase 5b makes `--supercell 2x2x1` an edit when a file is open
+and adds `--transform 1,-1,0/1,1,0/0,0,1` (fractions such as `1/2` allowed) with
+`--origin 0.5,0,0`, `--reduce niggli` (or `primitive`, `conventional`),
+`--strain 1,1,-0.5` (percent along a, b, c), `--strain-tensor 1,0,0,0,0,0.5`,
+`--substitute Ti:Nb:2` (or `Ti:Nb:5%`, a site label, or `selection`), `--vacancy O:1`,
+`--spread`, `--seed 7` and `--sort-atoms`:
 
 ```sh
 mergen3d --new crystal --cell 5.64,5.64,5.64,90,90,90 --space-group Fm-3m \
   --add Na@0,0,0 --add Cl@0.5,0.5,0.5 --save-structure NaCl.cif   # rock salt, 8 atoms
+mergen3d NaCl.cif --reduce primitive --supercell 2x2x2 --substitute Na:K:25% --spread \
+  --vacancy Cl:1 --sort-atoms --save-structure doped.vasp        # Na6 Cl7 K2
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -322,6 +332,37 @@ opens over the 3D view. Outside edit mode the structure does not change.
 After an edit, the bonds, the display and the symmetry are found again: a million atoms
 take about 0.33 s.
 
+### Cell operations and doping
+
+**Edit → Transform…** opens one window with three tabs. Each operation is an edit of the
+history (undone with `Ctrl+Z`), or opens its result in a new tab when **New tab** is ticked.
+A dashed box with a′ b′ c′ shows the new cell in the 3D view, and the window gives its
+parameters, volume and atom count before anything changes.
+
+- **Cell:** a supercell (copies along a, b, c), or any matrix whose rows give the new
+  vectors in terms of a, b, c, with an origin shift and presets (√2×√2 R45°,
+  orthohexagonal, F → P, I → P). Fractional entries are allowed: copies that land on one
+  another merge, and a matrix the structure does not repeat with is refused. The result is
+  P1, its atoms still grouped by their sites. **Reduce** makes the Niggli-reduced cell (P1)
+  or the standard conventional or primitive cell, which keep the space group found, with
+  its sites. Up to 10 million atoms.
+- **Strain:** lengthen a, b and c by percentages (angles kept) or apply a strain tensor in
+  Voigt order (percent). Atoms keep their fractional coordinates; the space group stays if
+  all its operations still fit the cell, otherwise the crystal becomes P1. A volumetric
+  grid follows the strained cell.
+- **Doping:** choose among the selected atoms, all atoms of an element or of a site; take a
+  count or a percentage; replace them with an element from the periodic table or remove
+  them (vacancies). **Random** is reproducible from its seed; **Spread** picks each next
+  atom as far as possible from those already chosen, across the cell's faces. **Preview**
+  selects the atoms that would change, and **Apply** changes those. Replaced atoms form a
+  new site. **Sort atoms by element** gives one block per element, as POSCAR files expect.
+
+Wyckoff positions of a supercell count atoms per standard cell, as for the cell itself (2a
+and 4f in rutile supercells). Supercells are analyzed quickly: their pure translations are
+found first and moyo is given the primitive cell. A cell that almost repeats, as a large
+supercell with a few defects does, would take seconds to search and is not searched; the
+Symmetry panel says so.
+
 ### Panels and tabs
 
 Next to Output and Log, the bottom panel has three more tabs:
@@ -492,6 +533,16 @@ Editing (Phase 5a), 1,026,895-atom supercell: while 1,000 atoms are dragged with
 frame takes 6.5–7.3 ms (the target was 60 FPS). Moving the 205,379 Sr atoms and showing the
 result (bonds, display model, symmetry, GPU upload) takes 0.33 s, moving 1,000 atoms 0.31 s;
 the target was 0.3 s. Bonds are found again in 0.12 s and the GPU upload takes 0.06 s.
+
+Cell operations and doping (Phase 5b):
+
+| Task | Atoms | Time |
+|---|---|---|
+| Build a 59×59×59 SrTiO3 supercell | 1,026,895 | 35 ms (0.43 s to show it) |
+| Search the symmetry of a 32×32×3 rutile supercell | 18,432 | 10 ms (4.6 s before) |
+| Show that supercell after the edit (symmetry, bonds, display, GPU upload) | 18,432 | 0.22 s |
+| Spread 1,000 dopants among 1,000,000 atoms | 1,000,000 | 0.22 s |
+| Spread 1,000 Nb among the Ti of the SrTiO3 supercell, in the app | 205,379 | 0.11 s |
 
 Volumetric data (synthetic charge densities written by
 `cargo run --release -p mergen3d-io --example synthetic_chgcar -- N CHGCAR [--spin]`):

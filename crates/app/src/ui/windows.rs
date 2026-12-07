@@ -47,6 +47,7 @@ pub fn show(ctx: &egui::Context, state: &mut UiState, now: f64) {
     about(ctx, state);
     super::edit::table_window(ctx, state);
     super::data::show(ctx, state);
+    super::transform::show(ctx, state);
 }
 
 /// Image sizes offered as buttons: a multiple of the 3D view, or a width.

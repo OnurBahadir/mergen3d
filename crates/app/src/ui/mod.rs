@@ -10,6 +10,7 @@ mod map;
 mod panels;
 mod saved;
 pub mod theme;
+mod transform;
 mod viewport;
 mod volume_tools;
 mod widgets;
@@ -36,6 +37,7 @@ use widgets::Segment;
 pub use data::{DataRow, DataUi, NewStructure};
 pub use edit::EditUi;
 pub use edit::{EditTool, Kind as EditKind};
+pub use transform::{Amount, DopeTarget, Doping, Reduction, TransformUi};
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -240,6 +242,33 @@ pub enum Action {
     SetFixed([Option<bool>; 3]),
     /// Open an empty structure in a new tab.
     NewStructure(NewStructure),
+    /// Change the crystal's cell (Transform window); `description` names
+    /// the edit. With `new_tab` the result opens in a new tab.
+    ChangeCell {
+        change: mergen3d_core::cell::CellChange,
+        description: String,
+        new_tab: bool,
+    },
+    /// Niggli-reduce the cell or make a standard cell.
+    ReduceCell {
+        reduction: Reduction,
+        new_tab: bool,
+    },
+    /// Strain the cell to `lattice`, atoms keeping fractional coordinates.
+    StrainCell {
+        lattice: mergen3d_core::Lattice,
+        description: String,
+        new_tab: bool,
+    },
+    /// Select the atoms a doping would change.
+    PreviewDoping(Doping),
+    /// Substitute or remove the atoms a doping chooses.
+    ApplyDoping {
+        doping: Doping,
+        new_tab: bool,
+    },
+    /// Put the atoms in one group per element (one POSCAR block each).
+    SortAtoms,
     StyleChanged,
     /// Ask for a file name, then render the image the Export Image window
     /// describes.
@@ -786,6 +815,8 @@ pub struct UiState {
     pub edit: EditUi,
     /// The Structure Data and New Structure windows.
     pub data: DataUi,
+    /// The Transform window: cell, strain and doping.
+    pub transform: TransformUi,
 }
 
 impl UiState {
@@ -877,6 +908,7 @@ impl UiState {
             axes: CARTESIAN_AXES,
             edit: EditUi::default(),
             data: DataUi::default(),
+            transform: TransformUi::default(),
             export: ExportOptions { width: 0, height: 0, ..ExportOptions::default() },
             export_locked: true,
             export_progress: None,
@@ -1027,6 +1059,7 @@ impl UiState {
             "elements" => self.edit.table = Some(edit::TableFor::Add),
             "data" => self.data.open = true,
             "new" => self.data.new.open = true,
+            "transform" => self.transform.open = true,
             // The first phase over the first structure, once there is one.
             "phase" => {
                 w.phase = Some(1);
@@ -1578,6 +1611,13 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
             .clicked()
         {
             state.data.open = true;
+        }
+        if ui
+            .button("Transform...")
+            .on_hover_text("Supercell, cell matrix, Niggli or standard cell, strain and doping")
+            .clicked()
+        {
+            state.transform.open = true;
         }
     });
     ui.menu_button("View", |ui| {

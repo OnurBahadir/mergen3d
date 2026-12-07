@@ -811,6 +811,32 @@ mod tests {
     }
 
     #[test]
+    fn grids_follow_strains_but_not_supercells() {
+        use mergen3d_core::cell::{self, CellChange};
+
+        let dir = std::env::temp_dir().join(format!("mergen3d-project6-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chgcar = dir.join("CHGCAR");
+        std::fs::write(&chgcar, vasp_text(4, |i| i as f64)).unwrap();
+        let scene = Scene::open(&chgcar).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let edges = scene.volume.as_ref().unwrap().edges;
+        // A supercell is another cell of the same crystal: the grid stays,
+        // and stays when it is undone.
+        let big = cell::changed(&scene.structure, &CellChange::supercell([2, 1, 1])).unwrap();
+        let bigger = scene.edited(big, false);
+        assert_eq!(bigger.volume.as_ref().unwrap().edges, edges);
+        let back = bigger.edited(Structure::clone(&scene.structure), false);
+        assert_eq!(back.volume.as_ref().unwrap().edges, edges);
+        // A strain carries it along.
+        let lattice = scene.structure.lattice.unwrap();
+        let longer = cell::strained_axes(&lattice, [10.0, 0.0, 0.0]).unwrap();
+        let strained = scene.edited(cell::strained(&scene.structure, longer).unwrap(), false);
+        let a = strained.volume.as_ref().unwrap().edges[0].length();
+        assert!((a - edges[0].length() * 1.1).abs() < 1e-9, "{a}");
+    }
+
+    #[test]
     fn edited_and_built_structures_travel_as_records() {
         use mergen3d_core::build;
         use mergen3d_core::{Lattice, LatticeParameters};

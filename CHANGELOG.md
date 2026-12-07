@@ -3,6 +3,63 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 5b: cell operations and doping
+
+The second of three parts of Phase 5 (structure builder). Surfaces (5c) follow.
+
+### Transform window
+- **Edit → Transform…** (`--show transform`) has three tabs: Cell, Strain and Doping. Each
+  operation is an undoable edit, or opens its result in a new tab named after it. A dashed
+  box with a′ b′ c′ labels previews the new cell in the 3D view, and the window gives its
+  parameters, volume and atom count before anything changes.
+
+### Cell
+- Supercells (copies along a, b, c) and any transformation matrix, its rows the new vectors
+  in terms of a, b, c, with fractions (`1/2`) and an origin shift; presets for √2×√2 R45°,
+  the orthohexagonal cell and F → P and I → P. Copies a fractional matrix lands on one
+  another merge; a matrix the structure does not repeat with is refused. Results are P1
+  with the atoms still grouped by their sites. Up to 10 million atoms: a 1,026,895-atom
+  supercell is built in 35 ms.
+- **Reduce:** the Niggli-reduced cell (P1), and the standard conventional or primitive cell
+  (from moyo), which keep the space group found with its sites.
+
+### Strain
+- Percentages along a, b and c (angles kept), or a strain tensor in Voigt order (percent),
+  with the change of volume shown. Atoms keep their fractional coordinates; the space group
+  stays if all its operations still fit the cell, otherwise the crystal becomes P1. A
+  volumetric grid follows the strained cell (but not a supercell or a new basis, whose atoms
+  stay where they are).
+
+### Doping
+- Choose among the selected atoms, all atoms of an element, or a site; a count or a
+  percentage; substitute an element picked from the periodic table, or make vacancies.
+  **Random** is reproducible from its seed; **Spread** picks each next atom farthest from
+  those already chosen, across periodic boundaries (1,000 of 1,000,000 atoms in 0.22 s).
+  **Preview** selects the atoms that would change and **Apply** changes the same ones.
+  Substituted atoms form a new site.
+- **Sort atoms by element** puts the atoms in one block per element (one POSCAR block each),
+  dopants last.
+
+### Symmetry
+- Wyckoff positions of supercells and other cells count atoms per standard cell: the sites of
+  a rutile supercell show 2a and 4f, as in the unit cell.
+- Supercells are searched quickly: their pure translations are found first (only translations
+  the ones found do not already generate are checked) and moyo is given the primitive cell.
+  A 32×32×3 rutile supercell (18,432 atoms) takes 10 ms instead of 4.6 s. Both ways give the
+  same operations, orbits and Wyckoff positions.
+- A cell that almost repeats, as a supercell with a few defects does, would take moyo
+  seconds (2.9 s for one vacancy in 6,144 atoms). When its estimated cost is too high it is
+  not searched, and the Symmetry panel says so.
+
+### Command line
+- `--supercell` is an edit when a file is open or a structure is new; `--transform` (with
+  `--origin`), `--reduce niggli|primitive|conventional`, `--strain`, `--strain-tensor`,
+  `--substitute FROM:TO:N` (or `N%`; FROM is an element, a site or `selection`),
+  `--vacancy FROM:N`, `--spread`, `--seed` and `--sort-atoms`.
+
+### Development
+- 381 tests (27 more than Phase 5a).
+
 ## Unreleased — Phase 5a: editing
 
 The first of three parts of Phase 5 (structure builder): the editing foundation. Cell

@@ -1,6 +1,7 @@
 //! Window, GPU surface, egui integration and the per-frame loop.
 
 mod editing;
+mod transform;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -273,6 +274,8 @@ struct Running {
     preview: Option<editing::Preview>,
     /// What edit mode's marks of fixed atoms were found for.
     marks_for: Option<editing::MarksFor>,
+    /// The atoms the last doping preview chose.
+    doping_preview: Option<transform::DopingPreview>,
     job: Option<Job>,
     ui: UiState,
     dock: DockState<Tab>,
@@ -474,6 +477,7 @@ impl Running {
             history: History::default(),
             preview: None,
             marks_for: None,
+            doping_preview: None,
         };
         running.ui.labels = args.labels;
         running.show_scene();
@@ -1672,6 +1676,16 @@ impl Running {
             Action::DeleteDataRow(index) => self.delete_data_row(index),
             Action::SetFixed(fixed) => self.set_fixed(fixed),
             Action::NewStructure(new) => self.new_structure(new),
+            Action::ChangeCell { change, description, new_tab } => {
+                self.change_cell(change, description, new_tab);
+            }
+            Action::ReduceCell { reduction, new_tab } => self.reduce_cell(reduction, new_tab),
+            Action::StrainCell { lattice, description, new_tab } => {
+                self.strain_cell(lattice, description, new_tab);
+            }
+            Action::PreviewDoping(doping) => self.preview_doping(doping),
+            Action::ApplyDoping { doping, new_tab } => self.apply_doping(doping, new_tab),
+            Action::SortAtoms => self.sort_atoms(),
             Action::StyleChanged => {
                 // Phases carry their drawn radii and the first's style
                 // decides which of its bonds are drawn.
