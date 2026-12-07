@@ -6,11 +6,10 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 5 (structure builder) under way: the editing foundation (5a) and cell
-> operations and doping (5b) are done.
-> Phase 4 (volumetric data) is done. Latest release: v0.1.** MERGEN3D opens and saves CIF, POSCAR,
-> XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube and XSF files, detects the space group and
-> Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
+> **Status: Phase 5 (structure builder) is done: editing (5a), cell operations and doping
+> (5b), and surfaces, interfaces and adsorption (5c). Latest release: v0.1.** MERGEN3D
+> opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube
+> and XSF files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
 > million atoms. It adds coordination polyhedra, displacement ellipsoids, lattice planes,
 > hydrogen bonds, vectors on atoms (forces, magnetic moments), and distance, angle and
@@ -29,7 +28,10 @@ morphologies. Written in Rust on wgpu and egui.
 > structures are started from scratch, atoms are fixed for selective dynamics, and every
 > change can be undone. Cells are transformed (supercells, any matrix, the Niggli-reduced
 > and standard cells) and strained, and atoms are substituted or removed, at random or
-> spread apart. Structures open in tabs, phases can be drawn over one another, a
+> spread apart. Slabs are cut along any (h k l) with a chosen termination, vacuum and fixed
+> bottom layers, two slabs are stacked into an interface over a lattice match, and
+> molecules are placed on the top, bridge and hollow sites of a surface. Structures open in
+> tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -82,13 +84,25 @@ and adds `--transform 1,-1,0/1,1,0/0,0,1` (fractions such as `1/2` allowed) with
 `--origin 0.5,0,0`, `--reduce niggli` (or `primitive`, `conventional`),
 `--strain 1,1,-0.5` (percent along a, b, c), `--strain-tensor 1,0,0,0,0,0.5`,
 `--substitute Ti:Nb:2` (or `Ti:Nb:5%`, a site label, or `selection`), `--vacancy O:1`,
-`--spread`, `--seed 7` and `--sort-atoms`:
+`--spread`, `--seed 7` and `--sort-atoms`. Phase 5c adds `--slab 110` (or `1,1,0`, or
+`h,k,i,l`) with `--layers 4` or `--thickness 12`, `--termination 2`, `--same-faces`,
+`--at-bottom`, `--fix-bottom 2` and `--vacuum 15`; `--interface film.cif` with
+`--interface-match 1`, `--interface-gap 2.5`, `--interface-strain film|substrate|both`,
+`--max-area 400` and `--match-tolerance 3`; `--adsorb CO@top:3` (a molecule, a kind of site
+and the number of its class) with `--adsorb-height 2` and `--adsorb-turn 45`; and
+`--select-below 5`. These runs print the terminations, matches and site classes they choose
+from. Edits apply in the window; `--offscreen` draws the file as read, so save an edited
+structure and draw that file. `--along` and `--normal` refer to the edited cell:
 
 ```sh
 mergen3d --new crystal --cell 5.64,5.64,5.64,90,90,90 --space-group Fm-3m \
   --add Na@0,0,0 --add Cl@0.5,0.5,0.5 --save-structure NaCl.cif   # rock salt, 8 atoms
 mergen3d NaCl.cif --reduce primitive --supercell 2x2x2 --substitute Na:K:25% --spread \
   --vacancy Cl:1 --sort-atoms --save-structure doped.vasp        # Na6 Cl7 K2
+mergen3d rutile.cif --slab 110 --layers 4 --fix-bottom 2 --supercell 3x2x1 \
+  --adsorb CO@top:3 --save-structure TiO2-110-CO.vasp            # 146 atoms, 72 fixed
+mergen3d hBN.cif --interface graphene.cif --match-tolerance 0.5 \
+  --save-structure hBN-graphene.vasp                            # 27 : 28 cells, -0.09 %
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -293,8 +307,8 @@ uploads in 41 ms; drawn over 2×2×2 cells at 1600×900, a frame takes 5.2 ms.
 ### Editing
 
 **EDIT DATA** in the toolbar, or `Tab`, enters edit mode: the tool strip turns into the edit
-tools (Select, Move, Turn, Add), a gizmo sits on the selection and a panel of exact values
-opens over the 3D view. Outside edit mode the structure does not change.
+tools (Select, Move, Turn, Add, Adsorb), a gizmo sits on the selection and a panel of exact
+values opens over the 3D view. Outside edit mode the structure does not change.
 
 - **Moving and turning:** drag an arrow of the gizmo along its axis, the square in the view
   plane, a ring about its axis or the outer ring about the view axis. From the keyboard, as
@@ -325,19 +339,31 @@ opens over the 3D view. Outside edit mode the structure does not change.
   cell and space group, or an empty molecule, in a new tab and in edit mode.
 - **Selective dynamics:** the panel's *Fix* row fixes the selected atoms along x, y and z
   (or some of them) or frees them. Fixed atoms are marked in the 3D view, the Atoms table
-  has a *Fixed* column, and POSCAR files carry the flags.
+  has a *Fixed* column, and POSCAR files carry the flags. **Select → Below Height** selects
+  the atoms lower than a height along the slab normal, to fix the bottom of a slab.
+- **Adsorption:** the Adsorb tool marks the sites of a slab's top face: top (circle), bridge
+  (bar), fcc and hcp hollows (triangles up and down) and four-fold hollows (squares), one
+  color per class of sites with the same surroundings ("bridge O–Ti (2) ×24"). Hovering a
+  mark names its class; a click puts the molecule there, upright, its binding atom raised by
+  covalent radii, and leaves it selected for the gizmo. The panel picks one of 26 ready
+  molecules (H, O, OH, H₂O, CO, CO₂, NH₃, CH₃OH, OOH, COOH, C₂H₄, …) or a molecule open
+  in another tab, bound through an atom chosen there, with a height (automatic or in Å), a
+  turn about the normal and the depth below the top atom that counts as surface (surfaces
+  of up to 1,000 atoms). Placed molecules are marked as adsorbates, so the sites stay those
+  of the bare surface as more are added.
 - **Undo:** every edit can be undone (`Ctrl+Z`) and redone (`Ctrl+Y` or `Ctrl+Shift+Z`),
   up to 200 steps per tab; the Edit menu names them ("Undo Move 3 atoms").
 
 After an edit, the bonds, the display and the symmetry are found again: a million atoms
 take about 0.33 s.
 
-### Cell operations and doping
+### Cell operations, doping and surfaces
 
-**Edit → Transform…** opens one window with three tabs. Each operation is an edit of the
+**Edit → Transform…** opens one window with five tabs. Each operation is an edit of the
 history (undone with `Ctrl+Z`), or opens its result in a new tab when **New tab** is ticked.
 A dashed box with a′ b′ c′ shows the new cell in the 3D view, and the window gives its
-parameters, volume and atom count before anything changes.
+parameters, volume and atom count before anything changes. After **Apply** the fields go
+back to no change (copies 1 × 1 × 1, the identity matrix, no strain).
 
 - **Cell:** a supercell (copies along a, b, c), or any matrix whose rows give the new
   vectors in terms of a, b, c, with an origin shift and presets (√2×√2 R45°,
@@ -345,7 +371,9 @@ parameters, volume and atom count before anything changes.
   another merge, and a matrix the structure does not repeat with is refused. The result is
   P1, its atoms still grouped by their sites. **Reduce** makes the Niggli-reduced cell (P1)
   or the standard conventional or primitive cell, which keep the space group found, with
-  its sites. Up to 10 million atoms.
+  its sites; the box shows where the standard cell will lie and the window its space group
+  and atom count. Labels, per-atom columns and displacement parameters come along with the
+  atoms. Up to 10 million atoms.
 - **Strain:** lengthen a, b and c by percentages (angles kept) or apply a strain tensor in
   Voigt order (percent). Atoms keep their fractional coordinates; the space group stays if
   all its operations still fit the cell, otherwise the crystal becomes P1. A volumetric
@@ -356,6 +384,28 @@ parameters, volume and atom count before anything changes.
   atom as far as possible from those already chosen, across the cell's faces. **Preview**
   selects the atoms that would change, and **Apply** changes those. Replaced atoms form a
   new site. **Sort atoms by element** gives one block per element, as POSCAR files expect.
+- **Slab:** a plane by its Miller indices (three, or four for hexagonal cells) or the
+  (100), (110) and (111) presets; the window gives the interplanar spacing, the atoms per
+  layer and the surface cell a′ b′ γ′. The crystal is cut from an oriented cell (a′ and b′
+  in the plane), so any plane works, not only those along the axes. Each distinct cut is a
+  termination, listed by its top and bottom planes ("O | O2Ti2") and marked when the faces
+  match; the first matching one is chosen. Thickness is a number of layers or at least
+  some Å, with vacuum above, the slab centred or at the bottom of the cell. **Same faces**
+  trims planes off the top until it matches the bottom; a′ × b′ copies enlarge the surface;
+  the bottom N layers can be fixed for selective dynamics. Before anything changes the
+  window gives the atoms, layers, planes, thickness, vacuum and area, the two faces, and
+  warns when the slab is not stoichiometric or, from the sites' oxidation states, has a
+  dipole across it. The slab has c along the normal, a′ along x, and is P1, its atoms
+  grouped by their sites; per-atom columns come along. A slab of a million atoms takes
+  about 14 ms.
+- **Interface:** the open crystal is the substrate, and the film is the crystal of another
+  tab, both taken by their a–b face (cut slabs first). Supercells of both faces are matched
+  up to a largest area within a length and an angle tolerance (Zur–McGill); the table lists
+  each match by atoms, area, the strain of a′ and b′, the change of angle, the film's twist
+  against the substrate and the cell counts ("27 : 28"), smallest first, and supercells of a
+  match already listed are left out. The chosen match outlines the substrate cell in the 3D
+  view. The strain goes to the film, the substrate or both (meeting halfway); the gap and
+  the vacuum are set in Å. The result is one P1 structure: substrate, gap, film, vacuum.
 
 Wyckoff positions of a supercell count atoms per standard cell, as for the cell itself (2a
 and 4f in rutile supercells). Supercells are analyzed quickly: their pure translations are
@@ -490,7 +540,7 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 | ![Bond charge in silicon](docs/images/isosurface-density.png) Translucent charge density isosurface of silicon, filling the boundary | ![Positive and negative lobes](docs/images/isosurface-lobes.png) Positive and negative lobes of a magnetization, cut at the boundary (`--style stick`) |
 | ![Colored isosurface](docs/images/isosurface-colored.png) A charge density isosurface colored by the magnetization (`--color-by magnetization`) | ![Slices](docs/images/slices-3d.png) (1 1 0) and (0 0 1) slices on a logarithmic heat scale under a translucent isosurface (`--slice 1,1,0 --slice 0,0,1:0`) |
 | ![2D map](docs/images/slice-map.png) The (1 1 0) slice as a 2D map with eight contours (`--map-image`) | ![Volume rendering of silicon](docs/images/volume-silicon.png) The charge density of silicon by volume rendering; rays stop at the atoms (`--volume`) |
-| ![Volume rendering](docs/images/volume-rendering.png) A 300³ charge density by volume rendering over 2×2×2 cells, on a logarithmic Viridis scale (`--volume --style wire --boundary 0:2`) | |
+| ![Volume rendering](docs/images/volume-rendering.png) A 300³ charge density by volume rendering over 2×2×2 cells, on a logarithmic Viridis scale (`--volume --style wire --boundary 0:2`) | ![TiO2 (110) slab with CO](docs/images/slab-adsorption.png) A rutile (110) slab, 3 × 2 cells, with CO on a top Ti site (`--slab 110 --supercell 3x2x1 --adsorb CO@top:3`, saved and drawn) |
 
 ## Benchmarks
 
@@ -573,7 +623,8 @@ Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x43
 crates/
   core/      data model: elements and color schemes, lattice, sites and atoms, symmetry
              operations, bond search, display model (boundary, completion), structure
-             edits and their undo history, volumetric grids, formulas, sphere integrals
+             edits and their undo history, cell changes and doping, slabs, interfaces
+             and adsorption sites, volumetric grids, formulas, sphere integrals
   symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
   geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
              lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),

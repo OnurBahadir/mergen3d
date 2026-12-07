@@ -150,6 +150,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
         ));
     }
     if let (Some(card), Some(pos)) = (&state.hover, hover_pos)
+        && state.edit.adsorb.hovered.is_none()
         && state.drag_box.is_none()
         && state.drag_lasso.is_none()
         && !dragging

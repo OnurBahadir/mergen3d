@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use mergen3d_core::demo::Cells;
+use mergen3d_core::interface::{InterfaceSpec, MatchOptions, StrainOn};
+use mergen3d_core::surface::{self, SlabSpec, Thickness};
 use mergen3d_core::{ColorScheme, Element};
 use mergen3d_render::Lighting;
 
@@ -58,7 +60,8 @@ OPTIONS:
     --measure <I,J[,K[,L]]>
                           Measure between drawn spheres (0-based indices): a distance, an
                           angle at J, or a dihedral angle; may be repeated
-    --along <U,V,W>       View along the lattice direction [u v w]
+    --along <U,V,W>       View along the lattice direction [u v w] (of the cell after the
+                          edits below; a slab's c is its normal)
     --normal <H,K,L>      View along the normal of the lattice plane (h k l)
     --vectors <COL[:S]>   Draw the per-atom vectors of a column as arrows: moments (magnetic
                           CIF), forces (extended XYZ) or another column's name; S is the
@@ -156,6 +159,35 @@ OPTIONS:
     --seed <N>            Seed of the doping's choice [default: 1]
     --sort-atoms          Put the atoms in one group per element (one POSCAR block each),
                           dopants last
+    --slab <HKL>          Cut the crystal into a slab along plane HKL of its cell: 1,1,0,
+                          110, 1-10, or h,k,i,l; prints the terminations; the result is P1
+    --layers <N>          Layers (oriented cells) of the --slab before it [default: 4]
+    --thickness <Å>       At least this thick instead (whole layers)
+    --termination <N>     Termination N of those printed [default: the first with matching
+                          faces]
+    --same-faces          Trim planes off the slab's top until it matches the bottom
+    --at-bottom           Put the slab at the bottom of the cell [default: centred]
+    --fix-bottom <N>      Fix the atoms of the slab's N bottom layers (selective dynamics)
+    --vacuum <Å>          Vacuum of the --slab or --interface before it [default: 15]
+    --interface <FILM>    Stack the crystal of file FILM (a slab, its face the a–b plane)
+                          on this one (also a slab), in matched supercells; prints the
+                          matches found
+    --interface-match <N> Use match N of those printed [default: 1, the smallest]
+    --interface-gap <Å>   From the top substrate atom to the bottom film atom [default: 2.5]
+    --interface-strain <SIDE>
+                          film, substrate or both take the strain [default: film]
+    --max-area <Å²>       Largest matched substrate cell [default: 400]
+    --match-tolerance <%> Largest length mismatch of a match [default: 3]
+    --adsorb <MOL[@SITE[:N]]>
+                          Put molecule MOL (H, O, OH, CO, H2O, … or a structure file,
+                          binding through its first atom) on the N-th class of SITE sites
+                          (top, bridge, hollow, fcc, hcp) of the slab's top face; prints
+                          the classes [default: the first class]
+    --adsorb-height <Å>   Height of the binding atom above the site [default: from the
+                          covalent radii]
+    --adsorb-turn <DEG>   Turn the molecule about the surface normal
+    --select-below <Å>    Select the atoms lower than this height along the normal of the
+                          a–b plane (z for a molecule), e.g. before --fix xyz
     --new <KIND>          Start with an empty crystal (a 5 Å cube in P1) or molecule
                           instead of a file, in edit mode; build it with the edits above
     --no-symmetry         Edits reduce a crystal to P1 and move atoms alone (by default
@@ -499,6 +531,32 @@ pub enum EditArg {
     },
     /// Group the atoms by element.
     SortAtoms,
+    /// Cut the crystal into a slab along `hkl`; without a termination, the
+    /// first with matching faces.
+    Slab {
+        hkl: [i32; 3],
+        spec: SlabSpec,
+        termination: Option<usize>,
+    },
+    /// Stack the crystal of file `film` on the crystal, in match `choice`
+    /// (from 1) of those found.
+    Interface {
+        film: PathBuf,
+        choice: usize,
+        options: MatchOptions,
+        spec: InterfaceSpec,
+    },
+    /// Put `molecule` (a ready one or a file) on the `number`-th class
+    /// (from 1) of `site` sites, or of all sites without one.
+    Adsorb {
+        molecule: String,
+        site: Option<String>,
+        number: usize,
+        height: Option<f64>,
+        turn: f64,
+    },
+    /// Select the atoms lower than this height (Å).
+    SelectBelow(f64),
 }
 
 /// A cell `--reduce` makes.
@@ -641,6 +699,119 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--vacancy" => parsed.edits.push(parse_dope(&value("--vacancy")?, false)?),
             "--spread" => parsed.spread = true,
             "--sort-atoms" => parsed.edits.push(EditArg::SortAtoms),
+            "--slab" => {
+                let text = value("--slab")?;
+                let hkl = surface::parse_miller(&text)
+                    .map_err(|e| anyhow::anyhow!("--slab: {e} (`{text}`)"))?;
+                parsed.edits.push(EditArg::Slab {
+                    hkl,
+                    spec: SlabSpec::default(),
+                    termination: None,
+                });
+            }
+            "--layers" | "--thickness" | "--termination" | "--same-faces" | "--at-bottom"
+            | "--fix-bottom" => {
+                let name = arg.as_str();
+                let text = match name {
+                    "--same-faces" | "--at-bottom" => String::new(),
+                    _ => value(name)?,
+                };
+                let Some(EditArg::Slab { spec, termination, .. }) = parsed.edits.last_mut() else {
+                    bail!("{name} must follow a --slab");
+                };
+                match name {
+                    "--layers" => {
+                        let n: u32 = parse_number(&text, name)?;
+                        if n == 0 {
+                            bail!("--layers: at least 1");
+                        }
+                        spec.thickness = Thickness::Layers(n);
+                    }
+                    "--thickness" => {
+                        let t: f64 = parse_number(&text, name)?;
+                        if !t.is_finite() || t <= 0.0 {
+                            bail!("--thickness must be positive");
+                        }
+                        spec.thickness = Thickness::Angstrom(t);
+                    }
+                    "--termination" => {
+                        let n: usize = parse_number(&text, name)?;
+                        if n == 0 {
+                            bail!("--termination counts from 1");
+                        }
+                        *termination = Some(n - 1);
+                    }
+                    "--same-faces" => spec.same_faces = true,
+                    "--at-bottom" => spec.at_bottom = true,
+                    _ => spec.fix_bottom = parse_number(&text, name)?,
+                }
+            }
+            "--vacuum" => {
+                let vacuum: f64 = parse_number(&value("--vacuum")?, "--vacuum")?;
+                if !vacuum.is_finite() || vacuum < 0.0 {
+                    bail!("--vacuum must not be negative");
+                }
+                match parsed.edits.last_mut() {
+                    Some(EditArg::Slab { spec, .. }) => spec.vacuum = vacuum,
+                    Some(EditArg::Interface { spec, .. }) => spec.vacuum = vacuum,
+                    _ => bail!("--vacuum must follow a --slab or an --interface"),
+                }
+            }
+            "--interface" => parsed.edits.push(EditArg::Interface {
+                film: PathBuf::from(value("--interface")?),
+                choice: 1,
+                options: MatchOptions::default(),
+                spec: InterfaceSpec::default(),
+            }),
+            "--interface-match" | "--interface-gap" | "--interface-strain" | "--max-area"
+            | "--match-tolerance" => {
+                let name = arg.as_str();
+                let text = value(name)?;
+                let Some(EditArg::Interface { choice, options, spec, .. }) =
+                    parsed.edits.last_mut()
+                else {
+                    bail!("{name} must follow an --interface");
+                };
+                match name {
+                    "--interface-match" => {
+                        *choice = parse_number(&text, name)?;
+                        if *choice == 0 {
+                            bail!("--interface-match counts from 1");
+                        }
+                    }
+                    "--interface-gap" => spec.gap = parse_number(&text, name)?,
+                    "--interface-strain" => {
+                        spec.strain = match text.to_lowercase().as_str() {
+                            "film" => StrainOn::Film,
+                            "substrate" => StrainOn::Substrate,
+                            "both" => StrainOn::Both,
+                            other => bail!("{name}: `{other}` is not film, substrate or both"),
+                        }
+                    }
+                    "--max-area" => options.max_area = parse_number(&text, name)?,
+                    _ => options.length_tolerance = parse_number::<f64>(&text, name)? / 100.0,
+                }
+            }
+            "--adsorb" => parsed.edits.push(parse_adsorb(&value("--adsorb")?)?),
+            "--adsorb-height" | "--adsorb-turn" => {
+                let name = arg.as_str();
+                let number: f64 = parse_number(&value(name)?, name)?;
+                let Some(EditArg::Adsorb { height, turn, .. }) = parsed.edits.last_mut() else {
+                    bail!("{name} must follow an --adsorb");
+                };
+                if name == "--adsorb-height" {
+                    if !number.is_finite() || number <= 0.0 {
+                        bail!("--adsorb-height must be positive");
+                    }
+                    *height = Some(number);
+                } else {
+                    *turn = number;
+                }
+            }
+            "--select-below" => {
+                let height = parse_number(&value("--select-below")?, "--select-below")?;
+                parsed.edits.push(EditArg::SelectBelow(height));
+            }
             "--seed" => parsed.seed = parse_number(&value("--seed")?, "--seed")?,
             "--save-structure" => {
                 parsed.save_structure = Some(PathBuf::from(value("--save-structure")?));
@@ -1094,6 +1265,33 @@ fn parse_matrix(text: &str) -> Result<[[f64; 3]; 3]> {
     Ok(matrix)
 }
 
+/// Parses `MOL`, `MOL@SITE` or `MOL@SITE:N` (`--adsorb`).
+fn parse_adsorb(text: &str) -> Result<EditArg> {
+    let (molecule, at) = match text.rsplit_once('@') {
+        Some((molecule, at)) => (molecule, Some(at)),
+        None => (text, None),
+    };
+    if molecule.is_empty() {
+        bail!("--adsorb needs a molecule, such as CO@top (`{text}`)");
+    }
+    let (site, number) = match at {
+        None => (None, 1),
+        Some(at) => {
+            let (word, n) = at.split_once(':').unwrap_or((at, "1"));
+            let word = word.to_lowercase();
+            if !["top", "bridge", "hollow", "fcc", "hcp"].contains(&word.as_str()) {
+                bail!("--adsorb: `{word}` is not top, bridge, hollow, fcc or hcp");
+            }
+            let n: usize = parse_number(n, "--adsorb")?;
+            if n == 0 {
+                bail!("--adsorb: sites count from 1");
+            }
+            (Some(word), n)
+        }
+    };
+    Ok(EditArg::Adsorb { molecule: molecule.to_owned(), site, number, height: None, turn: 0.0 })
+}
+
 /// Parses `FROM:TO:N` (`--substitute`, `substitute` true) or `FROM:N`
 /// (`--vacancy`); N is a count or a percentage (`10%`).
 fn parse_dope(text: &str, substitute: bool) -> Result<EditArg> {
@@ -1387,6 +1585,97 @@ mod tests {
 
     fn run(args: &[&str]) -> Result<Command> {
         parse(args.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn surface_options_parse_onto_their_edits() {
+        let Command::Run(args) = run(&[
+            "--slab",
+            "1-10",
+            "--layers",
+            "5",
+            "--termination",
+            "2",
+            "--same-faces",
+            "--fix-bottom",
+            "2",
+            "--vacuum",
+            "12",
+            "--select-below",
+            "4.5",
+            "--interface",
+            "film.cif",
+            "--interface-match",
+            "3",
+            "--interface-strain",
+            "both",
+            "--match-tolerance",
+            "1.5",
+            "--vacuum",
+            "20",
+            "--adsorb",
+            "CO@fcc:2",
+            "--adsorb-height",
+            "1.9",
+            "--adsorb",
+            "OH",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let spec = SlabSpec {
+            thickness: Thickness::Layers(5),
+            vacuum: 12.0,
+            same_faces: true,
+            fix_bottom: 2,
+            ..SlabSpec::default()
+        };
+        let options = MatchOptions { length_tolerance: 0.015, ..MatchOptions::default() };
+        let interface =
+            InterfaceSpec { vacuum: 20.0, strain: StrainOn::Both, ..Default::default() };
+        assert_eq!(
+            args.edits,
+            vec![
+                EditArg::Slab { hkl: [1, -1, 0], spec, termination: Some(1) },
+                EditArg::SelectBelow(4.5),
+                EditArg::Interface {
+                    film: PathBuf::from("film.cif"),
+                    choice: 3,
+                    options,
+                    spec: interface
+                },
+                EditArg::Adsorb {
+                    molecule: "CO".into(),
+                    site: Some("fcc".into()),
+                    number: 2,
+                    height: Some(1.9),
+                    turn: 0.0
+                },
+                EditArg::Adsorb {
+                    molecule: "OH".into(),
+                    site: None,
+                    number: 1,
+                    height: None,
+                    turn: 0.0
+                },
+            ]
+        );
+        for bad in [
+            &["--layers", "3"][..],
+            &["--slab", "0,0,0"],
+            &["--slab", "1,1"],
+            &["--slab", "1,1,0", "--layers", "0"],
+            &["--slab", "1,1,0", "--termination", "0"],
+            &["--vacuum", "10"],
+            &["--interface-gap", "2"],
+            &["--interface", "f.cif", "--interface-strain", "top"],
+            &["--adsorb", "CO@ontop"],
+            &["--adsorb", "CO@top:0"],
+            &["--adsorb", "@top"],
+            &["--adsorb-turn", "30"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

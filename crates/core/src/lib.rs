@@ -1,6 +1,7 @@
 //! MERGEN3D core data model: elements, lattices, symmetry operations,
 //! structures, volumetric data and undoable edits. Has no GUI or GPU dependencies.
 
+pub mod adsorption;
 pub mod bonds;
 pub mod build;
 pub mod cell;
@@ -10,8 +11,10 @@ pub mod doping;
 pub mod edit;
 pub mod element;
 pub mod formula;
+pub mod interface;
 pub mod lattice;
 pub mod structure;
+pub mod surface;
 pub mod symop;
 pub mod volume;
 

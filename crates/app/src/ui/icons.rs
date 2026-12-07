@@ -28,6 +28,7 @@ pub enum Icon {
     Move,
     Turn,
     AddAtom,
+    Adsorb,
 }
 
 /// A square icon button. Disabled buttons still report hover for tooltips.
@@ -288,6 +289,15 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {
             painter.line_segment([g.p(0.82, 0.0), g.p(0.82, 0.36)], stroke);
             painter.line_segment([g.p(0.64, 0.18), g.p(1.0, 0.18)], stroke);
         }
+        Icon::Adsorb => {
+            // A row of surface atoms with a molecule standing in a hollow.
+            for x in [0.17, 0.5, 0.83] {
+                painter.circle_stroke(g.p(x, 0.83), g.s(0.15), stroke);
+            }
+            painter.circle_stroke(g.p(0.335, 0.5), g.s(0.11), stroke);
+            painter.line_segment([g.p(0.335, 0.39), g.p(0.335, 0.27)], stroke);
+            painter.circle_stroke(g.p(0.335, 0.16), g.s(0.11), stroke);
+        }
     }
 }
 
@@ -321,6 +331,7 @@ mod tests {
                 Icon::Move,
                 Icon::Turn,
                 Icon::AddAtom,
+                Icon::Adsorb,
             ] {
                 paint(&painter, rect, icon, Stroke::new(1.5, egui::Color32::WHITE));
             }

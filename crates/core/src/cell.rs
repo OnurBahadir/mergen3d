@@ -147,7 +147,13 @@ pub fn changed(structure: &Structure, change: &CellChange) -> Result<Structure, 
         atoms.push(lattice.to_cartesian(f), element, occupancy, site);
         rows.push(Some(atom as usize));
     }
-    let sites = build::prune_sites(&base.sites, &mut atoms);
+    let mut sites = build::prune_sites(&base.sites, &mut atoms);
+    // Anisotropic displacements are written in the cell's basis.
+    for site in &mut sites {
+        if let Some(u) = site.u_aniso {
+            site.u_aniso = Some(build::u_in_cell(&lattice, build::u_cartesian(&old, u)));
+        }
+    }
     Ok(Structure {
         title: base.title.clone(),
         lattice: Some(lattice),

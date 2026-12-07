@@ -355,12 +355,13 @@ pub(crate) fn search(
 }
 
 /// [`search`] with the primitive cell found first for large cells, as
-/// [`analyze`] does.
+/// [`analyze`] does; the primitive cell, if one was, is the cell the
+/// dataset describes.
 pub(crate) fn search_standard(
     input: &SymmetryInput,
     symprec: f64,
-) -> Result<MoyoDataset, SymmetryError> {
-    Ok(search(input, symprec, input.positions.len() >= REDUCE_FROM)?.0)
+) -> Result<(MoyoDataset, Option<Primitive>), SymmetryError> {
+    search(input, symprec, input.positions.len() >= REDUCE_FROM)
 }
 
 /// moyo's symmetry search on a collapsed structure.

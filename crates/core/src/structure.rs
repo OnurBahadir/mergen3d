@@ -475,7 +475,7 @@ pub fn site_images(
 
 /// Hill order: C, then H, then the rest alphabetically; without carbon,
 /// everything alphabetically.
-fn hill_sort(list: &mut [(Element, f64)]) {
+pub(crate) fn hill_sort(list: &mut [(Element, f64)]) {
     let has_carbon = list.iter().any(|&(e, _)| e == Element::C);
     let rank = |e: Element| -> (u8, &'static str) {
         match e {

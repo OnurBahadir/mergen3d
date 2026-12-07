@@ -2,6 +2,7 @@
 //! strip and status bar around the docked panels (Style & Objects, 3D view,
 //! Output, 2D map, Log). The panel arrangement follows VESTA; the styling is our own.
 
+mod adsorb;
 mod atoms;
 mod data;
 mod edit;
@@ -9,6 +10,7 @@ mod icons;
 mod map;
 mod panels;
 mod saved;
+mod surfaces;
 pub mod theme;
 mod transform;
 mod viewport;
@@ -34,6 +36,7 @@ use theme::{
 };
 use widgets::Segment;
 
+pub use adsorb::{ClassRow, Molecule, SiteMark};
 pub use data::{DataRow, DataUi, NewStructure};
 pub use edit::EditUi;
 pub use edit::{EditTool, Kind as EditKind};
@@ -269,6 +272,24 @@ pub enum Action {
     },
     /// Put the atoms in one group per element (one POSCAR block each).
     SortAtoms,
+    /// Cut the crystal into a slab along the plane `hkl`.
+    MakeSlab {
+        hkl: [i32; 3],
+        spec: mergen3d_core::surface::SlabSpec,
+        new_tab: bool,
+    },
+    /// Stack `film` on the crystal in the matched cells of `found`.
+    MakeInterface {
+        film: Arc<mergen3d_core::Structure>,
+        found: mergen3d_core::interface::Match,
+        spec: mergen3d_core::interface::InterfaceSpec,
+        new_tab: bool,
+    },
+    /// Put the chosen molecule on adsorption site `site` (of those marked).
+    Adsorb(usize),
+    /// Select the atoms lower than this height (Å) along the normal of the
+    /// a–b plane (z for a molecule).
+    SelectBelow(f64),
     StyleChanged,
     /// Ask for a file name, then render the image the Export Image window
     /// describes.
@@ -769,6 +790,8 @@ pub struct UiState {
     pub actions: Vec<Action>,
     pub logs: LogBuffer,
     show_rulers: bool,
+    /// Edit › Select › Below Height: the height (Å).
+    select_below: f64,
     scene_center: Vec3,
     scene_radius: f32,
     /// What the panels show about the open structure.
@@ -864,6 +887,7 @@ impl UiState {
             actions: Vec::new(),
             logs,
             show_rulers: true,
+            select_below: 5.0,
             scene_center: Vec3::ZERO,
             scene_radius: 1.0,
             info: SceneInfo::default(),
@@ -1088,7 +1112,9 @@ impl UiState {
         match (self.edit.active, self.edit.tool) {
             (false, _) => self.tool,
             (true, EditTool::Select) => Tool::Select,
-            (true, EditTool::Move | EditTool::Turn | EditTool::Add) => Tool::Rotate,
+            (true, EditTool::Move | EditTool::Turn | EditTool::Add | EditTool::Adsorb) => {
+                Tool::Rotate
+            }
         }
     }
 
@@ -1161,6 +1187,7 @@ impl UiState {
 
     /// Frames the whole scene at once, without animation.
     pub fn frame_scene(&mut self) {
+        self.animation = None;
         let aspect = self.viewport_aspect();
         self.camera.frame_sphere(self.scene_center, self.scene_radius, aspect);
     }
@@ -1614,7 +1641,9 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         }
         if ui
             .button("Transform...")
-            .on_hover_text("Supercell, cell matrix, Niggli or standard cell, strain and doping")
+            .on_hover_text(
+                "Supercell, cell matrix, Niggli or standard cell, strain, doping, slab, interface",
+            )
             .clicked()
         {
             state.transform.open = true;
@@ -1736,6 +1765,27 @@ fn select_menu(ui: &mut Ui, state: &mut UiState) {
     {
         chosen = Some(SelectBy::Equivalent);
     }
+    ui.menu_button("Below Height", |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Below");
+            widgets::number_field(ui, &mut state.select_below, -1e4..=1e4, 0.05, 2, 72.0)
+                .on_hover_text(
+                    "Along the normal of the a–b plane (z for a molecule), from the origin",
+                );
+            ui.label("Å");
+            if ui.button("Select").clicked() {
+                state.actions.push(Action::SelectBelow(state.select_below));
+                ui.close();
+            }
+        });
+        ui.label(
+            RichText::new("Then Fix in the edit panel holds them (selective dynamics).")
+                .font(theme::mono(10.5))
+                .color(TEXT_MUTED),
+        );
+    })
+    .response
+    .on_hover_text("Atoms lower than a height: a slab's bottom layers");
     if let Some(by) = chosen {
         state.actions.push(Action::SelectBy(by));
     }

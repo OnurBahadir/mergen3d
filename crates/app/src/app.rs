@@ -1,6 +1,7 @@
 //! Window, GPU surface, egui integration and the per-frame loop.
 
 mod editing;
+mod surfaces;
 mod transform;
 
 use std::collections::{BTreeSet, VecDeque};
@@ -276,6 +277,8 @@ struct Running {
     marks_for: Option<editing::MarksFor>,
     /// The atoms the last doping preview chose.
     doping_preview: Option<transform::DopingPreview>,
+    /// The adsorption sites the Adsorb tool marks.
+    found_sites: Option<surfaces::FoundSites>,
     job: Option<Job>,
     ui: UiState,
     dock: DockState<Tab>,
@@ -478,6 +481,7 @@ impl Running {
             preview: None,
             marks_for: None,
             doping_preview: None,
+            found_sites: None,
         };
         running.ui.labels = args.labels;
         running.show_scene();
@@ -526,15 +530,16 @@ impl Running {
                 }
             }
         }
-        if let Some(direction) = args.view_direction(running.scene.structure.lattice.as_ref()) {
-            running.ui.camera.look_along(direction);
-        }
         if let Some(label) = &args.select {
             let scene = &running.scene;
             running.selection.assign(|i| scene.sphere_label(i) == *label);
             running.selection_changed();
         }
         running.apply_edit_args(args);
+        // Directions are those of the edited cell (a slab's c is its normal).
+        if let Some(direction) = args.view_direction(running.scene.structure.lattice.as_ref()) {
+            running.ui.camera.look_along(direction);
+        }
         if let Some(tab) = args.tab.as_deref().and_then(ui::tab_named)
             && let Some(path) = running.dock.find_tab(&tab)
         {
@@ -1686,6 +1691,12 @@ impl Running {
             Action::PreviewDoping(doping) => self.preview_doping(doping),
             Action::ApplyDoping { doping, new_tab } => self.apply_doping(doping, new_tab),
             Action::SortAtoms => self.sort_atoms(),
+            Action::MakeSlab { hkl, spec, new_tab } => self.make_slab(hkl, spec, new_tab),
+            Action::MakeInterface { film, found, spec, new_tab } => {
+                self.make_interface(&film, &found, spec, new_tab);
+            }
+            Action::Adsorb(site) => self.adsorb_at(site),
+            Action::SelectBelow(height) => self.select_below(height),
             Action::StyleChanged => {
                 // Phases carry their drawn radii and the first's style
                 // decides which of its bonds are drawn.

@@ -1,8 +1,9 @@
 //! The Transform window (Edit › Transform…): a crystal's cell changed (a
 //! supercell, any matrix, the Niggli-reduced or a standard cell) or
-//! strained, and the structure doped (atoms substituted or removed). Every
-//! change is an edit the history can undo; the new cell is outlined in the
-//! 3D view before it is applied.
+//! strained, the structure doped (atoms substituted or removed), cut into a
+//! slab or topped with a film (see [`super::surfaces`]). Every change is an
+//! edit the history can undo; the new cell is outlined in the 3D view
+//! before it is applied.
 
 use std::sync::Arc;
 
@@ -14,10 +15,11 @@ use mergen3d_core::cell::{self, CellChange, MAX_ATOMS};
 use mergen3d_core::doping::{self, Pick};
 use mergen3d_core::{Element, Lattice, Structure};
 use mergen3d_symmetry::DEFAULT_SYMPREC;
-use mergen3d_symmetry::standard::{self, StandardCell};
+use mergen3d_symmetry::standard::{self, StandardCell, StandardOutline};
 
 use super::data::{number, short, warn};
 use super::edit::{EditUi, Projector, TableFor};
+use super::surfaces::{self, InterfaceUi, SlabUi};
 use super::theme::{ACCENT, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, mono};
 use super::widgets::{self, Segment};
 use super::windows::{heading, note, place};
@@ -61,7 +63,17 @@ enum Tab {
     Cell,
     Strain,
     Doping,
+    Slab,
+    Interface,
 }
+
+const TABS: [(Tab, &str); 5] = [
+    (Tab::Cell, "Cell"),
+    (Tab::Strain, "Strain"),
+    (Tab::Doping, "Doping"),
+    (Tab::Slab, "Slab"),
+    (Tab::Interface, "Interface"),
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum CellMode {
@@ -132,6 +144,8 @@ pub struct TransformUi {
     reduce: usize,
     /// The Niggli change of the structure shown.
     niggli: Option<Result<CellChange, String>>,
+    /// Its primitive and conventional standard cells, as outlines.
+    standards: [Option<Result<StandardOutline, String>>; 2],
     tensor: bool,
     axes: [f64; 3],
     voigt: [f64; 6],
@@ -145,6 +159,8 @@ pub struct TransformUi {
     spread: bool,
     seed: u32,
     new_tab: bool,
+    pub slab: SlabUi,
+    pub interface: InterfaceUi,
     /// The cell to outline in the 3D view: its origin and edges (Å).
     pub outline: Option<[DVec3; 4]>,
 }
@@ -164,6 +180,7 @@ impl Default for TransformUi {
             origin: ["0", "0", "0"].map(str::to_owned),
             reduce: 0,
             niggli: None,
+            standards: [None, None],
             tensor: false,
             axes: [0.0; 3],
             voigt: [0.0; 6],
@@ -176,6 +193,8 @@ impl Default for TransformUi {
             spread: false,
             seed: 1,
             new_tab: false,
+            slab: SlabUi::default(),
+            interface: InterfaceUi::default(),
             outline: None,
         }
     }
@@ -189,6 +208,9 @@ impl TransformUi {
         }
         self.structure = Some(structure.clone());
         self.niggli = None;
+        self.standards = [None, None];
+        self.slab.forget();
+        self.interface.forget();
         let mut per_z = [0_usize; 256];
         let mut sites = vec![0_usize; structure.sites.len()];
         for (element, &site) in structure.atoms.elements().iter().zip(structure.atoms.sites()) {
@@ -209,6 +231,12 @@ impl TransformUi {
             self.target = DopeTarget::Selection;
         }
     }
+
+    /// Whether the Interface tab is showing, so needs the other tabs'
+    /// crystals (see [`InterfaceUi::set_films`]).
+    pub fn wants_films(&self) -> bool {
+        self.open && self.tab == Tab::Interface
+    }
 }
 
 pub fn show(ctx: &egui::Context, state: &mut UiState) {
@@ -225,16 +253,35 @@ pub fn show(ctx: &egui::Context, state: &mut UiState) {
             note(ui, "No structure is open.");
             return;
         };
-        let tabs = ["Cell", "Strain", "Doping"];
-        let active = transform.tab as usize;
+        let tabs = TABS.map(|(_, name)| name);
+        let active = TABS.iter().position(|&(tab, _)| tab == transform.tab).unwrap_or(0);
         if let Some(i) = widgets::underline_tabs(ui, "transform_tabs", &tabs, active) {
-            transform.tab = [Tab::Cell, Tab::Strain, Tab::Doping][i];
+            transform.tab = TABS[i].0;
         }
         ui.add_space(6.0);
-        match transform.tab {
-            Tab::Cell => cell_tab(ui, transform, actions, &structure),
-            Tab::Strain => strain_tab(ui, transform, actions, &structure),
-            Tab::Doping => doping_tab(ui, transform, actions, edit, &structure, selected),
+        let t = &mut *transform;
+        match t.tab {
+            Tab::Cell => cell_tab(ui, t, actions, &structure),
+            Tab::Strain => strain_tab(ui, t, actions, &structure),
+            Tab::Doping => doping_tab(ui, t, actions, edit, &structure, selected),
+            Tab::Slab => {
+                surfaces::slab_tab(
+                    ui,
+                    &mut t.slab,
+                    &mut t.new_tab,
+                    &mut t.outline,
+                    actions,
+                    &structure,
+                );
+            }
+            Tab::Interface => surfaces::interface_tab(
+                ui,
+                &mut t.interface,
+                &mut t.new_tab,
+                &mut t.outline,
+                actions,
+                &structure,
+            ),
         }
     });
     state.transform.open &= open;
@@ -290,7 +337,9 @@ fn supercell_section(
     });
     let change = CellChange::supercell(t.counts);
     let description = cell::supercell_description(t.counts);
-    change_summary(ui, t, actions, structure, lattice, change, description);
+    if change_summary(ui, t, actions, structure, lattice, change, description) {
+        t.counts = [1; 3];
+    }
 }
 
 fn matrix_section(
@@ -346,7 +395,10 @@ fn matrix_section(
         matrix: std::array::from_fn(|i| std::array::from_fn(|j| rows[3 * i + j])),
         origin: DVec3::from_slice(&origin),
     };
-    change_summary(ui, t, actions, structure, lattice, change, "Transform cell".into());
+    if change_summary(ui, t, actions, structure, lattice, change, "Transform cell".into()) {
+        t.matrix = PRESETS[0].2.map(|row| row.map(str::to_owned));
+        t.origin = ["0", "0", "0"].map(str::to_owned);
+    }
 }
 
 fn reduce_section(
@@ -397,8 +449,39 @@ fn reduce_section(
                     "tolerance of {DEFAULT_SYMPREC} Å. It keeps the space group, with its sites;"
                 ),
             );
-            note(ui, "labels are given anew and per-atom columns are dropped.");
-            apply_row(ui, t, actions, true, |new_tab| Action::ReduceCell {
+            note(ui, "labels, per-atom columns and displacements come along.");
+            let found = t.standards[k - 1]
+                .get_or_insert_with(|| {
+                    standard::standard_outline(structure, DEFAULT_SYMPREC, kind)
+                        .map_err(|e| e.to_string())
+                })
+                .clone();
+            ui.add_space(4.0);
+            let ok = match found {
+                Ok(found) => {
+                    let [a, b, c] = found.edges;
+                    match Lattice::new(a, b, c) {
+                        Ok(new) => parameters(ui, &new),
+                        Err(error) => warn(ui, error.to_string()),
+                    }
+                    note(
+                        ui,
+                        format!(
+                            "Space group No. {} · atoms {} → {} (before refinement)",
+                            found.number,
+                            group_thousands(structure.atoms.len()),
+                            group_thousands(found.atoms),
+                        ),
+                    );
+                    t.outline = Some([found.origin, a, b, c]);
+                    true
+                }
+                Err(error) => {
+                    warn(ui, error);
+                    false
+                }
+            };
+            apply_row(ui, &mut t.new_tab, actions, ok, |new_tab| Action::ReduceCell {
                 reduction: Reduction::Standard(kind),
                 new_tab,
             });
@@ -406,7 +489,8 @@ fn reduce_section(
     }
 }
 
-/// The new cell a change makes, outlined in the 3D view, and the Apply row.
+/// The new cell a change makes, outlined in the 3D view, and the Apply row;
+/// whether Apply was pressed.
 fn change_summary(
     ui: &mut Ui,
     t: &mut TransformUi,
@@ -415,7 +499,7 @@ fn change_summary(
     lattice: &Lattice,
     change: CellChange,
     description: String,
-) {
+) -> bool {
     let det = change.determinant();
     let expected = change.expected_atoms(structure.atoms.len());
     let mut ok = !change.is_identity();
@@ -448,7 +532,11 @@ fn change_summary(
         note(ui, "A fractional matrix: copies that land on each other merge, and the");
         note(ui, "structure must repeat with the new translations.");
     }
-    apply_row(ui, t, actions, ok, |new_tab| Action::ChangeCell { change, description, new_tab });
+    apply_row(ui, &mut t.new_tab, actions, ok, |new_tab| Action::ChangeCell {
+        change,
+        description,
+        new_tab,
+    })
 }
 
 fn strain_tab(ui: &mut Ui, t: &mut TransformUi, actions: &mut Vec<Action>, structure: &Structure) {
@@ -515,11 +603,13 @@ fn strain_tab(ui: &mut Ui, t: &mut TransformUi, actions: &mut Vec<Action>, struc
                 t.axes = [0.0; 3];
                 t.voigt = [0.0; 6];
             }
-            apply_row(ui, t, actions, !zero, |new_tab| Action::StrainCell {
-                lattice: new,
-                description,
-                new_tab,
+            let applied = apply_row(ui, &mut t.new_tab, actions, !zero, |new_tab| {
+                Action::StrainCell { lattice: new, description, new_tab }
             });
+            if applied {
+                t.axes = [0.0; 3];
+                t.voigt = [0.0; 6];
+            }
         }
         Err(error) => warn(ui, error.to_string()),
     }
@@ -708,7 +798,7 @@ fn doping_tab(
 }
 
 /// a′ b′ c′ and α′ β′ γ′ of a new cell.
-fn parameters(ui: &mut Ui, lattice: &Lattice) {
+pub(super) fn parameters(ui: &mut Ui, lattice: &Lattice) {
     let p = lattice.parameters();
     let text = format!(
         "a′ {}  b′ {}  c′ {} Å   α′ {}  β′ {}  γ′ {}°",
@@ -722,22 +812,25 @@ fn parameters(ui: &mut Ui, lattice: &Lattice) {
     ui.label(RichText::new(text).font(mono(11.0)).color(TEXT_STRONG));
 }
 
-/// The Apply button, enabled if `ok`, and the New tab switch.
-fn apply_row(
+/// The Apply button, enabled if `ok`, and the New tab switch; whether
+/// Apply was pressed.
+pub(super) fn apply_row(
     ui: &mut Ui,
-    t: &mut TransformUi,
+    new_tab: &mut bool,
     actions: &mut Vec<Action>,
     ok: bool,
     action: impl FnOnce(bool) -> Action,
-) {
+) -> bool {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if widgets::outline_button(ui, "Apply", ok, 84.0).clicked() {
-            actions.push(action(t.new_tab));
+        let applied = widgets::outline_button(ui, "Apply", ok, 84.0).clicked();
+        if applied {
+            actions.push(action(*new_tab));
         }
-        widgets::check(ui, &mut t.new_tab, "New tab", true)
-            .on_hover_text("Open the result in a new tab");
-    });
+        widgets::check(ui, new_tab, "New tab", true).on_hover_text("Open the result in a new tab");
+        applied
+    })
+    .inner
 }
 
 fn outline(origin: DVec3, lattice: &Lattice) -> [DVec3; 4] {

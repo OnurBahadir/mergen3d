@@ -4,17 +4,52 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı ve onaylandı (bkz. §5 Faz 4b sonuçları). Faz 4c (aritmetik, integraller, hacim render) tamamlandı ve onaylandı (bkz. §5 Faz 4c sonuçları); böylece Faz 4 tamam. Faz 5 (yapı oluşturucu) üç parçaya bölündü; 5a (düzenleme temeli) tamamlandı ve onaylandı (bkz. §5 Faz 5a sonuçları); 5b (hücre işlemleri ve katkılama) tamamlandı ve onaylandı (bkz. §5 Faz 5b sonuçları); sıradaki 5c (yüzeyler). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-07
+> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). Sırada yol haritası soruları (§9, madde 7). v0.1.0 yayımlandı; v0.2.0 (4a–5c) henüz yayımlanmadı; 5b ve 5c yalnız yerelde commit edildi. Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
 >
-> Yapılanların ve yapılacakların kısa listesi §0'da.
+> Genel durum, yapılanlar, yapılacaklar ve ertelenenler §0'da.
 
 ---
 
 ## 0. İlerleme özeti
 
-Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. Yapılacaklar faz sırasıyla aşağıda, ayrıntıları §4 ve §5'te.
+Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-08 (5c onayından sonra).
 
-### 0.1 Yapılanlar
+### 0.1 Genel durum
+
+| Faz | Kapsam | Onay | Commit | Test | GitHub |
+|---|---|---|---|---|---|
+| 0 | İskelet ve altyapı | 2026-12-05 | `1c6dbc1` | 31 | ✔ |
+| — | Görsel kimlik (C · Enstrüman) | 2026-12-05 | `1c6dbc1` | — | ✔ |
+| 1 | Veri modeli ve temel formatlar | 2026-12-05 | `1c6dbc1` | 127 | ✔ |
+| 2 | Yapı renderer'ı | 2026-12-05 | `1c6dbc1` | 184 | ✔ |
+| 3a | Sahnedeki gösterimler | 2026-12-05 | `1c6dbc1` | 228 | ✔ |
+| 3b | Paneller ve dosyalar → **v0.1.0** (etiket ve sürüm) | 2026-12-06 | `1c6dbc1` | 258 | ✔ |
+| 4a | Hacimsel biçimler ve izoyüzeyler | 2026-12-06 | `90ac549` | 285 | ✔ |
+| 4b | Kesitler ve 2D harita | 2026-12-06 | `606dc5c` | 300 | ✔ |
+| 4c | Aritmetik, integraller, hacim render | 2026-12-06 | `fc5b643` | 318 | ✔ |
+| 5a | Düzenleme temeli | 2026-12-07 | `7ff3639` | 354 | ✔ |
+| 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✗ yalnız yerelde |
+| 5c | Yüzeyler: slab, heteroyapı, adsorpsiyon | 2026-12-08 | — | 413 | ✗ yalnız yerelde |
+
+- **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 62.500 satır Rust ve WGSL. 413 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
+- **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). 5a'da yeşildi.
+- **Sürümler:** v0.1.0 yayımlandı (Faz 0–3). v0.2.0'a girecek olanlar (4a–5c) commit edildi ama sürüm yok. 5b ve 5c GitHub'a gönderilmedi; `main` `origin/main`'in iki commit önünde. Sürüm ve push kullanıcı isteyince.
+- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG ("Unreleased" altında 4a–5c), `docs/images/` (README görüntüleri), bu plan.
+- **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Symmetry…*, *Powder Diffraction Pattern…*, *Crystal Shape (Wulff)…* (Faz 6); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
+- **§3.3 performans hedefleri** (referans makine):
+
+  | İşlem | Hedef | Ölçülen | |
+  |---|---|---|---|
+  | 1M atomlu sahnede gezinme, 1440p | ≥ 60 FPS | 69,9 FPS (3a; 1M atom + 3,7M bağ) | ✔ |
+  | 1M atom bağ arama | < 200 ms | 120 ms | ✔ |
+  | 1M atomlu extXYZ açma | < 2 s | 182 ms okuma, uygulamada ≈ 0,2 s | ✔ |
+  | 300³ CHGCAR açma | < 2 s | 0,40 s | ✔ |
+  | 256³ ızgarada izoyüzey | < 30 ms | 12,4 ms | ✔ |
+  | 8K ekran görüntüsü (PBR) | < 3 s | 5,3 s (PNG 8 bit, 3b) | ✗ |
+
+  8K hedefi tutmadı. 3b'de not edilmemişti; §0.4'te.
+
+### 0.2 Yapılanlar
 
 **Faz 0 — İskelet ve altyapı** (onay 2026-12-05)
 - ~~Geliştirme ortamı: Rust 1.100.1, Git, VS Build Tools 2022 + Windows SDK~~ ✔
@@ -106,48 +141,106 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Süperhücrelerde Wyckoff katlılığı standart hücreye göre; süperhücrelerin simetrisi ilkel hücreden (18.432 atom 4,6 s → 10 ms); neredeyse tekrarlanan büyük hücreler aranmıyor~~ ✔
 - ~~381 test; README, CHANGELOG~~ ✔
 
-### 0.2 Yapılacaklar
+**Faz 5c — Yüzeyler** (onay 2026-12-08; yerelde commit edildi, GitHub'a gönderilmedi)
+- ~~Transform › Slab: (hkl) ya da (hkil), yönelimli birim hücre (Bezout), katman ya da en az Å, vakum, sonlanma listesi (üst | alt, yüzler eşleşiyor mu), Same faces, ortada ya da altta, a′ × b′ kopya, alttaki N katmanı sabitleme; stokiyometri ve dipol uyarıları; 1M atomluk slab ≈ 14 ms~~ ✔
+- ~~Transform › Interface: film başka sekmeden, ZSL eşleşme tablosu (atom, alan, εa′, εb′, Δγ, dönme, hücre sayıları; bir eşleşmenin süperhücreleri ayıklanıyor), alttaş hücresinin 3D çerçevesi; gerinim film, alttaş ya da ikisi; ara mesafe ve vakum; arama 1–2 ms~~ ✔
+- ~~Adsorb aracı: top, bridge, fcc, hcp ve dörtlü hollow siteleri 3D'de sınıf renkleriyle; üzerine gelince sınıf adı, tıklayınca molekül (26 hazır tür ya da başka sekmeden); eklenenler `adsorbate` sütunuyla işaretli, siteler çıplak yüzeyinki kalıyor; 960 yüzey atomunda site araması ≈ 15 ms~~ ✔
+- ~~Select › Below Height; 5b'den kalan üç iş (Reduce önizleme kutusu, Apply'dan sonra sıfırlanan alanlar, standart hücrede etiket, sütun ve U_aniso)~~ ✔
+- ~~Komut satırı (`--slab`, `--interface`, `--adsorb`, `--select-below` ve yardımcıları); TiO₂(110) iş akışı baştan sona; 413 test; README, CHANGELOG, galeri görüntüsü~~ ✔
 
-**Faz 4 — Hacimsel veri** ← 4a, 4b ve 4c onaylandı (yukarıda); açık kalan tek madde:
-- *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (gerçek VASP dosyaları bulununca)
+### 0.3 Yapılacaklar
 
-**Faz 5 — Yapı oluşturucu** ← 5a ve 5b onaylandı (yukarıda); sıradaki 5c; üç parça, ara onaylı
-- *5c — Yüzeyler:* slab oluşturucu, heteroyapı (ZSL), adsorpsiyon siteleri; molekül yerleştirme küçük bir hazır adsorbat listesinden ve açık dosyalardan
-- *Bitiş:* TiO₂(110) slab → molekül adsorpsiyonu → alt katmanları sabitle → POSCAR, baştan sona arayüzde
+**Şu an: yol haritası soruları** (Faz 5 bitti; 5c 2026-12-08'de onaylandı ve yerelde commit edildi).
+- *Sorular* (§9, madde 7): GitHub'a gönderme ve v0.2.0'ın zamanı, Faz 6 mı 7 mi önce (gerçek VASP dosyalarıyla deneme 7'yle birlikte açılıyor), §0.4'teki ertelenenlerin yeri.
+- *Sürüm:* Faz 5 bitince v0.2.0'ı (4a–5c) yayımlamak için doğal bir nokta; karar kullanıcının.
 
-**Faz 6 — Bilimsel analiz**
-- Simetri paneli: ayarlanabilir tolerans, standartlaştırma, eşdeğer atomlar
-- Kırınım: toz XRD, nötron, yapı faktörü tablosu, deneysel desen bindirme, SAED
-- Wulff morfolojisi ve yüz etiketleri
-- Geometri/koordinasyon: koordinasyon sayısı, BVS, polihedral distorsiyon, ECoN, kısmi RDF
-- egui_plot grafikleri ve SVG/PDF dışa aktarımı
-- *Bitiş:* XRD tepe konumları ve şiddetleri VESTA ve pymatgen ile eşleşiyor
+**Faz 4'ten açık kalan**
+- Gerçek VASP çıktılarıyla deneme ve görsel karşılaştırma (CHGCAR, LOCPOT, ELFCAR, PARCHG; spinli ve kolineer olmayan). 4a–4c sentetik verilerle yapıldı. Dosya kullanıcıdan gelebilir ya da açık bir veri kümesinden indirilebilir (indirme için izin istenir).
+
+**Faz 6 — Bilimsel analiz** (Analysis menüsünde üç pasif öğe bekliyor)
+- *Simetri paneli:* uzunluk ve açı toleransı, yeniden arama; standartlaştırma panelden de (5b'de Transform › Reduce'da var); eşdeğer atomların listesi (seçimi 3a'da var). `TooSlow` ve 20.000 atom sınırındaki yapılar için arka planda, iptal edilebilir "yine de ara"; büyük P1 yapıda uzay grubu atamanın O(n²)'si.
+- *Kırınım:* toz XRD (dalga boyu ya da anot, atomik form faktörleri, Lorentz-polarizasyon, çokluk, termal faktör, pseudo-Voigt), nötron (saçılma uzunlukları), yapı faktörü tablosu (hkl, d, 2θ, |F|, I), deneysel desen içe aktarma ve bindirme, kinematik SAED (zon ekseni).
+- *Wulff morfolojisi:* (hkl) ve uzaklık ya da yüzey enerjisi; nokta grubuyla yüz aileleri, yüz etiketleri; 3D'de şeffaf gövde.
+- *Geometri ve koordinasyon:* koordinasyon sayısı, BVS (Brese & O'Keeffe parametreleri Faz 2'den beri var), polihedral distorsiyon tablosu (değerler 3a'dan beri üzerine gelme kartında), ECoN, kısmi RDF.
+- *Bader analizi* (Faz 4c'den taşındı): yük yoğunluğunda atom bölgeleri ve yükleri.
+- *Grafikler:* XRD, RDF ve profiller için 2D çizim. 4b'deki 2D MAP kendi çizimimiz; `egui_plot` eklemek yeni bağımlılık (eklemeden önce sorulacak). Grafiklerin SVG/PDF dışa aktarımı.
+- *Bitiş:* XRD tepe konumları ve şiddetleri pymatgen (ve VESTA) ile eşleşiyor.
 
 **Faz 7 — DFT çıktıları ve kuantum kimya**
-- vasprun.xml, OUTCAR, Quantum ESPRESSO, CASTEP, FHI-aims
-- Gaussian, ORCA, Molden; MO ve elektron yoğunluğunun GPU'da hesabı; IR/Raman spektrumları
+- vasprun.xml, OUTCAR (son yapı, kuvvetler, manyetik momentler), Quantum ESPRESSO (pw.x girdi/çıktı), CASTEP (.cell/.castep), FHI-aims geometry.in
+- Gaussian (.log/.fchk/.gjf), ORCA (.out/.inp), Molden; MO ve elektron yoğunluğunun GPU'da hesabı; IR/Raman spektrumları
 - Molekül oluşturucu (Faz 5'ten taşındı): parça kütüphanesi, hidrojen ekleme, bağ dereceleri, UFF ile geometri düzeltme
-- mmCIF, SHELX, VESTA `.vesta` içe aktarma
+- mmCIF, SHELX .res/.ins, VESTA `.vesta` içe aktarma
+- Gerçek çıktı dosyalarından bir test korpusu (COD korpusu gibi; kaynak ve indirme izni sorulacak)
 - *Bitiş:* her format için örnek korpus ve testler; MO ızgaraları referans cube dosyalarıyla sayısal olarak eşleşiyor
 
 **Faz 8 — Animasyon ve zaman serileri**
-- Diskten akan yörüngeler: XDATCAR, LAMMPS, çok kareli extXYZ; PBC unwrap, iz gösterimi
+- Diskten akan yörüngeler: XDATCAR, LAMMPS (data/dump), çok kareli extXYZ; kare indeksi ve bellek eşleme; PBC unwrap, iz gösterimi
 - Zaman çizelgesi, oynatma, enterpolasyon, NEB
-- Fonon/titreşim modları (phonopy, OUTCAR, Gaussian/ORCA)
+- Fonon/titreşim modları (phonopy, OUTCAR, Gaussian/ORCA): genlik/faz animasyonu, yer değiştirme okları
 - Kamera anahtar kareleri; video (PNG dizisi, GIF, AV1; ffmpeg varsa H.264/H.265)
+- Projede yörüngeler: ZIP64 gerekiyor (bkz. §0.4)
 - *Bitiş:* 1M atomlu, binlerce karelik yörünge akıcı oynatılıp videoya aktarılıyor
 
 **Faz 9 — Path tracer ve ileri stilize render**
-- BVH, compute-shader path tracer, malzemeler, HDRI, alan derinliği
-- İlerlemeli viewport önizlemesi, karo karo nihai render, OIDN gürültü giderici (araç çubuğundaki RENDER)
+- BVH (SAH, paralel kurulum), compute-shader path tracer, malzemeler (cam, metal, mat), HDRI, alan derinliği
+- İlerlemeli viewport önizlemesi, karo karo nihai render, OIDN gürültü giderici (araç çubuğundaki *Render*)
 - İllüstrasyon ve eskiz stilleri; 3D sahnenin SVG/PDF dışa aktarımı
-- *Bitiş:* makale/kapak kalitesinde görüntüler
+- *Bitiş:* makale/kapak kalitesinde görüntüler; süre hedefleri fazın başında
 
 **Faz 10 — Cilalama → v1.0**
-- Tracy ile profil, bellek optimizasyonu
-- Komut paleti (Ctrl K), kısayol düzenleyici, tercihler
+- Tracy ile profil, bellek optimizasyonu; §0.4'te "Faz 10" diye işaretlenen ertelenenler
+- Komut paleti (*CTRL K*), kısayol düzenleyici, tercihler
 - Kullanıcı kılavuzu, örnek galeri, kurulum paketleri (Windows MSI, Linux AppImage)
+- Elle denenmemiş fare etkileşimlerinin toplu denemesi (§0.4)
 - *Bitiş:* v1.0 yayını
+
+### 0.4 Ertelenenler ve bilinen sınırlar
+
+Bütün fazların notlarından toplandı. Köşeli parantezde çıktığı faz, okun sağında önerilen yer. "Bilinçli" diye işaretlenenler kararla böyle kaldı.
+
+**Simetri**
+- [1, 5b] 20.000 atomun üstünde simetri aranmıyor (`ANALYSIS_LIMIT`); neredeyse tekrarlanan büyük hücreler (birkaç kusurlu süperhücre; tek boşluklu rutilde ≈ 2.500 atomdan itibaren) maliyet tahminiyle atlanıyor (`TooSlow`) → Faz 6 (isteğe bağlı arka plan araması)
+- [5a] Büyük bir P1 yapıda uzay grubu atamak O(n²) (yörüngeler birleştirilirken) → Faz 6
+- [3a] Manyetik momentin site simetrisiyle uyumu denetlenmiyor → Faz 6
+- [5a] Hücre parametreleri kristal sistemine zorlanmıyor, yalnız uyarılıyor (bilinçli)
+
+**Düzenleme ve hücre işlemleri**
+- [5a] Bırakınca yeniden kurulum 1M atomda 0,31–0,33 s (hedef 0,3 s); düzenlenen atomların çevresinde bağları yerel yenilemek 5b'de yapılmadı → Faz 10
+- [5a] Sürüklerken: hücre sınırını geçen atom öbür yüzdeki görüntüsüyle görünüyor; büyük yapıda bağlar uzayarak çiziliyor ve sabitleme işaretleri atomları izlemiyor (bırakınca düzeliyor) → Faz 10
+- [5a] P1'e inişte U_aniso'lu siteler kopya başına `etiket_k` olarak bölünüyor; serbest biçimde element değiştirmek U_iso'yu düşürüyor → Faz 10
+- [5a] Metin alanı odaktayken Tab düzenleme modunu değiştirmiyor (egui odağı taşıyor; bilinçli)
+- ~~[5b] Standart hücrelerde sütunlar, U_aniso ve etiketler; Reduce önizleme kutusu; Apply'dan sonra alanların sıfırlanması~~ ✔ 5c'de yapıldı
+- [5c] Adsorpsiyon yalnız üst yüzde ve tek tek: kaplama (bütün eşdeğer sitelere birden, ½ ML…) ve alt yüz yok; site araması en çok 1.000 yüzey atomunda → Faz 10 (ya da istenirse önce)
+- [5c] Dipol yalnız her sitede yükseltgenme basamağı varsa hesaplanıyor; yoksa pencere bunu söylüyor, yüklerin tahmini (BVS) yok → Faz 6
+- [5c] Heteroyapıda iki taraf da önceden slab olmalı (a–b yüzü alınıyor; bilinçli); film ile alttaş arasında kayma (yanal öteleme) taraması yok → istenirse
+- [5c] Komut satırında düzenlemeler yalnız pencerede uygulanıyor; `--offscreen` dosyayı okunduğu gibi çiziyor (uyarı veriyor; düzenlenmiş yapı `--save-structure` ile kaydedilip çizilebiliyor) → Faz 10
+- [5b] Spread çok katkıda O(k · hücre) (205.379 Ti arasında 6.161 boşluk ≈ 0,9 s); çok eğik hücrede en yakın görüntü yaklaşık → Faz 10
+- [5b] Kısmi doluluk (SQS, sanal kristal) ve konfigürasyon sayımı yok (bilinçli; ileride istenirse)
+
+**Gösterim ve sahne**
+- [3b] Fazlar arasında bağ aranmıyor → Faz 10 (5c'deki heteroyapı tek yapı ürettiği için orada gerekmiyor)
+- [3b] Atom başına sütunlar (kuvvetler, momentler) yalnız ilk fazdan geliyor → Faz 10
+- [3b] Çok büyük sınırlarda bellek sınırı yok (6M atomda kurulum sürerken pencere "yanıt vermiyor" oldu; Faz 4'te ele alınacaktı, alınmadı) → Faz 10
+- [3a] Elipsoit kipinde yalnız U_iso'lu H atomları için küçük, sabit yarıçaplı küre seçeneği → Faz 10
+- [2] Sınır ya da bağ kuralı değişince seçim ve gizlemeler sıfırlanıyor → Faz 10
+- [2] Seçim küreleri sayıyor, atomları değil (kullanıcı kararıyla kalıyor); birim hücre çerçevesi yalnız 0–1 hücresinde; RasMol şeması 28 element (bilinçli)
+
+**Dosyalar ve dışa aktarma**
+- [3b] 8K görüntü dışa aktarma 5,3 s (§3.3 hedefi < 3 s; 16K 18,4 s) → Faz 9 (karo render path tracer'la yeniden ele alınırken) ya da Faz 10
+- [4a] Proje ZIP'i ZIP64 kullanmıyor; tek gömülü dosya en çok 4 GiB (≈ 470³ spinli CHGCAR) → Faz 8
+- [1] `.bz2` için `deny.toml`'da `libbz2-rs-sys` lisans istisnası (bilinçli; istenirse `.bz2` çıkarılır)
+- [1] POSCAR kısmi doluluğu yazmayı reddediyor (bilinçli)
+
+**Doğrulanmamış ya da elle denenmemiş**
+- [4a–4c] Gerçek VASP dosyalarıyla deneme ve görsel karşılaştırma (bkz. §0.3)
+- [4a] 268 milyon noktayı aşan ızgarayla uygulamada deneme (böyle bir metin dosyası 5 GB'ı geçiyor)
+- [3a–4c] Yalnız birim testleri, komut satırı ve pencere görüntüleriyle sınananlar: kement ve Select menüleri (3a); Phase penceresi, ADD PHASE…, sekme kısayolları, Save Project iletişim kutuları (3b); Other file…, Save Volumetric Data As, pencere kaydırıcıları (4a); 2D MAP'te profil, yakınlaştırma, kaydırma, dışa aktarma ve *Through 3 atoms* (4b); transfer fonksiyonu düzenleyicisi (4c); Select › Below Height menüsü, Interface sekmesinde Apply ve Slab sekmesinde Same faces / At bottom (5c; komut satırında denendi). 5a, 5b ve 5c'nin geri kalanı elle denendi. → v0.2.0'dan önce ya da Faz 10
+
+**Altyapı**
+- [0] criterion benchmark'ları var (`core`: bonds, demo_scene; `io`: formats) ama CI'da gerileme izlenmiyor; CI yalnız ekran dışı kısa bir benchmark koşuyor → Faz 10
+- [2] GPU testleri pikselleri denetliyor, `docs/images/` görüntüleri otomatik karşılaştırılmıyor → Faz 10
+- [1] cargo-deny'ın güvenlik ilanı (advisories) kontrolü ne yerelde ne CI'da çalışıyor → Faz 10
 
 ---
 
@@ -170,7 +263,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 |---|---|
 | Dil | Rust (stable, edition 2024) |
 | Render altyapısı | **wgpu** (Vulkan + DX12); renderer'ı kendimiz yazıyoruz |
-| Arayüz | **egui** (+ egui_dock, egui_plot, egui_extras); winit üzerinde doğrudan entegrasyon (render döngüsü tam kontrolümüzde) |
+| Arayüz | **egui** (+ egui_dock); winit üzerinde doğrudan entegrasyon (render döngüsü tam kontrolümüzde). Grafikler için `egui_plot` Faz 6'da değerlendirilecek |
 | Platformlar | Windows, Linux |
 | Ölçek hedefi | ~1 milyon atom @ 60 FPS |
 | Kullanım alanı | Kristal/malzeme + moleküler kimya |
@@ -192,7 +285,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - **Sayısal hassasiyet:** Kristalografi ve geometri hesapları `f64`, GPU tarafı `f32`. Büyük kutularda titremeyi önlemek için GPU'ya kamera-göreli koordinat gönderilir.
 - **Headless çekirdek:** Hesap ve veri kütüphaneleri arayüzden tamamen bağımsız. İleride Python/CLI eklemek yalnızca ince bir katman olur.
 - **Undo/redo baştan:** Veri modelindeki her değişiklik komut nesneleri üzerinden geçer. Altyapı Faz 1'de kurulur, Faz 5'te kullanıcıya açılır.
-- **Proje dosyası:** Kendi formatımız `.mergen`: standart ZIP (deflate) kapsayıcı; JSON manifesto (`project.json`) ve gömülü yapı dosyaları (Faz 3b'de uygulandı). Hacim (Faz 4) ve yörünge (Faz 8) blokları aynı kapsayıcıya eklenecek. VESTA `.vesta` dosyaları içe aktarılır (Faz 7).
+- **Proje dosyası:** Kendi formatımız `.mergen`: standart ZIP (deflate) kapsayıcı; JSON manifesto (`project.json`) ve gömülü yapı dosyaları (Faz 3b'de uygulandı). Hacimler kaynak dosyalarıyla (Faz 4a), düzenlenen yapılar kayıpsız JSON kaydıyla (Faz 5a, proje sürümü 4) eklendi; yörüngeler (Faz 8) aynı kapsayıcıya eklenecek. VESTA `.vesta` dosyaları içe aktarılır (Faz 7).
 - **Varsayılan görünüm:** VESTA kullanıcılarına tanıdık gelecek varsayılanlar (CPK/Jmol renkleri; Shannon iyonik, Cordero kovalent, Alvarez vdW yarıçapları). Hepsi kullanıcı tarafından düzenlenebilir.
 - **Video:** Patent sorunu olmasın diye telifsiz AV1 (rav1e) ve GIF yerleşik gelir. Sistemde ffmpeg varsa H.264/H.265 seçeneği de açılır.
 
@@ -218,30 +311,37 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 
 ```
 crates/
-  core/        Veri modeli: Lattice, Site (SoA), Structure, Volume, Trajectory; element veritabanı; komut/undo altyapısı
-  symmetry/    moyo sarmalayıcısı, simetri işlemleri, Wyckoff, hücre dönüşümleri, Niggli/Delaunay indirgeme
-  io/          Format okuyucu/yazıcıları (format başına modül), otomatik format algılama, sıkıştırma
-  geometry/    Bağ arama (cell list), konveks gövde, polihedra, ölçümler, slab/arayüz, Wulff yapısı
-  volume/      Izgara işlemleri, aritmetik, enterpolasyon, integral, CPU referans marching cubes
-  analysis/    Kırınım (XRD/nötron/SAED), BVS, distorsiyon indisleri, ECoN, RDF
-  qchem/       Gauss baz fonksiyonları, MO/yoğunluk ızgara hesabı, titreşim modları, spektrumlar
-  render/      wgpu renderer: impostorlar, deferred PBR, post-process, picking, offscreen/karo render
-  pathtracer/  BVH + compute-shader path tracer + gürültü giderici
-  export/      Görüntü, SVG/PDF, video kodlama
-  app/         egui uygulaması: paneller, araçlar, gizmo'lar, proje dosyası, ayarlar
+  core/        Veri modeli: Lattice, Site (SoA), Structure, Volume; element veritabanı; bağ arama (bonds) ve gösterim
+               modeli (display); düzenleme ve geri alma (edit, build), hücre işlemleri (cell), katkılama (doping),
+               hacim formülleri (formula), demo süperhücresi
+  symmetry/    moyo sarmalayıcısı: uzay grubu, Wyckoff, site simetrisi, uzay grubu tabloları, standart hücreler ve Niggli,
+               süperhücrelerde saf öteleme ön adımı (translations)
+  io/          Format okuyucu/yazıcıları (CIF, POSCAR, XYZ, PDB, MOL/SDF, CHGCAR ailesi, cube, XSF), format algılama,
+               sıkıştırma, ZIP
+  geometry/    Konveks gövde, polihedra, termal elipsoitler, hidrojen bağları, ölçümler, düzlemler ve kesitler,
+               CPU izoyüzey (GPU'nunkinin referansı)
+  render/      wgpu renderer: impostorlar, deferred PBR, OIT, Hi-Z ayıklama, picking, izoyüzey, kesit, hacim render,
+               SDF etiketler, ekran dışı ve karo render
+  app/         egui uygulaması (ikili `mergen3d`): paneller, pencereler, gizmo, proje dosyası, görüntü dışa aktarma,
+               komut satırı
+
+Planlı:
+  analysis/    (Faz 6) Kırınım (XRD/nötron/SAED), BVS, distorsiyon, ECoN, RDF, Wulff, Bader
+  qchem/       (Faz 7) Gauss baz fonksiyonları, MO/yoğunluk ızgarası, titreşim modları, spektrumlar
+  pathtracer/  (Faz 9) BVH, compute-shader path tracer, gürültü giderici
 ```
 
-Crate'ler ilgili faz başlarken eklenir. Faz 0 sonunda `core`, `render` ve `app` (ikili adı `mergen3d`) var; paket adları `mergen3d-*` biçimindedir.
+Crate'ler ilgili faz başlarken eklenir; paket adları `mergen3d-*`. İlk planda olup açılmayanlar: `volume` (hacim veri modeli ve formüller `core`'da, izoyüzey ve kesit geometrisi `geometry`'de, okuma/yazma `io`'da) ve `export` (görüntü dışa aktarma `app::export`'ta; video ve vektör çıktı gelince ayrı crate'e alınabilir). Bağ arama da `geometry` yerine gösterim modeliyle birlikte `core`'da.
 
 Veri akışı: `dosya → io → core::Structure → geometry (bağlar, polihedra) → render sahnesi (GPU tamponları) → egui görünümü`
 
 ### 3.2 Performans tasarımı
 
-- **Impostor render:** Her atom tek bir instance'tır (konum, yarıçap, renk, bayraklar: ~32 bayt). Ekrana dönük bir dörtgen çizilir, fragment shader'da ışın-küre kesişimi hesaplanır ve doğru derinlik yazılır. Bağlar ışın-silindir impostorlarıdır. 1M atom için üçgen ağı gerekmez.
+- **Impostor render:** Her atom tek bir kayıttır (konum, yarıçap, renk, bayraklar: 20 bayt; vertex shader depolama tamponundan okuyor, instance tamponu yok). Ekrana dönük bir dörtgen çizilir, fragment shader'da ışın-küre kesişimi hesaplanır ve doğru derinlik yazılır. Bağlar ışın-silindir impostorlarıdır. 1M atom için üçgen ağı gerekmez.
 - **GPU-tabanlı culling:** Compute shader ile görüş alanı dışını ayıklama ve indirect draw kullanılır. Büyük kutularda uzaysal bloklar halinde ayıklama yapılır.
 - **Deferred shading:** G-buffer (normal, albedo, pürüzlülük/metaliklik, nesne ID) üretilir; aydınlatma, GTAO, gölge ve kenar çizgileri ekran uzayında hesaplanır. Böylece maliyet atom sayısından bağımsız olur.
 - **Paralel CPU:** rayon ile dosya ayrıştırma, O(N) cell-list bağ arama, konveks gövdeler ve analizler paralel çalışır.
-- **Bellek eşleme:** Büyük dosyalar `memmap2` ile açılır; yörüngeler diskten kare kare okunur.
+- **Bellek eşleme:** Yörüngeler (Faz 8) diskten kare kare okunacak, `memmap2` o zaman sorulacak. Şimdilik dosyalar bir kerede okunup rayon ile paralel ayrıştırılıyor (300³ CHGCAR 0,40 s).
 - **Talep üzerine render:** Sahne değişmiyorsa GPU çalışmaz. Boşta kalınca ilerlemeli efektler (path tracer birikimi) devreye girer.
 
 ### 3.3 Performans hedefleri
@@ -259,18 +359,32 @@ Veri akışı: `dosya → io → core::Structure → geometry (bağlar, polihedr
 
 ### 3.4 Ana bağımlılıklar
 
+Kullanılanlar (`Cargo.toml`, 2026-12-07):
+
 | Alan | Crate'ler |
 |---|---|
-| GPU / pencere | `wgpu`, `winit` |
-| Arayüz | `egui`, `egui-wgpu`, `egui-winit`, `egui_dock`, `egui_plot`, `egui_extras`, `transform-gizmo-egui`, `rfd` |
-| Matematik / paralellik | `glam` (f32 + f64), `rayon` |
-| Simetri | `moyo` (saf Rust, spglib eşdeğeri) |
-| Dosya | `memmap2`, `memchr`, `fast-float2`, `flate2`, `zstd`, `xz2`, `bzip2`, `serde`, `serde_json` |
-| Dışa aktarma | `image` (+ EXR), `krilla` (PDF), `rav1e`, `gif` |
-| Gürültü giderici | `oidn` (Intel Open Image Denoise) |
-| Test / ölçüm | `criterion`, `proptest`, `insta`, `cargo-deny` |
+| GPU / pencere | `wgpu` 30, `winit` 0.30; `naga` (yalnız testlerde, shader doğrulama) |
+| Arayüz | `egui` 0.38, `egui-wgpu`, `egui-winit`, `egui_dock`, `rfd`; etiketler için `ab_glyph`, `epaint_default_fonts` |
+| Matematik / paralellik | `glam` (f32 + f64), `rayon`, `bytemuck`, `half` |
+| Simetri | `moyo` (saf Rust, spglib eşdeğeri), `nalgebra` (moyo ile veri alışverişi) |
+| Dosya | `flate2`, `bzip2` (saf Rust `libbz2-rs-sys`), `lzma-rust2`, `ruzstd`, `crc32fast` (ZIP), `serde_json` |
+| Dışa aktarma | `png`, `tiff`, `exr`; `image` (yalnız `--screenshot` ve `--window-shot`) |
+| Altyapı | `anyhow`, `thiserror`, `tracing`, `tracing-subscriber`, `pollster` |
+| Test / ölçüm | `criterion`, `proptest`, `cargo-deny` (CI) |
 
-Sürümler ve lisans uyumu Faz 0'da `cargo-deny` ile doğrulanır. Yalnızca MIT/Apache-2.0 ile uyumlu, serbest lisanslı bağımlılıklar kullanılır.
+Planlananlar (her biri eklenmeden önce sorulacak):
+
+| Alan | Aday | Faz |
+|---|---|---|
+| Grafikler | `egui_plot` (ya da 2D MAP gibi kendi çizimimiz) | 6 |
+| Vektör çıktı | `krilla` (PDF), SVG için kendi yazıcımız | 6, 9 |
+| Yörüngeler | `memmap2` | 8 |
+| Video | `rav1e`, `gif` | 8 |
+| Gürültü giderici | `oidn` (Intel Open Image Denoise) | 9 |
+
+İlk planda olup gerekmeyenler: `transform-gizmo-egui` (gizmo egui ile kendimiz çizdik, 5a), `egui_extras`, `memchr`, `fast-float2` (ayrıştırıcılar kendi yazıldı), `zstd`/`xz2` (saf Rust `ruzstd`/`lzma-rust2` seçildi), `serde` (yalnız `serde_json`), `insta`.
+
+Sürümler ve lisans uyumu CI'da `cargo-deny` ile doğrulanıyor. Yalnızca MIT/Apache-2.0 ile uyumlu, serbest lisanslı bağımlılıklar kullanılıyor (tek istisna `libbz2-rs-sys`, bkz. Faz 1 notları).
 
 ---
 
@@ -296,7 +410,7 @@ Sürümler ve lisans uyumu Faz 0'da `cargo-deny` ile doğrulanır. Yalnızca MIT
 - Doğrudan hacim render: ray-marching + transfer fonksiyonu düzenleyicisi
 
 ### 4.4 Yapı oluşturucu
-- Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma), sınırsız geri al/yinele
+- Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma), geri al/yinele (sekme başına 200 adım ve 1 GiB)
 - Atom ekle/sil/değiştir, periyodik tablo seçici, boşluk, sübstitüsyon (rastgele veya sıralı katkılama)
 - Hücre işlemleri: süperhücre/dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim
 - Slab oluşturucu ((hkl), katman sayısı, vakum, sonlanma), heteroyapı (ZSL kafes eşleme), adsorpsiyon siteleri (top/bridge/hollow) ve molekül yerleştirme
@@ -966,10 +1080,92 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - Neredeyse tekrarlanan büyük hücrelerde (birkaç kusurlu süperhücre; tek boşluklu rutilde ≈2.500 atomdan itibaren) simetri aranmıyor; ANALYSIS_LIMIT (20.000 atom) aynı kaldı, çünkü süperhücrenin işlem listesi öteleme sayısıyla büyüyor.
     - Büyük bir P1 yapıda uzay grubu atamak O(n²) (5a'dan).
 - **Onay (2026-12-07):** Faz 5b onaylandı. Yerelde commit edildi; kullanıcının isteğiyle GitHub'a gönderilmedi. Etiket ve sürüm yok.
+- **Faz 5c kararları (2026-12-07, 5b onayından sonra):**
+  - *Kullanıcının kararları:*
+    - Yerleşim karma: Transform penceresine iki yeni sekme, **Slab** ve **Interface** (önizleme kutusu, Apply / New tab). Adsorpsiyon düzenleme modunda yeni bir **Adsorb** aracı: siteler 3D'de işaretleniyor, tıklanan siteye molekül konuyor, gizmoyla ince ayar yapılıyor.
+    - Slab: kalınlık katman sayısı ya da en az Å olarak; bütün farklı sonlanmalar bileşimleriyle listeleniyor ve önizlemeyle seçiliyor; istenirse simetrik slab (iki yüzde aynı düzlem); polar yüzeyde dipol uyarısı; (hkl), hegzagonalde dört indeksli yazım da; vakum Å.
+    - Heteroyapı: sonuç tek yapı; ZSL aday listesi (atom sayısı, alan, gerinim %, açı) sıralı. Varsayılan: alttaş sabit, film geriliyor; istenirse alttaş geriliyor ya da ikisi paylaşıyor. Ara mesafe ve vakum Å.
+    - Adsorbatlar: yaklaşık 25 türlük bir kataliz listesi ve açık sekmelerdeki ya da dosyadaki moleküller.
+    - 5b'den üç küçük iş 5c'de: Reduce › Primitive/Conventional için önizleme kutusu; gerinim ve süperhücre alanları Apply'dan sonra sıfırlanıyor; standart hücreler (ve slab) atom başına sütunları ve U_aniso'yu taşıyor, etiketleri mümkünse koruyor.
+    - Sabitleme: Slab sekmesinde "alttaki N katmanı sabitle"; ayrıca *Edit › Select*'te "z = … Å'un altındaki atomlar", ardından 5a'daki Fix.
+    - Kapsam: 5c tek parça (5d yok); Faz 5 TiO₂(110) iş akışı demosuyla bitiyor.
+  - *Benim kararlarım (5c):*
+    - **Slab** (çekirdekte yeni `surface` modülü):
+      - Miller indisleri yapının şu anki hücresine göre. Dört indeksli yazımda i = −(h + k) denetleniyor ve atılıyor; indisler en küçük tam sayılara indiriliyor.
+      - Yönelimli birim hücre: düzlem içi iki örgü vektörü tam sayılı (Bezout katsayılarıyla), üçüncüsü determinant 1 olacak biçimde. Düzlem içi taban Lagrange ile indirgeniyor (γ ≥ 90°); üçüncü vektörden düzlem içi tam sayı katları çıkarılarak normale olabildiğince yaklaştırılıyor; taban sağ elli. Hücre 5b'deki `cell::changed` ile kuruluyor, böylece sütunlar taşınıyor.
+      - Düzlemler: atomlar normal boyunca yüksekliklerine göre 0,1 Å toleransla (periyodik) kümeleniyor. Sonlanmalar: düzlemler arasındaki her boşluğun ortasından bir kesim; düzlem dizisi (bileşim ve aralık) aynı olan kesimler tekleniyor. Adı üst ve alt düzlemin bileşiminden; stokiyometrik olanlar işaretli.
+      - Slab n katman (n · d_hkl) üst üste. Yeni örgü standart yönde: a′ x ekseninde, yüzey normali z'de; c = (n · d + vakum) · n̂. Slab varsayılan olarak kutunun ortasında, istenirse altta. Sekmede düzlem içi süperhücre (a × b) de var.
+      - Simetrik slab: üst yüzdeki düzlem alt yüzdekiyle aynı bileşime gelene kadar üstten düzlem kırpılıyor (en çok bir katman); stokiyometri bozulursa pencerede yazıyor.
+      - Dipol: bütün atomların yükseltgenme basamağı biliniyorsa slabın normal yönündeki dipolü e·Å olarak yazılıyor; bilinmiyorsa iki yüz farklı bileşimdeyse "polar olabilir" uyarısı.
+      - Sonuç P1; site etiketleri atom grubu olarak kalıyor (5b süperhücresindeki gibi). Symmetry paneli 3D uzay grubunu kendiliğinden buluyor (katman grubu yok).
+      - Alttaki N katmanı sabitle: katman, kalınlıktaki birimle aynı (bir d_hkl tekrarı); `selective_dynamics` sütunuyla.
+      - Önizleme: slabın kutusu 3D'de, yapının kendi çerçevesinde kesik çizgili (5b'deki gibi); pencerede atom sayısı, kalınlık, alan, sonlanmalar.
+    - **Heteroyapı** (ZSL; Zur ve McGill):
+      - Alttaş etkin sekme, film başka bir açık sekme; ikisinin de a–b düzlemi kullanılıyor (önce slab yapılıyor).
+      - Arama: alan katları en büyük alana kadar (varsayılan 400 Å²), alan oranı ön elemesiyle. Her alan katı için 2D Hermite biçimli süperörgüler, Lagrange ile indirgenmiş; eşleme uzunlukta %3, açıda 1° toleransla, indirgenmiş tabanın eşdeğerleri de denenerek. Sıralama önce alana, sonra gerinime göre.
+      - Kurulum: iki süperhücre `cell::changed` ile (3×3 tam sayılı matris, c değişmiyor). Hedef düzlem içi örgü alttaşınki, filminki ya da ortalamaları; atomlar düzlem içi kesirlerini ve yüksekliklerini koruyor. Yığın: alttaş, ara mesafe (en üst alttaş atomundan en alt film atomuna), film, vakum. Çakışan film etiketleri `next_label` ile yeniden adlanıyor; sütunlar birleşiyor.
+    - **Adsorpsiyon siteleri:**
+      - Üst yüzey: normal boyunca en büyük boşluğun (vakum) altındaki en üst atomlar; yüzey atomları en üstten belli bir derinlik içinde (varsayılan 1 Å, panelden değişiyor).
+      - Top siteler atomların üstünde. Bridge siteler periyodik Delaunay üçgenlemesinin kenar ortalarında, hollow siteler üçgenlerin ağırlık merkezlerinde (3 × 3 kopya üzerinde Bowyer–Watson, ana hücredekiler alınıyor). Hollow'un altında bir alt yüzey atomu varsa hcp, yoksa fcc.
+      - Eşdeğer siteler yerel çevre imzasıyla tekleniyor (tür, komşu elementler, 0,1 Å'a yuvarlanmış uzaklıklar).
+      - Yükseklik kovalent yarıçaplardan: top'ta z_atom + d; bridge ve hollow'da √(d² − r²) (r yatay uzaklık). Panelden değişiyor.
+      - Sınır: yaklaşık 1000 yüzey atomu (daha büyük yüzeyde site araması yapılmıyor, yazıyor).
+    - **Adsorbatlar:**
+      - Çekirdekte şablonlar: bağlanan atom kökende, molekül +z yönünde. Liste: H, O, N, C, OH, H₂O, O₂, H₂, N₂, CO (C altta), CO₂ (O altta, uçtan), NO, NH₃, NH₂, NH, CH₄ (H altta), CH₃, CH₂, CH, CH₃OH (O altta), OCH₃, OOH, COOH (C), CHO (C), HCOO (O, iki dişli), C₂H₄ (yatay).
+      - Açık sekmeden ya da dosyadan molekül: bağlanan atom seçiliyor; "yukarı" bağlanan atomdan kütle merkezine doğru. Normal etrafında dönüş derece olarak.
+      - Ekleme uzay grubu olan yapıyı önce P1'e indiriyor; eklenen atomlar seçili kalıyor (Move ve Turn ile ince ayar); geri alınabilir.
+    - **Standart hücrelerde sütunlar:**
+      - moyo'nun `std_linear` ve `std_origin_shift`'iyle (x_std = P⁻¹ (x − p)) her yeni atom girdideki bir atoma eşleniyor; sütunlar ve etiket oradan geliyor. Ön adımda ilkel hücre kullanıldıysa (5b'deki `translations`) dönüşüm onunla birleştiriliyor.
+      - U_aniso Kartezyene çevriliyor (U_cart = A N U Nᵀ Aᵀ), moyo'nun `std_rotation_matrix`'iyle döndürülüyor ve yeni hücreye geri çevriliyor.
+      - Etiketler: bir yörüngenin atomları girdide tek bir siteden geliyorsa o etiket, yoksa `next_label`.
+    - **Transform penceresi:** Apply'dan sonra süperhücre 1 × 1 × 1'e, gerinim sıfıra, matris birim matrise dönüyor. Reduce › Primitive/Conventional seçilince yeni hücre girdinin çerçevesinde kutu olarak çiziliyor (A · P, köken p).
+    - **Edit › Select › Below Height…:** z (Å) değerinin altındaki atomlar seçiliyor; sonra Fix.
+    - **Komut satırı:** `--slab H,K,L` (ya da `H,K,I,L`), `--layers N` ya da `--thickness Å`, `--vacuum Å`, `--termination N`, `--same-faces`, `--at-bottom`, `--fix-bottom N`; `--interface FİLM`, `--interface-match N`, `--interface-gap Å`, `--interface-strain film|substrate|both`, `--max-area Å²`; `--adsorb MOL[@top|bridge|hollow|fcc|hcp[:N]]`, `--adsorb-height Å`, `--adsorb-turn derece`; `--select-below Å`. Sıra: reduce, transform, slab, süperhücre, gerinim, katkılama, heteroyapı, adsorpsiyon, sabitleme, sıralama, kayıt.
+    - **Proje:** yeni bir kayıt yok; slab, heteroyapı ve adsorpsiyon düzenleme olarak 5a'daki yerel kayıtla projeye giriyor.
+    - **Hedefler:** 1M atomluk slab üretimi 0,5 s'nin altında (çekirdek, gösterim hariç); ZSL araması (400 Å²) 50 ms'nin altında; 1000 yüzey atomunda site bulma 20 ms'nin altında.
+- **Faz 5c sonuçları (2026-12-08):**
+  - **Çekirdek** (`mergen3d-core`):
+    - `surface` (yeni): `parse_miller` (üç ya da dört indis; `110`, `1,1,0`, `1-10`), yönelimli birim hücre (Bezout, Lagrange, sağ elli), düzlemler (0,1 Å), sonlanmalar (aralıklar 0,05 Å içinde aynıysa tek), `SurfaceCut::slab` ve `make_slab`. `Slab` atom, katman, düzlem, kalınlık, vakum, alan, iki yüz, kırpılan düzlem, sabitlenen atom, stokiyometri ve dipolü veriyor.
+    - `interface` (yeni): `find_matches` (ZSL; her eşleşme 2×2 eşleme matrisini taşıyor, alana göre sıralanıp yuvarlanmış eşlemesi daha önce görülenler atılıyor: bunlar küçük bir eşleşmenin süperhücreleri), `build_interface`, `make_interface`; film ve alttaşın aldığı gerinim ayrı ayrı.
+    - `adsorption` (yeni): yüzey çerçevesi (en geniş ≥ 3 Å boşluk vakum), yüzey derinliği, yukarıdan 0,3 Å'dan yakın atomlar tek nokta, periyodik Delaunay, 0,6 Å içinde alt katman atomu olan üçgen hcp, aynı çembere düşen üçgenler dörtlü hollow, en yakın uzaklığın 1,5 katından uzun köprüler boşluk sayılıyor; sınıflar 3,5 Å'luk kabuk imzasıyla. 26 hazır molekül (`ADSORBATES`), `Adsorbate::from_structure`, `adsorb`. Eklenen atomlar `adsorbate` sütunuyla işaretleniyor; site araması bunları her adımda (vakum, tepe, yüzey, hcp denetimi, kabuk) dışarıda bırakıyor.
+    - `build`: `space_group_sites` (yeni siteler girdideki atomlara izleniyor; etiket, sütun ve yer değiştirme oradan), `u_cartesian` ve `u_in_cell`. `cell::changed` artık U_aniso'yu yeni hücreye çeviriyor (önce aynen kopyalıyordu; süperhücrede zararsızdı, eğik matriste yanlıştı).
+  - **Simetri:** `standardized` her yeni atomu moyo'nun dönüşümüyle (önce ilkel hücre bulunduysa onunla birleşerek) girdideki atoma izliyor: etiketler korunuyor (bölünen siteler yeniden numaralanıyor), sütunlar geliyor, U_aniso dönüyor. `standard_outline`: Reduce önizlemesi için standart hücrenin girdinin çerçevesindeki kökeni ve kenarları (x_girdi = B (P x_std + p); B ilkel taban ya da birim matris).
+  - **Uygulama:**
+    - `ui::surfaces` (yeni): Slab ve Interface sekmeleri; kesim hkl'ye, önizleme SlabSpec'e (200.000 atoma kadar), eşleşmeler (film, seçenekler) ikilisine göre önbellekte. Yerinde Apply'dan sonra Miller alanı boşalıyor (slabın slabını önizlemesin diye) ve görünüm yeni yapıya oturuyor.
+    - `ui::adsorb` ve `app::surfaces` (yeni): Adsorb aracı, site işaretleri (top daire, bridge çubuk, fcc ve hcp ters yönlü üçgen, dörtlü hollow kare), sınıf renkleri ve gösterge, üzerine gelince rozet (atom kartı o sırada gizli), tıklayınca ekleme ve seçim; molekül paneli (hazır ya da sekmeden, bağlanan atom, yükseklik, dönüş, derinlik).
+    - *Select › Below Height*; Transform penceresinde beş sekme, Reduce önizlemesi (kutu, uzay grubu, atom sayısı), Apply'dan sonra sıfırlanan alanlar.
+    - Komut satırından açılan pencere artık düzenlenmiş yapıya oturuyor ve `--zoom`, `--along`, `--normal` ona uygulanıyor (önce görünüm düzenlemeden önceki yapıya göreydi, `--zoom` animasyonla eziliyordu). `--offscreen` düzenleme verilince uyarıyor.
+  - **Komut satırı:** `--slab`, `--layers`, `--thickness`, `--termination`, `--same-faces`, `--at-bottom`, `--fix-bottom`, `--vacuum`; `--interface`, `--interface-match`, `--interface-gap`, `--interface-strain`, `--max-area`, `--match-tolerance` (%); `--adsorb MOL[@SITE[:N]]`, `--adsorb-height`, `--adsorb-turn`; `--select-below`. Sonlanmalar, eşleşmeler ve site sınıfları yazdırılıyor. Örnek: `rutile.cif --slab 110 --layers 4 --fix-bottom 2 --supercell 3x2x1 --adsorb CO@top:3 --save-structure x.vasp` → 146 atom, 72 sabit, POSCAR `Ti O C O / 48 96 1 1`.
+  - **Ölçümler** (referans makine, zamanlama testleri tek başına):
+
+    | İş | Boyut | Süre |
+    |---|---|---|
+    | Slab üretimi (çekirdek) | 1.000.000 atom | ≈ 14 ms (hedef 0,5 s ✔) |
+    | ZSL araması, 400 Å² | grafen / hBN | 1,1–2,2 ms (hedef 50 ms ✔) |
+    | Site bulma ve sınıflama | 960 yüzey atomu | ≈ 15 ms (hedef 20 ms ✔; öbür zamanlama testleriyle aynı anda 21,9 ms) |
+    | hBN / grafen, %0,5 tolerans | 27 : 28 hücre, 110 atom | −%0,09 gerinim |
+
+  - **Testler:** toplam 413 test geçiyor (5b'de 381), 10 test `--ignored` ile (zamanlamalar). Yenileri: Miller yazımları, yönelimli hücrenin birim modülerliği ve bir aralık yükselmesi, hegzagonal bazal düzlem, rutil (110)'un üç düzlemi ve üç sonlanması, yön, ortalama ve stokiyometri, sıfır vakum, NaCl (111)'in polarlığı ve Same faces, fcc (111) ve Å kalınlığı, sütunlar ve sabit katmanlar, At bottom, geri alma, slabda dönen U_aniso; özdeş yüzler 1:1 (bir kez), grafen/hBN gerinimi, kare üstünde altıgen, yığın sırası, çakışan etiketler, dönme; fcc (111) ve (100) siteleri, yığın içinde yüzey yok, şablonların yönü, dosyadan molekül, Pt üstünde CO ve geri alma, eklenen moleküllerden sonra sitelerin değişmemesi, hollow yükseklikleri, rutil (110) siteleri; standart hücrelerde etiket, sütun ve U_aniso, büyük süperhücrenin ilkel hücre yoluyla izlenmesi, standart hücre çerçevesi; komut satırı. clippy ve rustfmt temiz.
+  - **Elle deneme (2026-12-07/08):** rutil üzerinde Slab sekmesi ((100) ve (110) hazır ayarları, sonlanmalar, 2× kopya, 2 katman sabit → 48 atomluk önizleme, 24 sabit, Apply, görünüm oturuyor); Adsorb aracı (48 site, 11 sınıf, rozet, tıklayınca CO, C–O 1,13 Å, seçili ve gizmo); Interface sekmesi (film listesi, aday tablosu, çerçeve); komut satırında TiO₂(110) + CO iş akışı, Same faces ve At bottom, hBN/grafen. Bulunan ve düzeltilenler:
+    - CO eklendikten sonra siteler molekülün üstünde aranıyordu (yalnız 2 site): `adsorbate` sütunu ve dışarıda bırakma.
+    - Yerinde Apply'dan sonra Slab sekmesi slabın slabını önizliyordu: Miller alanı boşalıyor, boş alanda kısa bir not.
+    - ZSL listesi 1:1'in n:n katlarıyla doluyordu: eşleme matrisiyle tekleme.
+    - Slab sonrası görünüm boş kalıyordu: yerinde slab ve heteroyapıdan sonra görünüm oturuyor.
+    - Site rozeti atom kartıyla üst üste biniyordu: site üzerindeyken kart gizli.
+    - Galeri görüntüsü için komut satırında süperhücreden sonra görünüm kırpılıyordu: yukarıdaki çerçeveleme düzeltmesi.
+  - **Karar değişiklikleri:**
+    - Yüzey derinliği varsayılanı 1 Å değil 1,5 Å: rutil (110)'da köprü O sırası Ti ve düzlemdeki O'nun 1 Å'dan fazla üstünde; Ti'ler de yüzey sayılsın diye (panelden ve `--adsorb` ile değişiyor).
+    - Komut satırında düzenlemeler sabit bir sırada değil, yazıldıkları sırayla uygulanıyor (5a–5b'deki gibi); örnekteki `--slab … --supercell 3x2x1` önce slabı, sonra düzlem içi kopyayı yapıyor.
+    - `adsorbate` sütunu planda yoktu (elle denemede bulunan hata yüzünden); yapıyla kaydediliyor (extXYZ'de sütun, projede yerel kayıtta).
+    - Dörtlü hollow ayrı bir tür oldu (kare yüzeylerde iki fcc/hcp üçgeni yerine).
+    - `--match-tolerance` (yüzde) ve `--offscreen` uyarısı eklendi.
+  - **Bilinen sınırlar:** §0.4'te [5c] diye işaretli (adsorpsiyon tek tek ve yalnız üst yüzde, 1.000 yüzey atomu sınırı; dipol yükseltgenme basamağı ister; heteroyapıda iki taraf da slab olmalı, yanal kayma taraması yok; düzenlemeler `--offscreen`'de uygulanmıyor).
+- **Onay (2026-12-08):** Faz 5c onaylandı; Faz 5 böylece tamamlandı. Yerelde commit edildi; GitHub'a gönderilmedi. Etiket ve sürüm yok.
 
 ### Faz 6 — Bilimsel analiz
 - Simetri paneli, kırınım (XRD/nötron/SAED + deneysel bindirme), Wulff morfolojisi, geometri/koordinasyon analizleri
-- egui_plot ile grafikler; grafiklerin SVG/PDF dışa aktarımı
+- Bader analizi (Faz 4c'den taşındı)
+- Grafikler (`egui_plot` ya da kendi çizimimiz; yeni bağımlılık sorulacak); grafiklerin SVG/PDF dışa aktarımı
 - **Bitiş kriteri:** XRD tepe konumları ve şiddetleri referans yazılımlarla (VESTA, pymatgen) eşleşiyor.
 
 ### Faz 7 — DFT çıktıları ve kuantum kimya
@@ -999,11 +1195,13 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
 
 ## 6. Kalite ve test stratejisi
 
-- **Birim ve gidiş-dönüş testleri:** Her format için okuma→yazma→okuma tutarlılığı
-- **Özellik tabanlı testler (proptest):** Simetri işlemleri, hücre dönüşümleri, koordinat çevrimleri
-- **Referans görüntü testleri:** Headless render, toleranslı piksel karşılaştırması
-- **Benchmark'lar (criterion):** §3.3'teki hedefler CI'da izlenir, performans gerilemesi yakalanır
-- **Test korpusu:** COD'dan CIF'ler ve gerçek DFT/kuantum kimya çıktı örnekleri
+- **Birim ve gidiş-dönüş testleri:** her format için okuma → yazma → okuma; düzenlemelerin bit bit geri alınması; proje gidiş-dönüşü ✔
+- **Özellik tabanlı testler (proptest):** rastgele kristaller bütün yapı formatlarından geçiyor, konveks gövde rastgele noktalarla sınanıyor ✔; simetri işlemleri ve hücre dönüşümleri için henüz yok (5b'de elle seçilmiş örneklerle sınandı)
+- **Referans karşılaştırması:** COD'dan 300 CIF, spglib sonuçlarıyla (uzay grubu, yörüngeler, Wyckoff) ✔
+- **GPU testleri:** headless render (WARP / lavapipe / gerçek GPU), piksel denetimi: derinlik, picking, şeffaflık, izoyüzey, kesit, hacim render ✔. `docs/images/` görüntüleriyle otomatik karşılaştırma yok (§0.4).
+- **Benchmark'lar:** criterion (`core`: bonds, demo_scene; `io`: formats), `--benchmark` ve `--offscreen` ile ölçümler, zamanlama testleri `--ignored` ile. CI yalnız kısa bir ekran dışı benchmark koşuyor; §3.3 hedeflerinde gerileme henüz otomatik yakalanmıyor (§0.4, Faz 10).
+- **Test korpusu:** COD'dan CIF'ler ✔; gerçek DFT ve kuantum kimya çıktıları henüz yok (Faz 4 açık maddesi, Faz 7)
+- **Elle deneme:** her fazın sonunda demo; 5a'dan beri arayüzde elle deneme listesi faz sonuçlarında
 
 ---
 
@@ -1043,5 +1241,17 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
    - 3D görünüm: Å cetvelleri, köşe göstergeleri (HUD), çerçeveli eksen pusulası.
    - Fontlar: egui'nin varsayılanları kalıyor (ek font indirilmedi).
    - Paneller: egui_dock sürükle-bırak yerleşimi korunuyor, yalnızca yeniden stillendirildi.
-   - Henüz arkası olmayan özellikler (belge sekmeleri, Ctrl K komut paleti, RENDER, ölçüm göstergesi) pasif gösteriliyor; ipuçları hangi fazda geleceklerini söylüyor.
+   - Henüz arkası olmayan özellikler (belge sekmeleri, Ctrl K komut paleti, RENDER, ölçüm göstergesi) pasif gösteriliyor; ipuçları hangi fazda geleceklerini söylüyor. (Ölçüm göstergesi 3a'da, belge sekmeleri 3b'de çalışır oldu; kalanlar §0.1'de.)
    - **Onay (2026-12-05):** Enstrüman görünümü onaylandı.
+6. ~~**Faz 5c — Yüzeyler**~~ ✔ Çözüldü (2026-12-07): bütün sorular önerilen seçeneklerle yanıtlandı, 5b'deki üç küçük iş de 5c'ye alındı; bkz. §5 "Faz 5c kararları".
+   - Arayüz: Transform penceresine dördüncü bir *Surface* sekmesi mi, ayrı bir pencere mi?
+   - Slab: kalınlık katman sayısı mı Å mı (ikisi birden?); sonlanma seçimi (bütün farklı kesimlerin listesi); simetrik ve stokiyometrik slab seçenekleri; vakumun yeri (ortada slab ya da altta); sonucun simetrisi (P1 mi, yeniden arama mı).
+   - Heteroyapı (ZSL): en büyük alan, gerinim toleransı (%) ve açı sınırları; hangi katmanın gerildiği; sonuç tek yapı mı (önerilecek), iki faz mı.
+   - Adsorpsiyon: yüzey atomlarının seçimi (en üstteki X Å ya da görünürlük), site türleri (top, bridge, hollow fcc/hcp).
+   - Hazır adsorbat listesi (ör. H, O, N, C, OH, H₂O, CO, CO₂, NO, NH₃, CH₄, O₂, H₂) ve açık sekmeden molekül alma; bağlanan atom, yükseklik, dönüş.
+   - Alt katmanları sabitleme: z eşiği mi, katman sayısı mı.
+   - 5b'den küçük işler 5c'ye mi (Reduce önizleme kutusu, Apply'dan sonra alanların sıfırlanması, standart hücrede sütunların korunması)?
+7. **Yol haritası** (5c onaylanınca sorulacak):
+   - 5b'nin GitHub'a gönderilmesi ve v0.2.0'ın zamanı (önerilen: Faz 5 bitince).
+   - Faz sırası: 6 (analiz) mı, 7 (DFT çıktıları ve kuantum kimya) mı önce? Gerçek VASP dosyaları 4'teki açık maddeyi ve 7'yi birlikte açıyor.
+   - §0.4'teki ertelenenlerden hangileri bir fazın içine alınsın, hangileri Faz 10'a kalsın.

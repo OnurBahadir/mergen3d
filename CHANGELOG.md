@@ -3,6 +3,84 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 5c: surfaces
+
+The last of three parts of Phase 5 (structure builder): slabs, interfaces and adsorption.
+
+### Slab
+- A **Slab** tab in the Transform window cuts the crystal along any plane (h k l), or
+  (h k i l) for hexagonal cells, from an oriented unit cell whose a′ and b′ lie in the plane
+  (found with integer arithmetic, so high-index planes work). The window gives the
+  interplanar spacing, the atoms per layer and the surface cell a′ b′ γ′.
+- Atoms within 0.1 Å along the normal form a plane; each cut that gives a different
+  sequence of planes is a termination, listed by its top and bottom planes ("O | O2Ti2") and
+  marked when the two faces match. A new plane starts on the first matching termination.
+- Thickness in layers or at least some Å; vacuum above; the slab centred or at the bottom
+  of the cell; **Same faces** trims planes off the top until it matches the bottom; a′ × b′
+  copies; the bottom N layers fixed for selective dynamics.
+- Before anything changes the window gives the atoms, layers, planes, thickness, vacuum,
+  area and the two faces, and warns when the slab is not stoichiometric or has a dipole
+  across it (from the sites' oxidation states). The slab is P1 with c along the normal and
+  a′ along x; its atoms stay grouped by their sites and per-atom columns come along. A
+  1,000,000-atom slab is cut in about 14 ms.
+
+### Interface
+- An **Interface** tab stacks the crystal of another tab (the film) on the open one (the
+  substrate), both by their a–b faces. Matching supercells (Zur–McGill) are searched up to a
+  largest area within length and angle tolerances in 1–2 ms; the table lists atoms, area,
+  the strain of a′ and b′, the change of angle, the film's twist and the cell counts,
+  smallest first. Supercells of a match already listed are left out, so hBN on graphene
+  lists 1 : 1 once rather than also as 4 : 4, 9 : 9 and so on.
+- The chosen match outlines the substrate cell in the 3D view. The strain goes to the film,
+  the substrate or both (meeting halfway); the gap and the vacuum are set in Å. The result
+  is one P1 structure: substrate, gap, film, vacuum.
+
+### Adsorption
+- An **Adsorb** edit tool marks the sites of a slab's top face: top, bridge, fcc and hcp
+  hollows (an atom of the next layer under the triangle makes it hcp) and four-fold hollows,
+  from a periodic Delaunay triangulation of the surface atoms. Sites with the same
+  surroundings form a class, one color each ("bridge O–Ti (2) ×24"); 960 surface atoms are
+  classified in about 15 ms.
+- Hovering a mark names its class; a click puts the molecule there, upright and raised by
+  covalent radii (or at a set height), turned about the normal if asked, and leaves it
+  selected for the gizmo. 26 ready molecules (H, O, N, C, OH, H₂O, O₂, H₂, N₂, CO, CO₂, NO,
+  NH₃, NH₂, NH, CH₄, CH₃, CH₂, CH, CH₃OH, OCH₃, OOH, COOH, CHO, HCOO, C₂H₄) or a molecule
+  open in another tab, bound through an atom chosen there.
+- Placed atoms are marked in a per-atom `adsorbate` column, saved with the structure, and the
+  site search leaves them out: the sites stay those of the bare surface as molecules are
+  added.
+- **Select → Below Height** selects the atoms lower than a height along the slab normal, so
+  the bottom of a slab can be fixed.
+
+### Transform window
+- Five tabs: Cell, Strain, Doping, Slab and Interface.
+- **Reduce** previews the standard cell as a box where it will lie, with the space group and
+  the atom count. Standard cells now keep site labels, per-atom columns and anisotropic
+  displacements: each new atom is traced back to the atom it comes from.
+- After **Apply** the fields go back to no change (1 × 1 × 1 copies, the identity matrix,
+  no strain), so a second Apply does not repeat the edit.
+
+### Fixes
+- Supercells and other new cells turn anisotropic displacement parameters (U11…U23, given
+  in the cell's axes) into the new cell instead of copying them unchanged.
+- A window opened with command-line edits frames the edited structure, and `--zoom`,
+  `--along` and `--normal` apply to it (a slab's `--normal 0,0,1` looks down on its face).
+
+### Command line
+- `--slab HKL` with `--layers`, `--thickness`, `--termination`, `--same-faces`,
+  `--at-bottom`, `--fix-bottom` and `--vacuum`; prints the terminations and the slab.
+- `--interface FILM` with `--interface-match`, `--interface-gap`,
+  `--interface-strain film|substrate|both`, `--max-area` and `--match-tolerance`; prints the
+  matches.
+- `--adsorb MOL[@SITE[:N]]` (a ready molecule or a structure file) with `--adsorb-height`
+  and `--adsorb-turn`; prints the site classes.
+- `--select-below HEIGHT`.
+- `--offscreen` warns that it draws the file as read when edits are given.
+
+### Development
+- 413 tests (32 more than Phase 5b), with ignored timing tests for the slab, the site
+  search and the lattice match.
+
 ## Unreleased — Phase 5b: cell operations and doping
 
 The second of three parts of Phase 5 (structure builder). Surfaces (5c) follow.

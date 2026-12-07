@@ -1,6 +1,6 @@
 //! Edit mode: its tools, the gizmo over the 3D view, Blender-style G and R
 //! transforms (axis locks, typed values, Ctrl snapping) and the panel of
-//! exact moves and turns.
+//! exact moves and turns. The Adsorb tool lives in [`super::adsorb`].
 
 use std::f32::consts::{PI, TAU};
 
@@ -12,6 +12,7 @@ use glam::{DVec3, Mat4, Vec3};
 use mergen3d_core::Element;
 use mergen3d_render::OrbitCamera;
 
+use super::adsorb::{self, AdsorbUi};
 use super::icons::Icon;
 use super::theme::{ACCENT, CHROME, LINE, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets::{self, Segment};
@@ -53,11 +54,12 @@ pub enum EditTool {
     Move,
     Turn,
     Add,
+    Adsorb,
 }
 
 impl EditTool {
-    pub const ALL: [EditTool; 4] =
-        [EditTool::Select, EditTool::Move, EditTool::Turn, EditTool::Add];
+    pub const ALL: [EditTool; 5] =
+        [EditTool::Select, EditTool::Move, EditTool::Turn, EditTool::Add, EditTool::Adsorb];
 
     pub fn icon(self) -> Icon {
         match self {
@@ -65,6 +67,7 @@ impl EditTool {
             EditTool::Move => Icon::Move,
             EditTool::Turn => Icon::Turn,
             EditTool::Add => Icon::AddAtom,
+            EditTool::Adsorb => Icon::Adsorb,
         }
     }
 
@@ -74,6 +77,7 @@ impl EditTool {
             EditTool::Move => "Move",
             EditTool::Turn => "Turn",
             EditTool::Add => "Add",
+            EditTool::Adsorb => "Adsorb",
         }
     }
 
@@ -85,6 +89,7 @@ impl EditTool {
             EditTool::Move => "G",
             EditTool::Turn => "R",
             EditTool::Add => "⇧A",
+            EditTool::Adsorb => "",
         }
     }
 
@@ -101,6 +106,9 @@ impl EditTool {
             }
             EditTool::Add => {
                 "Click an atom to bond a new one to it, or empty space to place one there · Shift+A picks the element"
+            }
+            EditTool::Adsorb => {
+                "Click a marked site to put the molecule there; it stays selected · drag the arrows, G or R to adjust it"
             }
         }
     }
@@ -389,6 +397,7 @@ pub struct EditUi {
     /// Drawn atoms fixed along any axis (Å), and along which; edit mode
     /// marks them.
     pub marks: Vec<(DVec3, [bool; 3])>,
+    pub adsorb: AdsorbUi,
 }
 
 /// What the periodic table's pick is for.
@@ -428,6 +437,7 @@ impl Default for EditUi {
             pending: None,
             fixed: [Some(false); 3],
             marks: Vec::new(),
+            adsorb: AdsorbUi::default(),
         }
     }
 }
@@ -734,7 +744,8 @@ fn grabbed(handles: &[Handle], p: Pos2) -> Option<(Kind, Lock)> {
 /// The gizmo the tool shows, if any.
 fn gizmo_kind(edit: &EditUi) -> Option<Kind> {
     match edit.tool {
-        EditTool::Move => Some(Kind::Move),
+        // The Adsorb tool moves what it put down.
+        EditTool::Move | EditTool::Adsorb => Some(Kind::Move),
         EditTool::Turn => Some(Kind::Turn),
         EditTool::Select | EditTool::Add => None,
     }
@@ -758,6 +769,7 @@ pub fn pointer(
         edit.hovered = None;
         return false;
     }
+    edit.adsorb.hovered = None;
     if let Some(kind) = edit.pending.take() {
         edit.start(kind);
     }
@@ -786,12 +798,23 @@ pub fn pointer(
         }
         return true;
     }
-    let Some((kind, center)) = gizmo_kind(edit).zip(edit.center).filter(|_| edit.count > 0) else {
-        edit.hovered = None;
+    let gizmo = gizmo_kind(edit).zip(edit.center).filter(|_| edit.count > 0);
+    let handles = gizmo.map(|(kind, center)| handles(edit, &projector, center, kind));
+    edit.hovered = hover.zip(handles.as_ref()).and_then(|(p, h)| grabbed(h, p));
+    // A click on a site's mark (not on the gizmo) puts the molecule there.
+    if edit.tool == EditTool::Adsorb && edit.hovered.is_none() {
+        edit.adsorb.hovered = hover.and_then(|p| edit.adsorb.site_at(&projector, p));
+        if let Some(site) = edit.adsorb.hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if response.clicked_by(PointerButton::Primary) {
+                state.actions.push(Action::Adsorb(site));
+                return true;
+            }
+        }
+    }
+    let Some(((_, center), handles)) = gizmo.zip(handles) else {
         return false;
     };
-    let handles = handles(edit, &projector, center, kind);
-    edit.hovered = hover.and_then(|p| grabbed(&handles, p));
     if response.drag_started_by(PointerButton::Primary)
         && let Some(origin) = ui.input(|i| i.pointer.press_origin())
         && let Some((kind, lock)) = grabbed(&handles, origin)
@@ -822,6 +845,10 @@ pub fn draw(painter: &Painter, ui: &Ui, state: &UiState, view: Rect) {
     paint_marks(painter, &projector, &edit.marks);
     let snap = ui.input(|i| i.modifiers.command);
     let top = view.center_top() + vec2(0.0, 12.0);
+    if edit.tool == EditTool::Adsorb && edit.drag.is_none() {
+        adsorb::draw(painter, &projector, &edit.adsorb);
+        adsorb::hint(painter, top + vec2(0.0, 28.0), &edit.adsorb);
+    }
     let Some(drag) = &edit.drag else {
         badge(painter, top, "EDIT MODE", ACCENT);
         if let Some((kind, center)) = gizmo_kind(edit).zip(edit.center).filter(|_| edit.count > 0) {
@@ -934,14 +961,26 @@ pub fn panel(ui: &mut Ui, state: &mut UiState, view: Rect) {
     if !state.edit.active {
         return;
     }
-    let size = vec2(300.0, if state.edit.space_group { 208.0 } else { 182.0 });
+    let adsorbing = state.edit.tool == EditTool::Adsorb;
+    let size = match (adsorbing, state.edit.space_group) {
+        (true, _) => vec2(320.0, state.edit.adsorb.panel_height()),
+        (false, true) => vec2(300.0, 208.0),
+        (false, false) => vec2(300.0, 182.0),
+    };
     let rect = Rect::from_min_size(view.left_bottom() + vec2(12.0, -34.0 - size.y), size);
     let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
     egui::Frame::new()
         .fill(CHROME.gamma_multiply(0.92))
         .stroke(Stroke::new(1.0, LINE))
         .inner_margin(egui::Margin::symmetric(10, 8))
-        .show(&mut child, |ui| panel_contents(ui, state));
+        .show(&mut child, |ui| {
+            if adsorbing {
+                ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                adsorb::panel_contents(ui, &mut state.edit.adsorb);
+            } else {
+                panel_contents(ui, state);
+            }
+        });
 }
 
 fn panel_contents(ui: &mut Ui, state: &mut UiState) {

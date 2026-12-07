@@ -1,6 +1,7 @@
 //! The Transform window's operations on the first phase's structure:
-//! changing, reducing and straining its cell, and doping it. Each is an
-//! edit of the history, or opens its result in a new tab.
+//! changing, reducing and straining its cell, doping it, cutting it into a
+//! slab and stacking a film on it. Each is an edit of the history, or opens
+//! its result in a new tab.
 
 use std::sync::Arc;
 
@@ -8,6 +9,8 @@ use mergen3d_core::build::BuildError;
 use mergen3d_core::cell::{self, CellChange};
 use mergen3d_core::doping;
 use mergen3d_core::edit::{Edit, ReplaceContents};
+use mergen3d_core::interface::{self, InterfaceSpec, Match};
+use mergen3d_core::surface::{self, SlabSpec, SurfaceError};
 use mergen3d_core::{Lattice, Structure};
 use mergen3d_symmetry::DEFAULT_SYMPREC;
 use mergen3d_symmetry::standard;
@@ -167,7 +170,40 @@ impl Running {
 
     /// Makes an edit of the Transform window: in place (undoable), or in a
     /// new tab named after it.
-    fn finish_transform(
+    /// Cuts the crystal into a slab along `hkl`.
+    pub(super) fn make_slab(&mut self, hkl: [i32; 3], spec: SlabSpec, new_tab: bool) {
+        let made = match surface::make_slab(&self.first_scene().structure, hkl, &spec) {
+            Ok((edit, _)) => Ok(edit),
+            Err(SurfaceError::Build(error)) => Err(error),
+            Err(error) => {
+                self.ui.status.message = format!("Cannot make the slab: {error}");
+                return;
+            }
+        };
+        self.finish_transform(made, Reselect::Nothing, new_tab);
+        // The slab is turned and taller than the crystal was.
+        if !new_tab {
+            self.ui.fit();
+        }
+    }
+
+    /// Stacks `film` on the crystal in the matched cells of `found`.
+    pub(super) fn make_interface(
+        &mut self,
+        film: &Structure,
+        found: &Match,
+        spec: InterfaceSpec,
+        new_tab: bool,
+    ) {
+        let substrate = self.first_scene().structure.clone();
+        let made = interface::make_interface(&substrate, film, found, &spec).map(|(edit, _)| edit);
+        self.finish_transform(made, Reselect::Nothing, new_tab);
+        if !new_tab {
+            self.ui.fit();
+        }
+    }
+
+    pub(super) fn finish_transform(
         &mut self,
         made: Result<Box<dyn Edit>, BuildError>,
         reselect: Reselect,

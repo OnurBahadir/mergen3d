@@ -305,6 +305,24 @@ impl Running {
         edit.space_group = build::has_space_group(structure);
         self.ui.data.set_structure(structure);
         self.ui.transform.set_structure(structure);
+        if self.ui.transform.wants_films() {
+            let films = self
+                .documents
+                .iter()
+                .enumerate()
+                .filter_map(|(i, document)| {
+                    // The tab shown is `None` here: it is the substrate.
+                    let d = document.as_ref()?;
+                    let film = &d.overlay.as_ref().map_or(&d.scene, |o| &o.first).structure;
+                    let name =
+                        self.ui.documents.get(i).map_or_else(String::new, |t| t.name.clone());
+                    film.lattice.is_some().then(|| (i, name, film.clone()))
+                })
+                .collect();
+            self.ui.transform.interface.set_films(films);
+        }
+        let structure = &structure.clone();
+        self.sync_adsorb_ui(structure);
         // Edit mode marks fixed atoms; found again when the drawing changes.
         let wanted = self.ui.edit.active.then_some(MarksFor {
             generation: self.generation,
@@ -865,6 +883,22 @@ impl Running {
                     self.apply_doping(doping, false);
                 }
                 EditArg::SortAtoms => self.sort_atoms(),
+                EditArg::Slab { hkl, spec, termination } => {
+                    if !self.cli_slab(hkl, spec, termination) {
+                        continue;
+                    }
+                }
+                EditArg::Interface { ref film, choice, options, spec } => {
+                    if !self.cli_interface(film, choice, &options, spec) {
+                        continue;
+                    }
+                }
+                EditArg::Adsorb { ref molecule, ref site, number, height, turn } => {
+                    if !self.cli_adsorb(molecule, site.as_deref(), number, height, turn) {
+                        continue;
+                    }
+                }
+                EditArg::SelectBelow(height) => self.select_below(height),
                 EditArg::SpaceGroup(ref text) => {
                     let parameters = self.first_scene().structure.lattice.map(|l| l.parameters());
                     match tables::declared_symmetry(text, parameters.as_ref()) {
@@ -877,6 +911,11 @@ impl Running {
                 }
             }
             println!("  edit: {}", self.ui.status.message);
+        }
+        // The window opens on the edited structure: a slab or supercell is
+        // framed whole, and --zoom applies to that.
+        if !args.edits.is_empty() {
+            self.ui.frame_scene();
         }
         if let Some(path) = &args.save_structure {
             let structure = &self.first_scene().structure;

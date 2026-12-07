@@ -107,6 +107,14 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     let info = ctx.adapter.get_info();
     tracing::info!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
 
+    // Without a file, --supercell is the size of the demo, not an edit.
+    let demo = args.open.is_none() && args.new.is_none();
+    if args.edits.iter().any(|e| !(demo && matches!(e, crate::cli::EditArg::Supercell(_)))) {
+        tracing::warn!(
+            "--offscreen draws the file as read; edits such as --slab or --adsorb apply in \
+             the window: save them with --save-structure and draw that file"
+        );
+    }
     let build = Instant::now();
     let mut scene = match &args.open {
         Some(path) => Scene::open(path)?,

@@ -439,15 +439,29 @@ pub fn with_space_group(
     structure: &Structure,
     symmetry: DeclaredSymmetry,
 ) -> Result<Structure, BuildError> {
+    Ok(space_group_sites(structure, symmetry)?.0)
+}
+
+/// [`with_space_group`], also giving for each new site the atom of
+/// `structure` it was made from, when the sites come from atoms (a P1
+/// structure whose sites only group atoms). Atoms of the result that land
+/// on atoms of `structure` take their per-atom columns; sites keep their
+/// group's label (numbered anew for groups named after their element, and
+/// where an old site splits) and displacements.
+pub fn space_group_sites(
+    structure: &Structure,
+    symmetry: DeclaredSymmetry,
+) -> Result<(Structure, Vec<Option<usize>>), BuildError> {
     let lattice = structure.lattice.ok_or(BuildError::NotCrystal)?;
-    let (sites, origin) = asymmetric_unit(structure, &lattice);
+    let (sites, origin, from_atoms) = asymmetric_unit(structure, &lattice);
     let mut base = structure.clone();
     base.symmetry = Some(symmetry);
     let ops = base.operations();
-    let mut kept = Vec::new();
+    let mut kept: Vec<Site> = Vec::new();
     let mut kept_origin = Vec::new();
+    let mut kept_atoms = Vec::new();
     let mut orbits: Vec<(Element, Vec<DVec3>)> = Vec::new();
-    for (site, from) in sites.into_iter().zip(origin) {
+    for ((site, from), atom) in sites.into_iter().zip(origin).zip(from_atoms) {
         let fract = site.fract.expect("the asymmetric unit has positions");
         let merges = orbits.iter().any(|(element, orbit)| {
             *element == site.element
@@ -459,26 +473,43 @@ pub fn with_space_group(
         orbits.push((site.element, site_images(&ops, fract, &lattice, ExpandOptions::default())));
         kept.push(site);
         kept_origin.push(from);
+        kept_atoms.push(atom);
     }
-    Ok(expanded(&base, kept, &kept_origin))
+    // A label two kept sites share (an old site split in two) is numbered anew.
+    let mut seen = std::collections::HashSet::new();
+    for i in 0..kept.len() {
+        if !seen.insert(kept[i].label.clone()) {
+            kept[i].label = next_label(&kept, kept[i].element);
+            seen.insert(kept[i].label.clone());
+        }
+    }
+    Ok((expanded(&base, kept, &kept_origin), kept_atoms))
 }
 
 /// The sites to expand a crystal from: its own if all have positions (each
-/// from itself), else one per atom at its place (none from an old site).
-fn asymmetric_unit(structure: &Structure, lattice: &Lattice) -> (Vec<Site>, Vec<Option<u32>>) {
+/// from itself), else one per atom at its place (none from an old site,
+/// each from its atom). A per-atom site takes its group's label, or a new
+/// number when the group is named after its element (as POSCAR's are).
+fn asymmetric_unit(
+    structure: &Structure,
+    lattice: &Lattice,
+) -> (Vec<Site>, Vec<Option<u32>>, Vec<Option<usize>>) {
     if lists_sites(structure) {
         let n = structure.sites.len() as u32;
-        return (structure.sites.clone(), (0..n).map(Some).collect());
+        return (structure.sites.clone(), (0..n).map(Some).collect(), vec![None; n as usize]);
     }
     let per_site = atoms_per_site(structure);
     let mut sites: Vec<Site> = Vec::with_capacity(structure.atoms.len());
     for atom in 0..structure.atoms.len() {
         let (element, occupancy, index) = structure.atoms.species(atom);
         let group = &structure.sites[index as usize];
+        let generic = group.label.is_empty() || group.label == element.symbol();
         let label = if per_site[index as usize].len() == 1 && !group.label.is_empty() {
             group.label.clone()
-        } else {
+        } else if generic {
             next_label(&sites, element)
+        } else {
+            group.label.clone()
         };
         let fract = lattice.to_fractional(structure.atoms.positions()[atom]).map(wrap);
         sites.push(Site {
@@ -486,12 +517,12 @@ fn asymmetric_unit(structure: &Structure, lattice: &Lattice) -> (Vec<Site>, Vec<
             element,
             occupancy: f64::from(occupancy),
             fract: Some(fract),
-            u_aniso: None,
             ..group.clone()
         });
     }
     let origin = vec![None; sites.len()];
-    (sites, origin)
+    let atoms = (0..sites.len()).map(Some).collect();
+    (sites, origin, atoms)
 }
 
 /// Replaces site `index` of a structure edited by its sites
@@ -652,6 +683,15 @@ fn generating<'a>(
 /// with displacements `u`: the Cartesian tensor turned, R U Rᵀ.
 fn turned_u(lattice: &Lattice, op: &SymOp, u: [f64; 6]) -> [f64; 6] {
     let a = lattice.matrix();
+    let rotation = a * op.rotation_matrix() * a.inverse();
+    let cartesian = u_cartesian(lattice, u);
+    u_in_cell(lattice, rotation * cartesian * rotation.transpose())
+}
+
+/// The Cartesian displacement tensor (Å²) of CIF's U11, U22, U33, U12,
+/// U13, U23 in `lattice`: A N U* N Aᵀ, N the reciprocal lengths.
+pub fn u_cartesian(lattice: &Lattice, u: [f64; 6]) -> DMat3 {
+    let a = lattice.matrix();
     let r = lattice.reciprocal();
     let n = DMat3::from_diagonal(DVec3::new(r.a().length(), r.b().length(), r.c().length()));
     let [u11, u22, u33, u12, u13, u23] = u;
@@ -660,11 +700,16 @@ fn turned_u(lattice: &Lattice, op: &SymOp, u: [f64; 6]) -> [f64; 6] {
         DVec3::new(u12, u22, u23),
         DVec3::new(u13, u23, u33),
     );
-    let cartesian = a * n * star * n * a.transpose();
-    let rotation = a * op.rotation_matrix() * a.inverse();
-    let turned = rotation * cartesian * rotation.transpose();
+    a * n * star * n * a.transpose()
+}
+
+/// CIF's U11, U22, U33, U12, U13, U23 in `lattice` of a Cartesian tensor.
+pub fn u_in_cell(lattice: &Lattice, cartesian: DMat3) -> [f64; 6] {
+    let a = lattice.matrix();
+    let r = lattice.reciprocal();
+    let n = DMat3::from_diagonal(DVec3::new(r.a().length(), r.b().length(), r.c().length()));
     let to_star = n.inverse() * a.inverse();
-    let s = to_star * turned * to_star.transpose();
+    let s = to_star * cartesian * to_star.transpose();
     [s.x_axis.x, s.y_axis.y, s.z_axis.z, s.y_axis.x, s.z_axis.x, s.z_axis.y]
 }
 
@@ -679,6 +724,11 @@ fn expanded(structure: &Structure, sites: Vec<Site>, origin: &[Option<u32>]) -> 
     let per_site = atoms_per_site(structure);
     let mut atoms = Atoms::with_capacity(structure.atoms.len());
     let mut rows: Vec<Option<usize>> = Vec::with_capacity(structure.atoms.len());
+    // Images of sites made from atoms take the columns of the atoms they
+    // land on.
+    let lookup = (!structure.columns.is_empty()
+        && sites.iter().zip(origin).any(|(s, o)| s.fract.is_some() && o.is_none()))
+    .then(|| AtomLookup::new(structure, &lattice));
     for (index, site) in sites.iter().enumerate() {
         let old: &[usize] = origin[index].map_or(&[], |o| &per_site[o as usize]);
         match site.fract {
@@ -688,7 +738,11 @@ fn expanded(structure: &Structure, sites: Vec<Site>, origin: &[Option<u32>]) -> 
                 {
                     let position = lattice.to_cartesian(image);
                     atoms.push(position, site.element, site.occupancy as f32, index as u32);
-                    rows.push(old.get(k).or(old.first()).copied());
+                    let row = match (&lookup, origin[index]) {
+                        (Some(lookup), None) => lookup.find(image, site.element),
+                        _ => old.get(k).or(old.first()).copied(),
+                    };
+                    rows.push(row);
                 }
             }
             None => {
@@ -711,6 +765,62 @@ fn expanded(structure: &Structure, sites: Vec<Site>, origin: &[Option<u32>]) -> 
         symmetry: structure.symmetry.clone(),
         columns: gather_columns(&structure.columns, &rows),
         info: structure.info.clone(),
+    }
+}
+
+/// Atoms of a crystal found by position (binned fractional coordinates).
+struct AtomLookup<'a> {
+    structure: &'a Structure,
+    lattice: Lattice,
+    bins: [i64; 3],
+    grid: std::collections::HashMap<[i64; 3], Vec<usize>>,
+}
+
+impl<'a> AtomLookup<'a> {
+    fn new(structure: &'a Structure, lattice: &Lattice) -> Self {
+        let bins = lattice.vectors().map(|v| ((v.length() / 1.0).floor() as i64).clamp(1, 1024));
+        let mut lookup =
+            Self { structure, lattice: *lattice, bins, grid: std::collections::HashMap::new() };
+        for (atom, &p) in structure.atoms.positions().iter().enumerate() {
+            let key = lookup.bin(lattice.to_fractional(p));
+            lookup.grid.entry(key).or_default().push(atom);
+        }
+        lookup
+    }
+
+    fn bin(&self, f: DVec3) -> [i64; 3] {
+        let f = f.to_array();
+        std::array::from_fn(|k| {
+            ((wrap(f[k]) * self.bins[k] as f64).floor() as i64).rem_euclid(self.bins[k])
+        })
+    }
+
+    /// The atom of `element` within [`MERGE_SITES`] of fractional `f`.
+    fn find(&self, f: DVec3, element: Element) -> Option<usize> {
+        let key = self.bin(f);
+        let mut best: Option<(f64, usize)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let cell = [
+                        (key[0] + dx).rem_euclid(self.bins[0]),
+                        (key[1] + dy).rem_euclid(self.bins[1]),
+                        (key[2] + dz).rem_euclid(self.bins[2]),
+                    ];
+                    for &atom in self.grid.get(&cell).into_iter().flatten() {
+                        if self.structure.atoms.elements()[atom] != element {
+                            continue;
+                        }
+                        let g = self.lattice.to_fractional(self.structure.atoms.positions()[atom]);
+                        let d = self.lattice.periodic_distance(f, g);
+                        if d < MERGE_SITES && best.is_none_or(|(b, _)| d < b) {
+                            best = Some((d, atom));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, atom)| atom)
     }
 }
 
@@ -815,7 +925,7 @@ pub fn next_label(sites: &[Site], element: Element) -> String {
 
 /// Per-atom columns for atoms taken from `rows` of the old ones (`None`:
 /// a new atom, with zeros, empty text, or free axes).
-pub(crate) fn gather_columns(columns: &[Column], rows: &[Option<usize>]) -> Vec<Column> {
+pub fn gather_columns(columns: &[Column], rows: &[Option<usize>]) -> Vec<Column> {
     columns
         .iter()
         .map(|column| {
