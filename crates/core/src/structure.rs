@@ -108,11 +108,41 @@ impl Atoms {
         &self.sites
     }
 
-    fn push(&mut self, position: DVec3, element: Element, occupancy: f32, site: u32) {
+    /// Appends an atom. Callers keep `site` a valid index into the
+    /// structure's sites ([`Structure::validate`] checks).
+    pub fn push(&mut self, position: DVec3, element: Element, occupancy: f32, site: u32) {
         self.positions.push(position);
         self.elements.push(element);
         self.occupancies.push(occupancy);
         self.sites.push(site);
+    }
+
+    /// Element, occupancy and site of atom `index`.
+    pub fn species(&self, index: usize) -> (Element, f32, u32) {
+        (self.elements[index], self.occupancies[index], self.sites[index])
+    }
+
+    /// Gives atom `index` another element, occupancy and site.
+    pub fn set_species(&mut self, index: usize, element: Element, occupancy: f32, site: u32) {
+        self.elements[index] = element;
+        self.occupancies[index] = occupancy;
+        self.sites[index] = site;
+    }
+
+    /// The atoms at `rows`, in that order.
+    pub fn gather(&self, rows: &[usize]) -> Atoms {
+        let mut atoms = Atoms::with_capacity(rows.len());
+        for &i in rows {
+            atoms.push(self.positions[i], self.elements[i], self.occupancies[i], self.sites[i]);
+        }
+        atoms
+    }
+
+    /// Renumbers sites: atom sites `s` become `map[s]`.
+    pub fn remap_sites(&mut self, map: &[u32]) {
+        for site in &mut self.sites {
+            *site = map[*site as usize];
+        }
     }
 }
 
@@ -274,19 +304,11 @@ impl Structure {
         let mut structure = Self::crystal(title, lattice);
         let ops =
             if symmetry.ops.is_empty() { vec![SymOp::IDENTITY] } else { symmetry.ops.clone() };
-        // P1 has no special positions: coordinates are taken as they are.
-        let p1 = ops.iter().all(SymOp::is_identity);
         for site in sites {
             let index = structure.sites.len() as u32;
             // Sites without a position carry no atoms but are kept.
             if let Some(fract) = site.fract {
-                let images = if p1 {
-                    vec![fract]
-                } else {
-                    let snapped = fract.map(|x| snap_fraction(x, options.snap_tolerance));
-                    orbit(&ops, snapped, &lattice, options.merge_tolerance)
-                };
-                for image in images {
+                for image in site_images(&ops, fract, &lattice, options) {
                     structure.atoms.push(
                         lattice.to_cartesian(image),
                         site.element,
@@ -299,6 +321,15 @@ impl Structure {
         }
         structure.symmetry = Some(symmetry);
         structure
+    }
+
+    /// The operations the atoms were expanded with; the identity alone if
+    /// none are declared.
+    pub fn operations(&self) -> Vec<SymOp> {
+        match &self.symmetry {
+            Some(symmetry) if !symmetry.ops.is_empty() => symmetry.ops.clone(),
+            _ => vec![SymOp::IDENTITY],
+        }
     }
 
     pub fn is_periodic(&self) -> bool {
@@ -423,6 +454,23 @@ impl Structure {
     pub fn column(&self, name: &str) -> Option<&Column> {
         self.columns.iter().find(|c| c.name == name)
     }
+}
+
+/// The fractional positions of a site's atoms in the cell: its images under
+/// `ops`, wrapped into the cell, images closer than the merge tolerance
+/// counted once. Positions near multiples of 1/12 snap onto them first.
+/// With only the identity (P1) the position is kept as given.
+pub fn site_images(
+    ops: &[SymOp],
+    fract: DVec3,
+    lattice: &Lattice,
+    options: ExpandOptions,
+) -> Vec<DVec3> {
+    if ops.iter().all(SymOp::is_identity) {
+        return vec![fract];
+    }
+    let snapped = fract.map(|x| snap_fraction(x, options.snap_tolerance));
+    orbit(ops, snapped, lattice, options.merge_tolerance)
 }
 
 /// Hill order: C, then H, then the rest alphabetically; without carbon,

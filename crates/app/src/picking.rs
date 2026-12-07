@@ -19,7 +19,7 @@ pub struct PickRouter {
 }
 
 /// What an answered readback means.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Routed {
     Click(ViewClick, Picked),
     Hover(Picked),
@@ -76,7 +76,7 @@ mod tests {
     use super::*;
 
     fn click(x: u32) -> ViewClick {
-        ViewClick { pixel: [x, 0], double: false, extend: false }
+        ViewClick { pixel: [x, 0], double: false, extend: false, point: None }
     }
 
     fn pick(request: u64, picked: Picked) -> Pick {

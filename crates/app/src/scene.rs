@@ -234,6 +234,112 @@ pub struct Scene {
     wyckoff: Vec<char>,
     /// Where each phase lies, for a scene of several.
     phases: Option<PhaseLayout>,
+    /// The structure was edited: it no longer matches its file.
+    pub edited: bool,
+}
+
+/// The volumetric data of a crystal whose cell changed from `old` to
+/// `new`: a grid spanning the old cell spans the new one (its values stay
+/// at the same fractional points); any other grid stays where it is.
+fn volume_following(volume: &Arc<Volume>, old: &Lattice, new: &Lattice) -> Arc<Volume> {
+    let cell = [old.a(), old.b(), old.c()];
+    let spans = volume
+        .edges
+        .iter()
+        .zip(cell)
+        .all(|(edge, axis)| (*edge - axis).length() <= 1e-6 * axis.length().max(1.0));
+    if !spans {
+        return volume.clone();
+    }
+    tracing::info!("the volumetric grid follows the new cell");
+    let mut moved = Volume::clone(volume);
+    moved.edges = [new.a(), new.b(), new.c()];
+    moved.origin = new.to_cartesian(old.to_fractional(volume.origin));
+    Arc::new(moved)
+}
+
+/// Added to a scene's meta text once its structure is edited.
+const EDITED_MARK: &str = " · edited";
+
+/// The meta text of a structure built here.
+const NEW_MARK: &str = "new";
+
+/// Smallest radius (Å) a structure built here is framed with.
+const NEW_VIEW_RADIUS: f32 = 5.0;
+
+/// How a scene is named: its tab title, the small text after it, its
+/// tooltip and the File fact.
+struct Label {
+    name: String,
+    meta: String,
+    tooltip: String,
+    file: Option<String>,
+}
+
+/// Searches the symmetry of a crystal not too large for it; the analysis,
+/// or why there is none.
+fn search_symmetry(
+    structure: &Structure,
+    warnings: &mut Vec<String>,
+) -> (Option<Analysis>, String) {
+    if !structure.is_periodic() {
+        (None, "A molecule has no space group.".to_owned())
+    } else if structure.atoms.len() > ANALYSIS_LIMIT {
+        let why = format!(
+            "{} atoms: symmetry was not searched (limit {})",
+            group_thousands(structure.atoms.len()),
+            group_thousands(ANALYSIS_LIMIT)
+        );
+        warnings.push(why.clone());
+        (None, why)
+    } else if structure.atoms.is_empty() {
+        (None, "The cell holds no atoms.".to_owned())
+    } else {
+        match analyze(structure, DEFAULT_SYMPREC) {
+            Ok(analysis) => (Some(analysis), String::new()),
+            Err(error) => {
+                warnings.push(error.to_string());
+                (None, format!("The search failed: {error}"))
+            }
+        }
+    }
+}
+
+/// What the panels show about `structure`.
+fn scene_info(
+    structure: &Structure,
+    analysis: Option<&Analysis>,
+    missing: String,
+    label: Label,
+    warnings: usize,
+) -> SceneInfo {
+    let mut facts = facts(structure, analysis, label.file);
+    if warnings > 0 {
+        facts.push(("Warnings", format!("{warnings} (see Log)")));
+    }
+    let rows = site_rows(structure, analysis);
+    let lattice = structure.lattice.map(|l| l.parameters());
+    SceneInfo {
+        name: label.name,
+        meta: label.meta,
+        tooltip: label.tooltip,
+        space_group: analysis.map(space_group_text).or_else(|| declared_text(structure)),
+        cell_readout: cell_readout(lattice.as_ref()),
+        lattice,
+        lattice_note: if lattice.is_some() { "unit cell" } else { "no cell" },
+        summary: summary(&facts, &rows, "sites"),
+        sites: rows,
+        facts,
+        demo_supercell: None,
+        symmetry: symmetry_info(
+            structure,
+            analysis,
+            Some(missing),
+            None,
+            declared_text(structure),
+            magnetic_group(structure),
+        ),
+    }
 }
 
 /// Orbit of an atom whose phase has no space group, among phases that do.
@@ -298,11 +404,23 @@ pub fn build(
     options: DisplayOptions,
 ) -> Built {
     let bonds = bonds.unwrap_or_else(|| find_scene_bonds(structure, &bond_settings));
-    let stats = pair_stats(structure, &bonds);
-    let display = display::build(structure, &bonds, &options);
-    let ligands = Ligands::find(structure, &bonds);
-    let elements: Vec<Element> = structure.composition().into_iter().map(|(e, _)| e).collect();
-    let coordination = polyhedra::coordination(structure, &ligands, &elements);
+    // The display model, the pair statistics and the ligands only read
+    // the bonds, so they are built side by side.
+    let (display, (stats, (ligands, coordination))) = rayon::join(
+        || display::build(structure, &bonds, &options),
+        || {
+            rayon::join(
+                || pair_stats(structure, &bonds),
+                || {
+                    let ligands = Ligands::find(structure, &bonds);
+                    let elements: Vec<Element> =
+                        structure.composition().into_iter().map(|(e, _)| e).collect();
+                    let coordination = polyhedra::coordination(structure, &ligands, &elements);
+                    (ligands, coordination)
+                },
+            )
+        },
+    );
     Built { bonds, bond_settings, stats, display, options, ligands, coordination }
 }
 
@@ -535,26 +653,7 @@ impl Scene {
         (format, compression): (Format, Compression),
         part: Option<(usize, usize)>,
     ) -> Self {
-        let (analysis, missing) = if !structure.is_periodic() {
-            (None, "A molecule has no space group.".to_owned())
-        } else if structure.atoms.len() > ANALYSIS_LIMIT {
-            let why = format!(
-                "{} atoms: symmetry was not searched (limit {})",
-                group_thousands(structure.atoms.len()),
-                group_thousands(ANALYSIS_LIMIT)
-            );
-            warnings.push(why.clone());
-            (None, why)
-        } else {
-            match analyze(&structure, DEFAULT_SYMPREC) {
-                Ok(analysis) => (Some(analysis), String::new()),
-                Err(error) => {
-                    warnings.push(error.to_string());
-                    (None, format!("The search failed: {error}"))
-                }
-            }
-        };
-
+        let (analysis, missing) = search_symmetry(&structure, &mut warnings);
         let name = path
             .file_name()
             .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -572,42 +671,81 @@ structure {i} of {n}: {}",
             );
         }
         let file = format!("{name} · {}{}", format.name(), compression_note(compression));
-        let mut facts = facts(&structure, analysis.as_ref(), Some(file));
-        if !warnings.is_empty() {
-            facts.push(("Warnings", format!("{} (see Log)", warnings.len())));
-        }
-        let rows = site_rows(&structure, analysis.as_ref());
-        let lattice = structure.lattice.map(|l| l.parameters());
-        let info = SceneInfo {
-            name,
-            meta,
-            tooltip,
-            space_group: analysis
-                .as_ref()
-                .map(space_group_text)
-                .or_else(|| declared_text(&structure)),
-            cell_readout: cell_readout(lattice.as_ref()),
-            lattice,
-            lattice_note: if lattice.is_some() { "unit cell" } else { "no cell" },
-            summary: summary(&facts, &rows, "sites"),
-            sites: rows,
-            facts,
-            demo_supercell: None,
-            symmetry: symmetry_info(
-                &structure,
-                analysis.as_ref(),
-                Some(missing),
-                None,
-                declared_text(&structure),
-                magnetic_group(&structure),
-            ),
-        };
+        let label = Label { name, meta, tooltip, file: Some(file) };
+        let info = scene_info(&structure, analysis.as_ref(), missing, label, warnings.len());
         let mut scene = Self::new(info, structure, Some(path.to_owned()), warnings);
         if let Some(analysis) = analysis
             && analysis.orbits.len() == scene.atom_count()
         {
             scene.orbits = analysis.orbits;
             scene.wyckoff = analysis.wyckoff;
+        }
+        scene
+    }
+
+    /// The scene of a structure built here rather than read from a file.
+    pub fn created(structure: Structure) -> Self {
+        let mut warnings = Vec::new();
+        let (analysis, missing) = search_symmetry(&structure, &mut warnings);
+        let kind = if structure.is_periodic() { "crystal" } else { "molecule" };
+        let label = Label {
+            name: structure.title.clone(),
+            meta: NEW_MARK.into(),
+            tooltip: format!("A new {kind}, built here"),
+            file: None,
+        };
+        let info = scene_info(&structure, analysis.as_ref(), missing, label, warnings.len());
+        let mut scene = Self::new(info, structure, None, warnings);
+        scene.edited = true;
+        scene
+    }
+
+    /// The scene of this scene's structure after an edit: the same file,
+    /// name, bond rules and boundary, its symmetry searched again. A
+    /// `quick` one, drawn while an edit follows the mouse, keeps the facts
+    /// and the symmetry found before.
+    pub fn edited(&self, structure: Structure, quick: bool) -> Scene {
+        let mut warnings = Vec::new();
+        let same_atoms = structure.atoms.len() == self.atom_count();
+        let (info, analysis) = if quick {
+            (self.info.clone(), None)
+        } else {
+            let (analysis, missing) = search_symmetry(&structure, &mut warnings);
+            // A structure built here stays `new` however it is edited.
+            let meta = match self.info.meta.trim_end_matches(EDITED_MARK) {
+                NEW_MARK => NEW_MARK.to_owned(),
+                meta => format!("{meta}{EDITED_MARK}"),
+            };
+            let label = Label {
+                name: self.info.name.clone(),
+                meta,
+                tooltip: self.info.tooltip.clone(),
+                file: self.info.facts.iter().find(|(k, _)| *k == "File").map(|f| f.1.clone()),
+            };
+            let info = scene_info(&structure, analysis.as_ref(), missing, label, 0);
+            (info, analysis)
+        };
+        let built = build(&structure, None, self.bond_settings.clone(), self.options);
+        let mut scene = Self::assemble(info, structure, self.path.clone(), warnings, built);
+        scene.block = self.block;
+        scene.bytes = self.bytes.clone();
+        scene.volume = match (&self.volume, self.structure.lattice, scene.structure.lattice) {
+            (Some(volume), Some(old), Some(new)) if old != new => {
+                Some(volume_following(volume, &old, &new))
+            }
+            _ => self.volume.clone(),
+        };
+        scene.edited = true;
+        match analysis {
+            Some(analysis) if analysis.orbits.len() == scene.atom_count() => {
+                scene.orbits = analysis.orbits;
+                scene.wyckoff = analysis.wyckoff;
+            }
+            None if quick && same_atoms => {
+                scene.orbits = self.orbits.clone();
+                scene.wyckoff = self.wyckoff.clone();
+            }
+            _ => {}
         }
         scene
     }
@@ -662,8 +800,20 @@ structure {i} of {n}: {}",
         // Files that list bonds (MOL/SDF, PDB CONECT) keep them; everything
         // else gets bonds from the distance rules.
         let built = build(&structure, None, BondSettings::default(), DisplayOptions::default());
+        Self::assemble(info, structure, path, warnings, built)
+    }
+
+    fn assemble(
+        info: SceneInfo,
+        structure: Structure,
+        path: Option<PathBuf>,
+        warnings: Vec<String>,
+        built: Built,
+    ) -> Self {
         let mut info = info;
-        info.facts.push(("Drawn", String::new()));
+        if !info.facts.iter().any(|(k, _)| *k == "Drawn") {
+            info.facts.push(("Drawn", String::new()));
+        }
         let elements: Vec<Element> = structure.composition().into_iter().map(|(e, _)| e).collect();
         let mut scene = Self {
             info,
@@ -687,6 +837,7 @@ structure {i} of {n}: {}",
             orbits: Vec::new(),
             wyckoff: Vec::new(),
             phases: None,
+            edited: false,
         };
         scene.apply(built);
         scene.displacements = displacements(&scene.structure);
@@ -817,6 +968,7 @@ structure {i} of {n}: {}",
             orbits,
             wyckoff,
             phases: Some(layout),
+            edited: first.edited,
         }
     }
 
@@ -899,11 +1051,13 @@ structure {i} of {n}: {}",
         self.center
     }
 
-    /// Bounding radius including the largest drawn atom.
+    /// Bounding radius including the largest drawn atom. A structure built
+    /// here is framed with room to grow around its first atoms.
     pub fn view_radius(&self, style: AtomStyle, palette: &Palette) -> f32 {
         let largest =
             self.elements.iter().map(|&e| style.radius(palette.radius(e))).fold(0.0, f32::max);
-        self.radius + largest
+        let radius = self.radius + largest;
+        if self.info.meta == NEW_MARK { radius.max(NEW_VIEW_RADIUS) } else { radius }
     }
 
     /// The scene in the renderer's layout, colored by `palette`. Sizes are
@@ -1119,10 +1273,11 @@ impl Scene {
             lines.push(format!("phase {}  ·  {}", k + 1, layout.layers[k].name));
         }
         if let Some(f) = self.fractional(drawn.atom, drawn.position) {
-            lines.push(format!("frac  {:>8.5} {:>8.5} {:>8.5}", f.x, f.y, f.z));
+            let f = f.to_array().map(|v| unsigned_zero(v, 5));
+            lines.push(format!("frac  {:>8.5} {:>8.5} {:>8.5}", f[0], f[1], f[2]));
         }
-        let p = drawn.position;
-        lines.push(format!("xyz   {:>8.4} {:>8.4} {:>8.4} Å", p.x, p.y, p.z));
+        let p = drawn.position.to_array().map(|v| unsigned_zero(v, 4));
+        lines.push(format!("xyz   {:>8.4} {:>8.4} {:>8.4} Å", p[0], p[1], p[2]));
         let occupancy: f32 = members.iter().map(|&a| atoms.occupancies()[a as usize]).sum();
         let mut site = format!("occ   {occupancy:.3}");
         let row = self.info.sites.get(atoms.sites()[drawn.atom as usize] as usize);
@@ -1204,10 +1359,13 @@ impl Scene {
         for &sphere in selected.iter().take(LISTED) {
             let Some(drawn) = self.display.spheres.get(sphere as usize) else { continue };
             let position = match self.fractional(drawn.atom, drawn.position) {
-                Some(f) => format!("{:>8.5} {:>8.5} {:>8.5}", f.x, f.y, f.z),
+                Some(f) => {
+                    let f = f.to_array().map(|v| unsigned_zero(v, 5));
+                    format!("{:>8.5} {:>8.5} {:>8.5}", f[0], f[1], f[2])
+                }
                 None => {
-                    let p = drawn.position;
-                    format!("{:>8.4} {:>8.4} {:>8.4} Å", p.x, p.y, p.z)
+                    let p = drawn.position.to_array().map(|v| unsigned_zero(v, 4));
+                    format!("{:>8.4} {:>8.4} {:>8.4} Å", p[0], p[1], p[2])
                 }
             };
             rows.push((self.sphere_label(sphere), position));
@@ -1587,6 +1745,12 @@ pub fn fraction(v: f64) -> String {
 }
 
 /// `1234567` → `"1,234,567"`.
+/// `value` to be printed with `decimals` decimals, made +0 if it would read
+/// as `-0.000…` (positions an operation or an edit left a hair below zero).
+pub fn unsigned_zero(value: f64, decimals: i32) -> f64 {
+    if value.abs() < 0.5 * 10_f64.powi(-decimals) { 0.0 } else { value }
+}
+
 pub fn group_thousands(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);

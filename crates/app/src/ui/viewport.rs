@@ -8,10 +8,11 @@ use egui::{
 use glam::Vec3;
 use mergen3d_render::{OrbitCamera, Projection};
 
+use super::edit::{self, AXIS_COLORS};
 use super::theme::{
     ACCENT, BG, CHROME, LINE, LINE_STRONG, MEASURE, TEXT, TEXT_MUTED, TEXT_STRONG, mono,
 };
-use super::{Action, Tool, UiState, ViewClick};
+use super::{Action, EditTool, Tool, UiState, ViewClick};
 use crate::scene::{AtomStyle, InfoCard, group_thousands};
 
 const ORBIT_RADIANS_PER_POINT: f32 = 0.008;
@@ -22,12 +23,6 @@ const LASSO_STEP: f32 = 3.0;
 
 /// Thickness of the rulers along the top and left edges.
 const RULER: f32 = 18.0;
-/// Axis colors of the compass (a, b, c).
-const AXIS_COLORS: [Color32; 3] = [
-    Color32::from_rgb(240, 119, 107),
-    Color32::from_rgb(139, 209, 124),
-    Color32::from_rgb(111, 168, 255),
-];
 
 pub fn show(ui: &mut Ui, state: &mut UiState) {
     let outer = ui.available_rect_before_wrap();
@@ -52,24 +47,31 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     let dragging = response.dragged();
     state.pointer_px = hover_pos.filter(|_| !dragging).map(|p| to_pixels(p).map(|v| v as u32));
     let extend = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+    // The Add tool places atoms on the plane through the selection.
+    let adding = state.edit.active && state.edit.tool == EditTool::Add;
+    let projector = edit::Projector::new(&state.camera, view);
+    let through = state.edit.center.unwrap_or(state.camera.target.as_dvec3());
     let click = |pos: egui::Pos2, double: bool| {
-        Action::Click(ViewClick { pixel: to_pixels(pos).map(|v| v as u32), double, extend })
+        let point = if adding { projector.on_plane(pos, through) } else { None };
+        Action::Click(ViewClick { pixel: to_pixels(pos).map(|v| v as u32), double, extend, point })
     };
-    if let Some(pos) = response.interact_pointer_pos().filter(|p| view.contains(*p)) {
+    // Edit mode's gizmo and transforms take the pointer first.
+    let editing = edit::pointer(ui, &response, state, view, hover_pos);
+    if let Some(pos) = response.interact_pointer_pos().filter(|p| view.contains(*p) && !editing) {
         if response.double_clicked() {
             state.actions.push(click(pos, true));
         } else if response.clicked() {
             state.actions.push(click(pos, false));
         }
     }
-    let picking =
-        matches!(state.tool, Tool::Select | Tool::Hide) || state.tool.measures().is_some();
+    let tool = state.mouse_tool();
+    let picking = matches!(tool, Tool::Select | Tool::Hide) || tool.measures().is_some();
     if picking && hover_pos.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     }
 
     // The select tool drags a box, or with Alt a lasso, instead of orbiting.
-    let boxing = state.tool == Tool::Select && response.dragged_by(PointerButton::Primary);
+    let boxing = tool == Tool::Select && response.dragged_by(PointerButton::Primary) && !editing;
     let alt = ui.input(|i| i.modifiers.alt);
     if boxing && (alt || state.drag_lasso.is_some()) && state.drag_box.is_none() {
         let lasso = state.drag_lasso.get_or_insert_with(Vec::new);
@@ -98,15 +100,15 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     }
 
     let drag = response.drag_delta();
-    if drag != egui::Vec2::ZERO && !boxing {
+    if drag != egui::Vec2::ZERO && !boxing && !editing {
         let primary = response.dragged_by(PointerButton::Primary);
         let pan = response.dragged_by(PointerButton::Secondary)
             || response.dragged_by(PointerButton::Middle)
-            || (primary && state.tool == Tool::Translate);
+            || (primary && tool == Tool::Translate);
         if pan {
             state.cancel_animation();
             state.camera.pan_pixels(drag.x, drag.y, view.height());
-        } else if primary && state.tool == Tool::Magnify {
+        } else if primary && tool == Tool::Magnify {
             state.cancel_animation();
             state.camera.zoom((drag.y * MAGNIFY_PER_POINT).exp());
         } else if primary {
@@ -127,6 +129,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     }
     draw_readouts(&painter, view, state);
     draw_compass(&painter, view, &state.camera, &state.axes);
+    edit::draw(&painter, ui, state, view);
     if let Some((a, b)) = state.drag_box {
         let rect = Rect::from_two_pos(a, b).intersect(view);
         painter.rect_filled(rect, 0.0, ACCENT.gamma_multiply(0.08));
@@ -151,6 +154,8 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     {
         draw_card(&painter, view, pos, card);
     }
+
+    edit::panel(ui, state, view);
 
     let notice = if state.drop_hover { Some("DROP TO OPEN") } else { state.busy.as_deref() };
     if let Some(text) = notice {

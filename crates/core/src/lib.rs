@@ -2,6 +2,7 @@
 //! structures, volumetric data and undoable edits. Has no GUI or GPU dependencies.
 
 pub mod bonds;
+pub mod build;
 pub mod demo;
 pub mod display;
 pub mod edit;

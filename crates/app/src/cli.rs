@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use mergen3d_core::ColorScheme;
 use mergen3d_core::demo::Cells;
+use mergen3d_core::{ColorScheme, Element};
 use mergen3d_render::Lighting;
 
 use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
@@ -120,9 +120,32 @@ OPTIONS:
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
-                          (the first --phase)
-                          or export;
-                          may be repeated
+                          (the first --phase), export, elements (the periodic table of
+                          edit mode's Add tool), data (Structure Data) or new (New
+                          Structure); may be repeated
+    --edit                Start in edit mode
+    --move <DX,DY,DZ>     Move the selected atoms (--select) by DX,DY,DZ Å; may be repeated
+    --turn <DEG:AXIS>     Turn the selected atoms by DEG degrees about x, y, z, a, b or c
+                          through their middle; these edits may be repeated and are made
+                          in order
+    --element <EL>        Make the selected atoms element EL
+    --delete              Delete the selected atoms
+    --add <EL@X,Y,Z>      Add an atom of element EL at fractional X,Y,Z (Å for a molecule);
+                          the new atoms become the selection
+    --cell <A,B,C,ALPHA,BETA,GAMMA>
+                          Give the crystal this cell (Å and degrees), its atoms keeping
+                          their fractional coordinates
+    --space-group <G>     Give the crystal space group G, a number or a symbol (14, P21/c,
+                          Fd-3m:1); its atoms are made again from its sites
+    --fix <AXES>          Fix the selected atoms along AXES (xyz, z, …) and free them along
+                          the others, or free them with none (selective dynamics)
+    --new <KIND>          Start with an empty crystal (a 5 Å cube in P1) or molecule
+                          instead of a file, in edit mode; build it with the edits above
+    --no-symmetry         Edits reduce a crystal to P1 and move atoms alone (by default
+                          equivalent atoms follow, keeping the space group)
+    --save-structure <PATH>
+                          Save the first structure, after the edits above, as CIF, POSCAR,
+                          XYZ, PDB, SDF or XSF (by the name) once the window opens
     --save-project <PATH> Save the first tab, as set up by the other options, as a project
                           (.mergen) once the window opens
     --window-shot <PATH>  After --benchmark, save the whole window (panels included) as PNG
@@ -198,6 +221,17 @@ pub struct Args {
     pub arithmetic: ArithArgs,
     pub integrals: IntegrateArgs,
     pub volume: VolumeArgs,
+    /// Start with an empty structure instead of a file: a crystal (a 5 Å
+    /// cube in P1) if true, else a molecule.
+    pub new: Option<bool>,
+    /// Start in edit mode.
+    pub edit: bool,
+    /// Moves and turns of the selected atoms, in order.
+    pub edits: Vec<EditArg>,
+    /// Edits keep the space group.
+    pub keep_symmetry: bool,
+    /// Save the first structure here once the window opens.
+    pub save_structure: Option<PathBuf>,
 }
 
 /// Volume rendering options; any of them turns it on.
@@ -318,7 +352,7 @@ impl Args {
 pub const TABS: [&str; 6] = ["output", "atoms", "summary", "symmetry", "map", "log"];
 
 /// Names `--show` accepts.
-pub const WINDOWS: [&str; 17] = [
+pub const WINDOWS: [&str; 20] = [
     "properties",
     "atoms",
     "bond-style",
@@ -336,6 +370,9 @@ pub const WINDOWS: [&str; 17] = [
     "orientation",
     "phase",
     "export",
+    "elements",
+    "data",
+    "new",
 ];
 
 impl Default for Args {
@@ -379,8 +416,41 @@ impl Default for Args {
             arithmetic: ArithArgs::default(),
             integrals: IntegrateArgs::default(),
             volume: VolumeArgs::default(),
+            new: None,
+            edit: false,
+            edits: Vec::new(),
+            keep_symmetry: true,
+            save_structure: None,
         }
     }
+}
+
+/// A move or turn of the selected atoms asked for at start.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditArg {
+    /// By a Cartesian shift (Å).
+    Move([f64; 3]),
+    /// By degrees about axis 0, 1 or 2: x, y, z, or a, b, c if `lattice`.
+    Turn {
+        degrees: f64,
+        axis: usize,
+        lattice: bool,
+    },
+    /// Make them this element.
+    Element(Element),
+    Delete,
+    /// Add an atom at fractional coordinates of a crystal (Å for a
+    /// molecule).
+    Add(Element, [f64; 3]),
+    /// Give the crystal this cell: a, b, c (Å), α, β, γ (°), its atoms
+    /// keeping their fractional coordinates.
+    Cell([f64; 6]),
+    /// Give the crystal this space group (a number or a symbol), its atoms
+    /// made again from its sites.
+    SpaceGroup(String),
+    /// Fix them along these axes and free them along the others
+    /// (selective dynamics).
+    Fix([bool; 3]),
 }
 
 #[derive(Debug, PartialEq)]
@@ -422,6 +492,67 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             }
             "--background" => parsed.background = Some(parse_hex_color(&value("--background")?)?),
             "--select" => parsed.select = Some(value("--select")?),
+            "--edit" => parsed.edit = true,
+            "--no-symmetry" => parsed.keep_symmetry = false,
+            "--move" => {
+                let text = value("--move")?;
+                let numbers: Vec<f64> = text
+                    .split(',')
+                    .map(|n| parse_number(n.trim(), "--move"))
+                    .collect::<Result<_>>()?;
+                let [x, y, z] = numbers[..] else {
+                    bail!("--move needs a shift DX,DY,DZ in Å, e.g. 0,0,0.5");
+                };
+                if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+                    bail!("--move: the shift must be finite");
+                }
+                parsed.edits.push(EditArg::Move([x, y, z]));
+            }
+            "--turn" => parsed.edits.push(parse_turn(&value("--turn")?)?),
+            "--delete" => parsed.edits.push(EditArg::Delete),
+            "--element" => {
+                let text = value("--element")?;
+                let element = Element::from_symbol(&text)
+                    .filter(|e| !e.is_dummy())
+                    .with_context(|| format!("--element: `{text}` is not an element"))?;
+                parsed.edits.push(EditArg::Element(element));
+            }
+            "--add" => parsed.edits.push(parse_add(&value("--add")?)?),
+            "--new" => {
+                parsed.new = Some(match value("--new")?.as_str() {
+                    "crystal" => true,
+                    "molecule" => false,
+                    other => bail!("--new: `{other}` is not crystal or molecule"),
+                });
+            }
+            "--cell" => {
+                let text = value("--cell")?;
+                let numbers: Vec<f64> = text
+                    .split(',')
+                    .map(|n| parse_number(n.trim(), "--cell"))
+                    .collect::<Result<_>>()?;
+                let Ok(cell) = <[f64; 6]>::try_from(numbers) else {
+                    bail!("--cell needs A,B,C,ALPHA,BETA,GAMMA, e.g. 5.64,5.64,5.64,90,90,90");
+                };
+                parsed.edits.push(EditArg::Cell(cell));
+            }
+            "--space-group" => parsed.edits.push(EditArg::SpaceGroup(value("--space-group")?)),
+            "--fix" => {
+                let text = value("--fix")?;
+                let mut axes = [false; 3];
+                if text != "none" {
+                    for c in text.chars() {
+                        let Some(axis) = "xyz".find(c.to_ascii_lowercase()) else {
+                            bail!("--fix needs axes such as xyz or z, or none (`{text}`)");
+                        };
+                        axes[axis] = true;
+                    }
+                }
+                parsed.edits.push(EditArg::Fix(axes));
+            }
+            "--save-structure" => {
+                parsed.save_structure = Some(PathBuf::from(value("--save-structure")?));
+            }
             "--tab" => {
                 let tab = value("--tab")?.to_lowercase();
                 if !TABS.contains(&tab.as_str()) {
@@ -682,6 +813,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             file => parsed.more.push(PathBuf::from(file)),
         }
     }
+    if parsed.new.is_some() && parsed.open.is_some() {
+        bail!("--new starts an empty structure: give no file with it");
+    }
     if parsed.screenshot.is_some()
         && parsed.benchmark_frames.is_none()
         && parsed.offscreen.is_none()
@@ -912,6 +1046,33 @@ fn parse_phase(text: &str) -> Result<PhaseArg> {
     Ok(PhaseArg { path: PathBuf::from(text), origin: [0.0; 3], style })
 }
 
+fn parse_add(text: &str) -> Result<EditArg> {
+    let usage = "--add needs EL@X,Y,Z, e.g. O@0.5,0.5,0";
+    let (symbol, at) = text.split_once('@').context(usage)?;
+    let element = Element::from_symbol(symbol)
+        .filter(|e| !e.is_dummy())
+        .with_context(|| format!("--add: `{symbol}` is not an element"))?;
+    let numbers: Vec<f64> =
+        at.split(',').map(|n| parse_number(n.trim(), "--add")).collect::<Result<_>>()?;
+    let [x, y, z] = numbers[..] else { bail!(usage) };
+    if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+        bail!("--add: the position must be finite");
+    }
+    Ok(EditArg::Add(element, [x, y, z]))
+}
+
+fn parse_turn(text: &str) -> Result<EditArg> {
+    let usage = "--turn needs DEG:AXIS, an angle and x, y, z, a, b or c, e.g. 90:z";
+    let (degrees, axis) = text.split_once(':').context(usage)?;
+    let degrees: f64 = parse_number(degrees.trim(), "--turn")?;
+    if !degrees.is_finite() {
+        bail!("--turn: the angle must be finite");
+    }
+    let names = ["x", "y", "z", "a", "b", "c"];
+    let index = names.iter().position(|n| n.eq_ignore_ascii_case(axis.trim())).context(usage)?;
+    Ok(EditArg::Turn { degrees, axis: index % 3, lattice: index >= 3 })
+}
+
 fn parse_style(name: &str) -> Result<AtomStyle> {
     AtomStyle::from_name(name)
         .with_context(|| format!("`{name}` is not ball, space, poly, wire or stick"))
@@ -920,6 +1081,79 @@ fn parse_style(name: &str) -> Result<AtomStyle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_parse_in_order() {
+        let Command::Run(args) = run(&[
+            "--edit",
+            "--select",
+            "O1",
+            "--move",
+            "0, 0,0.5",
+            "--turn",
+            "90:B",
+            "--no-symmetry",
+            "--save-structure",
+            "out.cif",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert!(args.edit && !args.keep_symmetry);
+        assert_eq!(
+            args.edits,
+            vec![
+                EditArg::Move([0.0, 0.0, 0.5]),
+                EditArg::Turn { degrees: 90.0, axis: 1, lattice: true }
+            ]
+        );
+        assert_eq!(args.save_structure.as_deref(), Some(std::path::Path::new("out.cif")));
+        assert!(run(&["--move", "1,2"]).is_err());
+        assert!(run(&["--turn", "90"]).is_err());
+        assert!(run(&["--turn", "90:w"]).is_err());
+        let Command::Run(args) =
+            run(&["--element", "fe", "--delete", "--add", "O@0.5,0.5,0"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(
+            args.edits,
+            vec![
+                EditArg::Element(Element::from_symbol("Fe").unwrap()),
+                EditArg::Delete,
+                EditArg::Add(Element::O, [0.5, 0.5, 0.0])
+            ]
+        );
+        assert!(run(&["--add", "Qq@0,0,0"]).is_err());
+        assert!(run(&["--element", "X"]).is_err());
+        let Command::Run(args) = run(&[
+            "--new",
+            "crystal",
+            "--cell",
+            "5.64,5.64,5.64,90,90,90",
+            "--space-group",
+            "Fm-3m",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.new, Some(true));
+        assert_eq!(
+            args.edits,
+            vec![
+                EditArg::Cell([5.64, 5.64, 5.64, 90.0, 90.0, 90.0]),
+                EditArg::SpaceGroup("Fm-3m".into())
+            ]
+        );
+        assert!(run(&["--cell", "1,2,3"]).is_err());
+        let Command::Run(args) = run(&["--fix", "xZ", "--fix", "none"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.edits, vec![EditArg::Fix([true, false, true]), EditArg::Fix([false; 3])]);
+        assert!(run(&["--fix", "w"]).is_err());
+        assert!(run(&["--new", "polymer"]).is_err());
+        assert!(run(&["--new", "molecule", "a.cif"]).is_err());
+    }
 
     fn run(args: &[&str]) -> Result<Command> {
         parse(args.iter().map(ToString::to_string))

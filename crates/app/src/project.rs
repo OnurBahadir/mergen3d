@@ -3,13 +3,15 @@
 //! (isosurfaces included), and of the files the phases came from, byte for
 //! byte, so a project opens on any machine: volumetric data travels in its
 //! CHGCAR, cube or XSF file, as does a second file the isosurfaces are
-//! colored by.
+//! colored by. A structure edited or built here travels as an exact record
+//! ([`crate::record`]) beside the file it came from.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
+use glam::DVec3;
 use mergen3d_core::demo::Cells;
 use mergen3d_core::display::{Boundary, Completion, DisplayOptions};
 use mergen3d_core::{BondRule, BondRules, Element, Quantity, Structure, Volume};
@@ -19,6 +21,7 @@ use serde_json::{Value, json};
 use crate::arithmetic::{self, DerivedField};
 use crate::isosurfaces::VolumeFile;
 use crate::phases::{Phase, PhaseSettings, Placement};
+use crate::record;
 use crate::scene::{self, AtomStyle, BondSettings, Scene};
 
 /// File name extension of projects.
@@ -27,8 +30,9 @@ pub const EXTENSION: &str = "mergen";
 const FORMAT: &str = "mergen3d-project";
 /// Version of `project.json` this build writes and reads in full: 2 adds
 /// isosurfaces and the file they are colored by; 3 slices, fields made by
-/// formulas (and their files) and volume rendering.
-pub const VERSION: u64 = 3;
+/// formulas (and their files) and volume rendering; 4 structures edited or
+/// built here, as exact records.
+pub const VERSION: u64 = 4;
 const SETTINGS: &str = "project.json";
 
 /// Whether `path` names a project file.
@@ -52,12 +56,19 @@ pub enum Source {
         /// The file's volumetric data, kept with `structure` if need be.
         volume: Option<Arc<Volume>>,
     },
+    /// Built here: there is only its record.
+    Built {
+        name: String,
+    },
 }
 
 impl Source {
     pub fn of(scene: &Scene) -> Self {
         match scene.info.demo_supercell {
             Some(cells) => Source::Demo(cells),
+            None if scene.path.is_none() && scene.bytes.is_none() => {
+                Source::Built { name: scene.info.name.clone() }
+            }
             None => Source::File {
                 name: scene.info.name.clone(),
                 path: scene.path.clone(),
@@ -70,10 +81,21 @@ impl Source {
     }
 }
 
+/// A structure edited or built here, as a project keeps it: exactly, and
+/// where its volumetric grid went (the grid follows a changed cell).
+#[derive(Clone, Debug)]
+pub struct Edited {
+    pub structure: Arc<Structure>,
+    /// The grid's corner and edges (Å).
+    pub grid: Option<(DVec3, [DVec3; 3])>,
+}
+
 /// A phase as a project keeps it.
 #[derive(Clone, Debug)]
 pub struct ProjectPhase {
     pub source: Source,
+    /// The structure as edited, if it no longer is its source's.
+    pub edited: Option<Edited>,
     pub options: DisplayOptions,
     pub bond_settings: BondSettings,
     /// The first phase's style is the view's, so its `style` is unused.
@@ -82,8 +104,14 @@ pub struct ProjectPhase {
 
 impl ProjectPhase {
     pub fn of(scene: &Scene, settings: PhaseSettings) -> Self {
+        let source = Source::of(scene);
+        let edited = (scene.edited || matches!(source, Source::Built { .. })).then(|| Edited {
+            structure: scene.structure.clone(),
+            grid: scene.volume.as_ref().map(|v| (v.origin, v.edges)),
+        });
         Self {
-            source: Source::of(scene),
+            source,
+            edited,
             options: scene.options,
             bond_settings: scene.bond_settings.clone(),
             settings,
@@ -135,8 +163,9 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut phases = Vec::new();
     for (k, phase) in project.phases.iter().enumerate() {
-        let source = match &phase.source {
+        let mut source = match &phase.source {
             Source::Demo(cells) => json!({ "demo": cells }),
+            Source::Built { name } => json!({ "name": name }),
             Source::File { name, path: original, block, bytes, structure, volume } => {
                 let kept = bytes
                     .as_deref()
@@ -144,6 +173,13 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
                     .or_else(|| original.as_ref().and_then(|p| std::fs::read(p).ok()));
                 let (file_name, data, block) = match kept {
                     Some(data) => (name.clone(), data, *block),
+                    // The record alone holds an edited structure.
+                    None if phase.edited.is_some() && volume.is_none() => {
+                        let original = original.as_ref().map(|p| p.display().to_string());
+                        let source = json!({ "name": name, "path": original });
+                        phases.push(phase_json(phase, with_record(source, k, phase, &mut files)));
+                        continue;
+                    }
                     None => {
                         // The file is gone: keep the structure (and its
                         // data) as shown.
@@ -166,14 +202,8 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
                 json!({ "file": entry, "path": original, "block": block })
             }
         };
-        phases.push(json!({
-            "source": source,
-            "boundary": boundary_json(&phase.options),
-            "bonds": bonds_json(&phase.bond_settings),
-            "visible": phase.settings.visible,
-            "style": phase.settings.style.name(),
-            "placement": placement_json(&phase.settings.placement),
-        }));
+        source = with_record(source, k, phase, &mut files);
+        phases.push(phase_json(phase, source));
     }
     let mut color_volume = Value::Null;
     if let Some(other) = &project.color_volume {
@@ -240,6 +270,37 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
     Ok(notes)
 }
 
+/// A phase's entry in `project.json`.
+fn phase_json(phase: &ProjectPhase, source: Value) -> Value {
+    json!({
+        "source": source,
+        "boundary": boundary_json(&phase.options),
+        "bonds": bonds_json(&phase.bond_settings),
+        "visible": phase.settings.visible,
+        "style": phase.settings.style.name(),
+        "placement": placement_json(&phase.settings.placement),
+    })
+}
+
+/// `source` naming the record of phase `k`'s edited structure, which joins
+/// `files`, and where its grid went.
+fn with_record(
+    mut source: Value,
+    k: usize,
+    phase: &ProjectPhase,
+    files: &mut Vec<(String, Vec<u8>)>,
+) -> Value {
+    let Some(edited) = &phase.edited else { return source };
+    let entry = format!("structures/{}/structure.json", k + 1);
+    files.push((entry.clone(), record::to_bytes(&edited.structure)));
+    source["edited"] = json!(entry);
+    if let Some((origin, edges)) = edited.grid {
+        let xyz = |v: DVec3| json!([v.x, v.y, v.z]);
+        source["grid"] = json!({ "origin": xyz(origin), "edges": edges.map(xyz) });
+    }
+    source
+}
+
 /// A file that can no longer be read, written again from what was read:
 /// its name in the project, its text and a note saying so.
 fn rewritten(
@@ -304,12 +365,32 @@ pub fn open(path: &Path) -> Result<Opened> {
     let mut scenes = Vec::with_capacity(saved.len());
     for (k, phase) in saved.iter().enumerate() {
         let source = &phase["source"];
+        let mut edited = match source["edited"].as_str() {
+            Some(entry) => {
+                let data = entries
+                    .iter()
+                    .find(|e| e.name == entry)
+                    .with_context(|| format!("{entry} is missing from the project"))?;
+                Some(record::from_bytes(&data.data).with_context(|| format!("in {entry}"))?)
+            }
+            None => None,
+        };
         let mut scene = match source.get("demo") {
             Some(cells) => {
                 let [a, b, c] = numbers::<3>(cells).context("a demo phase has no size")?;
                 let cells =
                     [a, b, c].map(|n| n.clamp(1.0, f64::from(crate::cli::MAX_SUPERCELL)) as u32);
                 Scene::demo(cells)
+            }
+            // Built here, or its file gone: the record alone.
+            None if source["file"].is_null() => {
+                let structure =
+                    edited.take().with_context(|| format!("phase {} names no file", k + 1))?;
+                let mut scene = Scene::created(structure);
+                if let Some(name) = source["name"].as_str() {
+                    name.clone_into(&mut scene.info.name);
+                }
+                scene
             }
             None => {
                 let entry = source["file"]
@@ -325,6 +406,17 @@ pub fn open(path: &Path) -> Result<Opened> {
                 Scene::from_bytes(Arc::from(data.data.as_slice()), &original, block)?
             }
         };
+        if let Some(structure) = edited {
+            scene = scene.edited(structure, false);
+            if let Some(volume) = &scene.volume
+                && let Some((origin, edges)) = grid_at(&source["grid"])
+                && (volume.origin, volume.edges) != (origin, edges)
+            {
+                let mut moved = Volume::clone(volume);
+                (moved.origin, moved.edges) = (origin, edges);
+                scene.volume = Some(Arc::new(moved));
+            }
+        }
         let options = read_boundary(&phase["boundary"], scene.options);
         let bond_settings = read_bonds(&phase["bonds"], &scene.bond_settings, &mut notes);
         if options != scene.options || bond_settings != scene.bond_settings {
@@ -368,6 +460,14 @@ pub fn open(path: &Path) -> Result<Opened> {
             notes,
         },
     })
+}
+
+/// A grid's corner and edges as `with_record` writes them.
+fn grid_at(value: &Value) -> Option<(DVec3, [DVec3; 3])> {
+    let vector = |v: &Value| numbers::<3>(v).map(DVec3::from);
+    let edges = value["edges"].as_array().filter(|e| e.len() == 3)?;
+    let edges = [vector(&edges[0])?, vector(&edges[1])?, vector(&edges[2])?];
+    Some((vector(&value["origin"])?, edges))
 }
 
 /// A second file's data the project keeps (to color isosurfaces by, or
@@ -708,6 +808,71 @@ mod tests {
             assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{a} vs {b}");
         }
         assert!(opened.rest.color_volume.is_none());
+    }
+
+    #[test]
+    fn edited_and_built_structures_travel_as_records() {
+        use mergen3d_core::build;
+        use mergen3d_core::{Lattice, LatticeParameters};
+
+        let dir = std::env::temp_dir().join(format!("mergen3d-project5-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chgcar = dir.join("CHGCAR");
+        std::fs::write(&chgcar, vasp_text(4, |i| i as f64)).unwrap();
+        let scene = Scene::open(&chgcar).unwrap();
+        let values = scene.volume.as_ref().unwrap().fields[0].values.clone();
+        // A longer cell (the grid follows it), and the atom fixed.
+        let mut structure = Structure::clone(&scene.structure);
+        let longer = LatticeParameters { c: 4.5, ..LatticeParameters::cubic(3.0) };
+        let longer = Lattice::from_parameters(longer).unwrap();
+        let mut edit = build::set_lattice(&structure, longer, true).unwrap();
+        edit.apply(&mut structure);
+        let mut edit = build::set_fixed(&structure, &[0], [Some(true); 3]).unwrap();
+        edit.apply(&mut structure);
+        let edited = scene.edited(structure.clone(), false);
+        let edges = edited.volume.as_ref().unwrap().edges;
+        assert_eq!(edges[2], DVec3::new(0.0, 0.0, 4.5));
+        // And a molecule built here.
+        let mut water = Structure::molecule("water");
+        let o = water.element_site(Element::O);
+        water.push_atom(DVec3::new(0.0, 0.0, 0.123_456_789_123), o);
+        let built = Scene::created(water.clone());
+        let project = Project {
+            phases: vec![
+                ProjectPhase::of(&edited, PhaseSettings::default()),
+                ProjectPhase::of(&built, PhaseSettings::default()),
+            ],
+            view: Value::Null,
+            color_volume: None,
+            operand_files: Vec::new(),
+            derived: Vec::new(),
+        };
+        let path = dir.join("edited.mergen");
+        assert!(write(&path, &project).unwrap().is_empty());
+        std::fs::remove_file(&chgcar).unwrap();
+        let entries = mergen3d_io::zip::read(&std::fs::read(&path).unwrap()).unwrap();
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "project.json",
+                "structures/1/CHGCAR",
+                "structures/1/structure.json",
+                "structures/2/structure.json"
+            ]
+        );
+        let opened = open(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(opened.rest.notes.is_empty(), "{:?}", opened.rest.notes);
+        let first = &opened.first;
+        assert_eq!(*first.structure, structure, "the edited structure, exactly");
+        assert!(first.edited && first.info.meta.ends_with("edited"));
+        let volume = first.volume.as_deref().unwrap();
+        assert_eq!(volume.edges, edges);
+        assert_eq!(volume.fields[0].values, values);
+        let phase = &opened.rest.phases[0].scene;
+        assert_eq!(*phase.structure, water);
+        assert_eq!(phase.info.name, "water");
     }
 
     #[test]

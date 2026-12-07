@@ -3,6 +3,69 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 5a: editing
+
+The first of three parts of Phase 5 (structure builder): the editing foundation. Cell
+operations and doping (5b) and surfaces (5c) follow.
+
+### Edit mode
+- **EDIT DATA** in the toolbar, or `Tab`, enters edit mode: the tool strip offers Select,
+  Move, Turn and Add, a gizmo (axis arrows, a free square, rings) sits on the selection,
+  and a panel takes exact shifts (Å or fractions of a, b, c), angles and new atoms.
+- Blender-style keys: `G` moves, `R` turns, `X` `Y` `Z` or `A` `B` `C` lock an axis, typed
+  digits give the value, `Ctrl` snaps to 0.1 Å, 1/24 of a lattice vector or 5°, `Enter` or
+  a click applies, `Esc` or a right click cancels.
+- While dragging, only atom positions change on the GPU (the whole scene is rebuilt live
+  for structures up to 5,000 atoms); bonds, polyhedra and symmetry follow on release.
+- `X` or `Delete` deletes, `Shift+D` duplicates and starts moving the copies, `E` changes
+  the element from a periodic table; the Add tool bonds a new atom to the atom clicked,
+  pointing away from all its neighbours (across the cell's faces too), or places one in the
+  plane through the selection.
+- **Keep symmetry** (on by default): an edit changes a site of the asymmetric unit and its
+  equivalent atoms follow, a site moved off a special position grows into more atoms; off,
+  the crystal is reduced to P1 and atoms change one by one.
+- Undo and redo for every edit (`Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`, and in the Edit menu
+  and toolbar with the edit's name), 200 steps per tab within 1 GiB.
+
+### Structure data and new structures
+- **Edit → Edit Data…** opens Structure Data: cell parameters (atoms keep their fractional
+  or Cartesian positions), the space group by number or Hermann–Mauguin symbol (atoms made
+  again from the sites) or **Reduce to P1**, and the site table (label, element, x, y, z,
+  occupancy, U_iso; atoms for molecules) edited row by row. Values that do not fit the
+  crystal system of the group are pointed out.
+- **File → New Structure…** (`Ctrl+N`) starts an empty crystal (cell and space group) or
+  molecule in a new tab, in edit mode.
+- A volumetric grid that spans the cell stretches with a new cell.
+
+### Selective dynamics
+- The panel's *Fix* row fixes the selected atoms along any of x, y, z, or frees them. Fixed
+  atoms are marked in the 3D view, the Atoms table gains a *Fixed* column, and POSCAR
+  files write the flags.
+
+### Projects
+- Edited and new structures are saved in the project as a native record (JSON, every
+  number read back exactly): atoms, sites, symmetry operations and per-atom columns, with
+  the box of a volumetric grid that followed a new cell. Unedited structures still travel
+  as their source files. Project version 4; older projects open as before.
+
+### Command line
+- `--edit`; edits of the atoms `--select` picks: `--move`, `--turn`, `--element`,
+  `--delete`, `--fix`; `--add`, `--cell`, `--space-group`, `--no-symmetry`,
+  `--new crystal|molecule` and `--save-structure`. `--show data` and `--show new` open
+  the windows.
+
+### Fixes and speed
+- CIF files no longer write `-0.000000` for coordinates an edit left a hair below zero, and
+  the hover card, the Output panel, the Atoms table and Structure Data no longer show `-0.00000`.
+- The display model of a scene is built faster: bonds already in order are used as they
+  are, boundary images and the bond graph are built side by side, neighbour completion
+  runs in parallel, and pair statistics and polyhedra ligands are found alongside the
+  display. Showing an edited 1,026,895-atom structure takes 0.33 s (0.50 s before); while
+  1,000 of its atoms are dragged, a frame takes about 7 ms.
+
+### Development
+- 354 tests (36 more than Phase 4).
+
 ## v0.2.0 (unreleased) — Phase 4: volumetric data
 
 Phases 4a (formats and isosurfaces), 4b (slices and 2D maps) and 4c (volume arithmetic,

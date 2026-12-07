@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı ve onaylandı (bkz. §5 Faz 4b sonuçları). Faz 4c (aritmetik, integraller, hacim render) tamamlandı ve onaylandı (bkz. §5 Faz 4c sonuçları); böylece Faz 4 tamam. Sırada Faz 5 (yapı oluşturucu). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-06
+> **Durum:** Faz 0 tamamlandı ve onaylandı (bkz. §5). Görsel kimlik (C · Enstrüman) uygulandı ve onaylandı (bkz. §9 madde 5). Faz 1 tamamlandı ve onaylandı (bkz. §5 Faz 1 sonuçları). Faz 2 tamamlandı ve onaylandı (bkz. §5 Faz 2 sonuçları). Faz 3a (sahnedeki gösterimler) tamamlandı ve onaylandı (bkz. §5 Faz 3a sonuçları). Faz 3b (paneller ve dosyalar) tamamlandı ve onaylandı (bkz. §5 Faz 3b sonuçları); böylece Faz 3 ve v0.1 tamam. Faz 4a (biçimler ve izoyüzeyler) tamamlandı ve onaylandı (bkz. §5 Faz 4a sonuçları). Faz 4b (kesitler ve 2D harita) tamamlandı ve onaylandı (bkz. §5 Faz 4b sonuçları). Faz 4c (aritmetik, integraller, hacim render) tamamlandı ve onaylandı (bkz. §5 Faz 4c sonuçları); böylece Faz 4 tamam. Faz 5 (yapı oluşturucu) üç parçaya bölündü; 5a (düzenleme temeli) tamamlandı ve onaylandı (bkz. §5 Faz 5a sonuçları); sıradaki 5b (hücre işlemleri ve katkılama). Sürümler artık her fazda değil, kullanıcı istediğinde yayımlanıyor; v0.2.0 henüz yayımlanmadı. · **Son güncelleme:** 2026-12-07
 >
 > Yapılanların ve yapılacakların kısa listesi §0'da.
 
@@ -90,18 +90,22 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Projede formüller (kaynak dosyalarıyla, açılışta yeniden hesaplanıyor), integral ve hacim render ayarları; komut satırı; Viridis renk skalası~~ ✔
 - ~~318 test; referans görüntüler, README, CHANGELOG~~ ✔
 
+**Faz 5a — Düzenleme temeli** (onay 2026-12-07; GitHub'a gönderildi, sürüm yok)
+- ~~Düzenleme modu (Tab ya da EDIT DATA): gizmo (eksen okları, serbest kare, halkalar), Blender kısayolları (G, R, X/Y/Z ya da a/b/c kilidi, sayı yazma, Ctrl ile yapışma), sayısal giriş paneli~~ ✔
+- ~~Atom ekle (periyodik tablo, tıklanan atoma bağlı ya da düzlemde), sil, çoğalt, element değiştir; Simetriyi koru anahtarı (site düzeyinde ya da P1'de)~~ ✔
+- ~~Geri al/yinele (200 adım, 1 GiB); Structure Data penceresi (hücre, uzay grubu, site tablosu); File › New ile boş kristal ya da molekül~~ ✔
+- ~~Selective dynamics düzenleyicisi: 3D işaretler, Atoms tablosunda Fixed sütunu, POSCAR'a yazma~~ ✔
+- ~~Düzenlenen yapı projede kayıpsız yerel kayıtla (proje sürümü 4); hücreyle birlikte giden hacim ızgarası~~ ✔
+- ~~1M atomda 1000 atom sürüklenirken kare 6,5–7,3 ms; bırakınca yeniden kurulum 0,50 s'den 0,31–0,33 s'ye indi; 354 test; README, CHANGELOG~~ ✔
+
 ### 0.2 Yapılacaklar
 
 **Faz 4 — Hacimsel veri** ← 4a, 4b ve 4c onaylandı (yukarıda); açık kalan tek madde:
 - *Bitiş:* 300³ CHGCAR 2 s'nin altında açılıyor ✔, izoyüzey kaydırıcısı gecikmesiz ✔; çıktılar VESTA ile karşılaştırılıyor (gerçek VASP dosyaları bulununca)
 
-**Faz 5 — Yapı oluşturucu** ← sıradaki; başlamadan önce kararlar konuşulacak
-- Dönüşüm gizmo'ları (taşı/döndür, eksen kilidi, yapışma); geri al/yinele arayüze açılıyor
-- Atom ekle/sil/değiştir, periyodik tablo seçici, boşluk, rastgele veya sıralı katkılama
-- Hücre işlemleri: açılan dosyalardan süperhücre ve dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim
-- Slab oluşturucu, heteroyapı (ZSL), adsorpsiyon siteleri ve molekül yerleştirme
-- Molekül oluşturucu: parça kütüphanesi, hidrojen ekleme, bağ dereceleri, UFF ile geometri düzeltme
-- Selective dynamics / atom sabitleme düzenleyicisi
+**Faz 5 — Yapı oluşturucu** ← 5a onaylandı (yukarıda); sıradaki 5b; üç parça, ara onaylı
+- *5b — Hücre işlemleri ve katkılama:* süperhücre ve dönüşüm matrisi, primitif/konvansiyonel/Niggli, gerinim; boşluk, rastgele ya da sıralı katkılama
+- *5c — Yüzeyler:* slab oluşturucu, heteroyapı (ZSL), adsorpsiyon siteleri; molekül yerleştirme küçük bir hazır adsorbat listesinden ve açık dosyalardan
 - *Bitiş:* TiO₂(110) slab → molekül adsorpsiyonu → alt katmanları sabitle → POSCAR, baştan sona arayüzde
 
 **Faz 6 — Bilimsel analiz**
@@ -115,6 +119,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 **Faz 7 — DFT çıktıları ve kuantum kimya**
 - vasprun.xml, OUTCAR, Quantum ESPRESSO, CASTEP, FHI-aims
 - Gaussian, ORCA, Molden; MO ve elektron yoğunluğunun GPU'da hesabı; IR/Raman spektrumları
+- Molekül oluşturucu (Faz 5'ten taşındı): parça kütüphanesi, hidrojen ekleme, bağ dereceleri, UFF ile geometri düzeltme
 - mmCIF, SHELX, VESTA `.vesta` içe aktarma
 - *Bitiş:* her format için örnek korpus ve testler; MO ızgaraları referans cube dosyalarıyla sayısal olarak eşleşiyor
 
@@ -820,8 +825,68 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
 - **Onay (2026-12-06):** Faz 4c onaylandı; Faz 4 tamam. 4c yerelde commit edildi; push, etiket ve sürüm yok (v0.2.0 kullanıcı isteyince yayımlanacak).
 
 ### Faz 5 — Yapı oluşturucu
-- §4.4'teki tüm özellikler: gizmo'lar, atom işlemleri, hücre işlemleri, slab/heteroyapı/adsorpsiyon, molekül oluşturucu, UFF, selective dynamics
+- §4.4'teki özellikler: gizmo'lar, atom işlemleri, hücre işlemleri, slab/heteroyapı/adsorpsiyon, selective dynamics. Molekül oluşturucu ve UFF Faz 7'ye taşındı.
 - **Bitiş kriteri:** Gerçekçi bir iş akışı arayüzde baştan sona yapılabiliyor (ör. TiO₂(110) slab → molekül adsorpsiyonu → alt katmanları sabitle → POSCAR).
+- **Kararlar (2026-12-06, Faz 4c onayından sonra):**
+  - *Kullanıcının kararları:*
+    - Faz üç parçada, ara onaylı: **5a** düzenleme temeli; **5b** hücre işlemleri ve katkılama; **5c** yüzeyler (slab, heteroyapı, adsorpsiyon).
+    - Molekül oluşturucu (parça kütüphanesi, hidrojen ekleme, bağ dereceleri, UFF) Faz 7'ye ertelendi. 5c'de adsorbatlar küçük bir hazır listeden ve açık dosyalardan geliyor.
+    - Simetrili kristalde *Simetriyi koru* anahtarı, varsayılan açık: düzenleme asimetrik birimdeki sitede yapılıyor, eşdeğer atomlar birlikte değişiyor (özel konumdan çıkan site çoğalıyor). Anahtar kapatılınca yapı P1'e iniyor, her atom ayrı düzenleniyor.
+    - Etkileşim: ekranda gizmo (eksen okları, döndürme halkaları) ve Blender kısayolları: G taşı, R döndür, X/Y/Z (ya da a/b/c) eksen kilidi, sayı yazarak tam değer, Ctrl ile yapışma; yanında sayısal giriş paneli.
+    - Ayrı düzenleme modu: Tab ya da EDIT DATA ile giriliyor. Modda gizmo görünüyor, düzenleme kısayolları çalışıyor, sol araç şeridi düzenleme araçlarına dönüyor; mod dışında yapı değişmiyor, mevcut kısayollar aynı kalıyor.
+  - *Benim kararlarım (5a):*
+    - Her değişiklik çekirdekteki `Edit` + `History` üzerinden (Faz 1'de hazırlandı); geri al/yinele sekme başına, 200 adım; Ctrl+Z, Ctrl+Shift+Z ve Ctrl+Y; Edit menüsünde "Undo Move 3 atoms" gibi. Yalnız yapı değişiklikleri geri alınıyor; görünüm ayarları değil.
+    - Simetri korunurken site değişince o sitenin yörüngesi yeniden açılıyor (CIF açılışındaki yolla); seçim düzenlenen sitelerin atomlarında kalıyor. P1'e inişte her atom kendi sitesi oluyor, etiketler korunuyor, simetri `P 1` oluyor; bu da geri alınabilir.
+    - Gizmo egui ile 3D görünümün üzerine çiziliyor (ekranda sabit boy, hep önde); eksenler Kartezyen, örgü (a, b, c) ya da görünüm. Ctrl ile adım 0,1 Å ya da 5°; örgü ekseninde 1/24 kesir. Sürükleme sırasında yalnız konumlar GPU'ya yazılıyor; bağlar ve polihedralar bırakınca yeniden kuruluyor.
+    - Kısayollar modda: G, R, X ya da Delete (sil), Shift+A (periyodik tablodan ekle), Shift+D (çoğalt), Esc ya da sağ tık iptal, Enter onay. Ekleme seçili atoma bağ uzunluğunda ya da imleçte, seçimin ağırlık merkezinden geçen ekran düzleminde; ayrıca kesirli/Kartezyen koordinatla sayısal.
+    - Structure Data penceresi (Edit › Edit Data…): hücre parametreleri (kesirli ya da Kartezyen konumları koruyarak), uzay grubu (numara ya da sembol; değişince yeniden açılıyor), site tablosu (etiket, element, x, y, z, doluluk, Uiso) hücre hücre düzenleniyor, satır ekle/sil. VESTA'nın penceresine benzemeyecek, Enstrüman görünümünde.
+    - File › New: molekül ya da kristal (a, b, c, α, β, γ ve uzay grubu), yeni sekmede boş yapı.
+    - Selective dynamics: seçili atomlar için x/y/z sabitleme; sabit atomlar 3D'de işaretleniyor, Atoms tablosunda sütun; POSCAR'a yazılıyor (sütun Faz 1'den beri okunup yazılıyor).
+    - Proje: düzenlenen faz kayıpsız yerel bir kayıtla gömülüyor. *(Uygulamada değişti: kayıt baştan sona JSON; sayılar serde_json'un `float_roundtrip` özelliğiyle bit bit aynı geri okunuyor, ZIP içinde deflate ile sıkıştırılıyor. İkili diziler gerekmedi; bkz. Faz 5a sonuçları.)* Düzenlenmemiş fazlar eskisi gibi kaynak dosyalarıyla. Geçmiş projeye yazılmıyor.
+    - Hacimsel verili sekmede atom düzenlemesi ızgarayı etkilemiyor; hücre değişirse ızgara kesirli olarak hücreyle birlikte gidiyor, Log'a not düşülüyor.
+    - Hedef: 1M atomluk sahnede 1000 atomu sürüklerken 60 FPS; bırakınca yeniden kurulum 1M atomda 0,3 s'nin altında.
+- **Faz 5a sonuçları (2026-12-07):**
+  - **Çekirdek** (`mergen3d-core`):
+    - `edit`: `History` uzunluk (200) ve bellek (1 GiB) sınırıyla; düzenlemeler `ReplaceContents` (hücre, siteler, atomlar, bağlar, simetri, sütunlar birlikte), `SetPositions`, `SetSpecies`, `SetColumn`, `SetLattice`, `TranslateAtoms`, `SetTitle`. Her biri üzerine yazdığını saklıyor, geri alma bit bit aynı.
+    - `build`: düzenleyicinin işlemleri: `move_atoms`/`place_atoms`, `add_atoms`, `delete_atoms`, `set_element`, `set_fixed`, `set_lattice`, `set_space_group`, `reduce_to_p1`, site tablosu için `set_site`, `append_site`, `remove_site`, `set_atom`. Simetri korunurken site değişiyor ve yörünge CIF açılışındaki yolla yeniden açılıyor (0,1 Å içindeki kopyalar birleşiyor); özel konumdan çıkan site çoğalıyor. Yeni etiketler `next_label` ile (O3, O4…).
+    - `display`: yeniden kurulum hızlandı: zaten sıralı bağlar kopyalanmıyor; sınır görüntüleri, komşuluk tablosu ve molekül bileşenleri (union–find, artık boyuta göre birleştiriyor) yan yana; komşu tamamlama HashSet'siz ve paralel; içerideki küreler zaten sıralıysa sıralama atlanıyor. Sahne kurulumunda çift istatistikleri ve polihedra ligandları gösterim modeliyle yan yana (`rayon::join`).
+  - **Simetri:** `tables::declared_symmetry` numaradan (standart ayar) ya da H-M sembolünden (`P21/c`, `Fd-3m:1`, `Pnma`) uzay grubunu işlemleriyle veriyor; `hm_name` ayarı (`:1`, `:2`, `:H`, `:R`) yazıyor.
+  - **Uygulama:**
+    - Düzenleme modu (`ui::edit`): sol şerit Select, Move, Turn, Add; gizmo egui ile çiziliyor (eksenler x y z ya da a b c); G/R kipleri eksen kilidi, yazılan değer, Ctrl yapışma, Enter ya da tık onay, Esc ya da sağ tık iptal. Panel: Keep symmetry, eksen takımı, Move, Turn, Add ve Fix satırları. Periyodik tablo Add ve element değiştirme için.
+    - Önizleme: 5000 atoma kadar sahne her adımda baştan kuruluyor (bağlar ve eşdeğer atomlar da izliyor); daha büyük yapılarda yalnız seçili küreler GPU'da kayıyor, bırakınca kuruluyor.
+    - `app::editing`: her işlem `perform_edit` → `History` → `show_edited`; seçim, gizli atomlar ve ölçümler atom numaraları korunuyorsa kalıyor. Hacimsel verili sekmede ızgara hücreyi kaplıyorsa yeni hücreyle birlikte gerilip Log'a not düşülüyor.
+    - Structure Data (`ui::data`): hücre (kesirli ya da Kartezyen konumları koruyarak), uzay grubu (numara ya da sembol, kristal sistemine uymayan hücre uyarısı), *Reduce to P1*, site ya da atom tablosu satır satır (+ Add, Apply, Cancel, Delete); sayılar virgülle ve kesirle (`1/3`) yazılabiliyor. New Structure: kristal (hücre, uzay grubu) ya da molekül, yeni sekmede, düzenleme modunda.
+    - Selective dynamics: `selective_dynamics` sütunu (x, y, z serbest mi); panelde x/y/z düğmeleri (karışıksa `x~`), All, Free; 3D'de uyarı renginde kare ve eksen harfleri (en çok 5000 işaret); Atoms tablosunda *Fixed* sütunu (`x · z`).
+    - Yerel kayıt (`app::record`): `mergen3d-structure` v1 JSON: başlık, hücre vektörleri, pbc, siteler (U_aniso dahil), atomlar, bağlar, simetri işlemleri, sütunlar, ek bilgiler; okurken doğrulanıyor.
+    - Proje sürümü 4: düzenlenmiş ya da yeni yapının fazında `"edited": "structures/k/structure.json"` ve gerekiyorsa `"grid"` (ızgaranın kutusu); kaynak dosyası olmayan yapı yalnız kayıtla (`Built`). Eski projeler açılıyor.
+  - **Komut satırı:** `--edit`, `--move`, `--turn`, `--element`, `--delete`, `--add`, `--fix`, `--cell`, `--space-group`, `--no-symmetry`, `--new crystal|molecule`, `--save-structure`; `--show data|new`. Örnek: `--new crystal --cell 5.64,5.64,5.64,90,90,90 --space-group Fm-3m --add Na@0,0,0 --add Cl@0.5,0.5,0.5` → Fm-3m, 8 atom, CIF'te 2 site.
+  - **Ölçümler** (referans makine, 1.026.895 atom, 205.379 Sr atomu 0,1 Å taşındı):
+
+    | Adım | Önce | Sonra |
+    |---|---|---|
+    | Bağ arama | 120 ms | 120 ms |
+    | Gösterim modeli + istatistik + ligandlar | 280 ms | 110 ms (yan yana) |
+    | GPU yükleme | 65 ms | 63 ms |
+    | Toplam (`show_edited`) | 500 ms | 330 ms |
+
+    Arayüzde elle: 1000 atom (Atoms tablosunda `#1-1000` → SELECT) gizmoyla sürüklenirken kare 6,5–7,3 ms (≈140 FPS; hedef 60 FPS ✔); bırakınca 310 ms.
+    Yeniden kurulum hedefi 0,3 s'ydi; 0,31–0,33 s'de kaldı. Kalanın çoğu bağ aramada; bir sonraki adım düzenlenen atomların çevresinde bağları yerel olarak yenilemek olur (5b'de ya da Faz 10'da).
+  - **Testler:** toplam 354 test geçiyor (Faz 4'te 318), 4 test `--ignored` ile. Yenileri: düzenlemelerin bit bit geri alınması ve bellek sınırı; simetri korunarak taşıma, özel konumdan çıkma, ekleme, silme, element değiştirme, P1'e iniş; hücre ve uzay grubu değiştirme, site satırları (boş kristale ekleme dahil); sabitleme açıklamaları ve sütunu; uzay grubu sembolleri; kayıt gidiş-dönüşü ve bozuk kayıtların reddi; düzenlenmiş ve yeni yapıların projede taşınması; Structure Data sayı okuma ve kristal sistemi kontrolü; gösterim modelinde kürelerin sırası; komut satırı. clippy ve rustfmt temiz.
+  - **Elle deneme (2026-12-07):** 3×3×3 SrTiO₃ ve sıfırdan rutil üzerinde: gizmo okları ve halkaları, G Z 1.5 Enter, R ve sağ tıkla iptal, Ctrl+Z/Ctrl+Y, Structure Data'da satır düzenleme (`1/24` kesri) ve site ekleme (Tab ile alanlar arası), New Structure (P42/mnm → Ti 2a, O 4f, 6 atom), Fix z işaretleri, X ile site silme, E ile element değiştirme (O1 → F1), Add aracı; 1M atomda sürükleme ve yeniden kurulum. Bulunan ve düzeltilenler:
+    - Gizmo yoğun sahnede aynı renkli bağların arasında kayboluyordu: çizgilerin altına koyu bir kenar eklendi.
+    - Add aracı yönü yalnız çizili bağlardan hesaplıyordu; hücre köşesindeki atomda yeni atom sınırın öbür yanındaki bir komşunun görüntüsünün üstüne düşüyordu (0,38 Å). Artık atomun bütün bağları (görüntüleriyle) sayılıyor; her yanı dolu atomda yön ekranın yukarısı.
+    - Bilgi kartı, Output, Atoms tablosu ve Structure Data `-0.00000` gösteriyordu: sıfıra yuvarlanan değerler işaretsiz yazılıyor.
+  - **Bilinen sınırlar:**
+    - Sürüklerken hücre sınırını geçen atom (yeniden kurulan önizlemede) öbür yüzdeki görüntüsüyle görünüyor; gizmo ise sürüklenen yerde kalıyor.
+    - Büyük yapılarda sürüklerken yalnız küreler kaydığı için seçili atomların bağları uzayarak çiziliyor; bırakınca düzeliyor.
+    - Bir süperhücre düzenlenince simetri bütün hücre için bulunuyor; Objects tablosunda site sütunu atom sayısını Wyckoff harfiyle yazıyor (`27a`) — süperhücre dosyası açıldığında da böyle (Faz 3'ten beri).
+- **Onay (2026-12-07):** Faz 5a onaylandı. Yerelde commit edildi ve 4a–4c commit'leriyle birlikte GitHub'a gönderildi (CI'da `actions/checkout` v5'e geçti); etiket ve sürüm yok (v0.2.0 kullanıcı isteyince yayımlanacak).
+    - Hücre parametreleri kristal sistemine zorlanmıyor, yalnız uyarılıyor.
+    - P1'e inişte etiketler korunuyor; anizotropik U'lu siteler kopya başına `etiket_k` olarak bölünüyor.
+    - Serbest biçimde (P1 değil, site listesi olmayan yapı) element değiştirmek U_iso'yu düşürüyor.
+    - Büyük bir P1 yapıda uzay grubu atamak O(n²) (yörüngeler birleştirilirken).
+    - Büyük yapılarda sürükleme sırasında sabitleme işaretleri atomları izlemiyor, bırakınca yerine geliyor.
+    - Bir metin alanı odaktayken Tab egui'de odağı taşıyor, düzenleme modunu değiştirmiyor.
 
 ### Faz 6 — Bilimsel analiz
 - Simetri paneli, kırınım (XRD/nötron/SAED + deneysel bindirme), Wulff morfolojisi, geometri/koordinasyon analizleri

@@ -2,7 +2,7 @@
 //! symbols as CIF files write them, and ITA numbers.
 
 use glam::DVec3;
-use mergen3d_core::{LatticeParameters, SymOp};
+use mergen3d_core::{DeclaredSymmetry, LatticeParameters, SymOp};
 use moyo::data::{HallSymbol, HallSymbolEntry, Setting, hall_symbol_entry};
 
 /// Number of Hall settings in the database.
@@ -68,6 +68,47 @@ pub fn find_hm(symbol: &str, lattice: Option<&LatticeParameters>) -> Option<Hall
         }
     }
     None
+}
+
+/// The space group a number (`14`) or a Hermann–Mauguin symbol (`P 21/c`,
+/// `Fd-3m:1`) names, with its operations: what setting a group on a
+/// structure takes. A number picks the standard setting.
+pub fn declared_symmetry(
+    text: &str,
+    lattice: Option<&LatticeParameters>,
+) -> Option<DeclaredSymmetry> {
+    let text = text.trim();
+    let entry = match text.parse::<u16>() {
+        Ok(number) => standard_entry(number)?,
+        Err(_) => find_hm(text, lattice)?,
+    };
+    Some(DeclaredSymmetry {
+        hm_symbol: Some(hm_name(&entry)),
+        hall_symbol: Some(entry.hall_symbol.to_owned()),
+        number: u16::try_from(entry.number).ok(),
+        ops: operations_for_hall(entry.hall_symbol)?,
+    })
+}
+
+/// How a setting is written: the short symbol, with its origin choice or
+/// axes after a colon (`F d -3 m:2`, `R -3 m:H`), or the full symbol where
+/// settings share a short one (`P 1 21/c 1`).
+pub fn hm_name(entry: &HallSymbolEntry) -> String {
+    let shared = || {
+        (1..=HALL_SETTINGS)
+            .filter_map(hall_symbol_entry)
+            .filter(|e| e.hm_short == entry.hm_short)
+            .nth(1)
+            .is_some()
+    };
+    let name = if matches!(entry.setting, "1" | "2" | "H" | "R") {
+        format!("{}:{}", entry.hm_short, entry.setting)
+    } else if shared() {
+        entry.hm_full.to_owned()
+    } else {
+        entry.hm_short.to_owned()
+    };
+    name.replace('_', "")
 }
 
 fn standard_entry(number: u16) -> Option<HallSymbolEntry> {
@@ -167,6 +208,27 @@ mod tests {
         }
         assert!(operations_for_number(0).is_none());
         assert!(operations_for_number(231).is_none());
+    }
+
+    #[test]
+    fn numbers_and_symbols_name_groups() {
+        let p21c = declared_symmetry("14", None).unwrap();
+        assert_eq!(p21c.number, Some(14));
+        assert_eq!(p21c.hm_symbol.as_deref(), Some("P 1 21/c 1"));
+        assert_eq!(p21c.ops.len(), 4);
+        let again = declared_symmetry(p21c.hm_symbol.as_deref().unwrap(), None).unwrap();
+        assert_eq!(again.hall_symbol, p21c.hall_symbol);
+        let diamond = declared_symmetry("Fd-3m:1", None).unwrap();
+        assert_eq!(diamond.hm_symbol.as_deref(), Some("F d -3 m:1"));
+        assert_eq!(diamond.ops.len(), 192);
+        assert_eq!(
+            declared_symmetry(" Pnma ", None).unwrap().hm_symbol.as_deref(),
+            Some("P n m a")
+        );
+        assert_eq!(declared_symmetry("1", None).unwrap().hm_symbol.as_deref(), Some("P 1"));
+        assert!(declared_symmetry("231", None).is_none());
+        assert!(declared_symmetry("Q 9", None).is_none());
+        assert!(declared_symmetry("", None).is_none());
     }
 
     #[test]

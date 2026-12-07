@@ -3,6 +3,8 @@
 //! Output, 2D map, Log). The panel arrangement follows VESTA; the styling is our own.
 
 mod atoms;
+mod data;
+mod edit;
 mod icons;
 mod map;
 mod panels;
@@ -30,6 +32,10 @@ use theme::{
     ACCENT, BG, CHROME, LINE, LINE_SOFT, MEASURE, TEXT, TEXT_DISABLED, TEXT_MUTED, TEXT_STRONG,
 };
 use widgets::Segment;
+
+pub use data::{DataRow, DataUi, NewStructure};
+pub use edit::EditUi;
+pub use edit::{EditTool, Kind as EditKind};
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -187,6 +193,53 @@ pub enum Action {
     SaveProjectAs,
     /// Build the SrTiO3 demo with these unit cells along a, b and c.
     BuildDemo(Cells),
+    /// Undo the last edit of the structure.
+    Undo,
+    /// Do the last undone edit again.
+    Redo,
+    /// Show the selected atoms moved or turned, before the edit is made.
+    EditPreview(crate::editor::Transform),
+    /// Make the edit previewed.
+    EditCommit,
+    /// Put back the atoms a preview moved.
+    EditCancel,
+    /// Move or turn the selected atoms.
+    EditTransform(crate::editor::Transform),
+    /// Delete the selected atoms.
+    DeleteAtoms,
+    /// Copy the selected atoms in place, then move the copies.
+    DuplicateAtoms,
+    /// Make the selected atoms this element.
+    SetElement(Element),
+    /// Add an atom of the element at a Cartesian position (Å).
+    AddAtom {
+        element: Element,
+        at: glam::DVec3,
+    },
+    /// Give the structure edited this cell, its atoms keeping their
+    /// fractional coordinates or else their Cartesian positions.
+    SetCell {
+        parameters: mergen3d_core::LatticeParameters,
+        keep_fractional: bool,
+    },
+    /// Give the structure edited this space group, its atoms made again
+    /// from its sites.
+    SetSpaceGroup(mergen3d_core::DeclaredSymmetry),
+    /// Reduce the structure edited to P1, keeping every atom.
+    ReduceToP1,
+    /// Set row `index` of the Structure Data table (a site, or an atom),
+    /// or add one if `None`.
+    SetDataRow {
+        index: Option<usize>,
+        row: DataRow,
+    },
+    /// Delete row `index` of the Structure Data table.
+    DeleteDataRow(usize),
+    /// Fix the selected atoms along the axes that are `Some(true)`, free
+    /// them along those that are `Some(false)` (selective dynamics).
+    SetFixed([Option<bool>; 3]),
+    /// Open an empty structure in a new tab.
+    NewStructure(NewStructure),
     StyleChanged,
     /// Ask for a file name, then render the image the Export Image window
     /// describes.
@@ -351,12 +404,15 @@ impl Default for Ellipsoids {
 }
 
 /// A click in the 3D view, at a physical pixel from its top left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewClick {
     pub pixel: [u32; 2],
     pub double: bool,
     /// Shift or Ctrl held: add to the selection instead of replacing it.
     pub extend: bool,
+    /// For edit mode's Add tool: where the click falls on the plane through
+    /// the selection's middle (else the view's target) facing the view, Å.
+    pub point: Option<glam::DVec3>,
 }
 
 /// Which atoms carry text labels.
@@ -726,6 +782,10 @@ pub struct UiState {
     now: f64,
     /// Compass axes: unit vectors and names (a b c, or x y z).
     axes: [(Vec3, &'static str); 3],
+    /// Editing: undo, redo and how edits treat symmetry.
+    pub edit: EditUi,
+    /// The Structure Data and New Structure windows.
+    pub data: DataUi,
 }
 
 impl UiState {
@@ -815,6 +875,8 @@ impl UiState {
             pixels_per_point: 1.0,
             now: 0.0,
             axes: CARTESIAN_AXES,
+            edit: EditUi::default(),
+            data: DataUi::default(),
             export: ExportOptions { width: 0, height: 0, ..ExportOptions::default() },
             export_locked: true,
             export_progress: None,
@@ -962,6 +1024,9 @@ impl UiState {
             "volume" => w.volume_render = true,
             "measurements" => w.measurements = true,
             "orientation" => w.orientation = true,
+            "elements" => self.edit.table = Some(edit::TableFor::Add),
+            "data" => self.data.open = true,
+            "new" => self.data.new.open = true,
             // The first phase over the first structure, once there is one.
             "phase" => {
                 w.phase = Some(1);
@@ -984,8 +1049,26 @@ impl UiState {
         self.tool = tool;
     }
 
+    /// What a mouse drag or click in the 3D view does: the view tool, or
+    /// in edit mode what its tool does besides editing.
+    pub fn mouse_tool(&self) -> Tool {
+        match (self.edit.active, self.edit.tool) {
+            (false, _) => self.tool,
+            (true, EditTool::Select) => Tool::Select,
+            (true, EditTool::Move | EditTool::Turn | EditTool::Add) => Tool::Rotate,
+        }
+    }
+
+    /// The tool named in the status bar.
+    fn tool_name(&self) -> &'static str {
+        if self.edit.active { self.edit.tool.name() } else { self.tool.name() }
+    }
+
     /// The status line hint: the tool's, or how far a measurement got.
     fn tool_hint(&self) -> String {
+        if self.edit.active {
+            return self.edit.tool.hint().to_owned();
+        }
         match self.tool.measures() {
             Some(kind) if !self.picks.is_empty() => format!(
                 "{}: {} of {} atoms picked · click empty space or Esc to start over",
@@ -1250,6 +1333,9 @@ fn handle_shortcuts(ctx: &egui::Context, state: &mut UiState, now: f64) {
         if input.consume_key(Modifiers::COMMAND, Key::O) {
             state.actions.push(Action::OpenDialog);
         }
+        if input.consume_key(Modifiers::COMMAND, Key::N) {
+            state.data.new.open = true;
+        }
         if input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
             state.actions.push(Action::SaveAsDialog);
         }
@@ -1273,6 +1359,19 @@ fn handle_shortcuts(ctx: &egui::Context, state: &mut UiState, now: f64) {
                 state.actions.push(Action::CloseDocument(active));
             }
         }
+        // Ctrl+Shift+Z before Ctrl+Z, which would take it too.
+        if input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+            || input.consume_key(Modifiers::COMMAND, Key::Y)
+        {
+            state.actions.push(Action::Redo);
+        }
+        if input.consume_key(Modifiers::COMMAND, Key::Z) {
+            state.actions.push(Action::Undo);
+        }
+        // A move or turn under way takes the other keys.
+        if edit::keys(input, state) {
+            return;
+        }
         let commands = [
             (Modifiers::COMMAND, Key::A, Action::SelectAll),
             (Modifiers::NONE, Key::Escape, Action::SelectNone),
@@ -1285,7 +1384,9 @@ fn handle_shortcuts(ctx: &egui::Context, state: &mut UiState, now: f64) {
                 state.actions.push(action);
             }
         }
-        for tool in Tool::ALL.into_iter().filter(|t| t.available()) {
+        // Edit mode has its own keys for these letters.
+        let viewing = !state.edit.active;
+        for tool in Tool::ALL.into_iter().filter(|t| t.available() && viewing) {
             if input.consume_key(Modifiers::NONE, tool.key()) {
                 state.set_tool(tool);
             }
@@ -1396,10 +1497,25 @@ fn menu_bar(ui: &mut Ui, state: &mut UiState, now: f64) {
     });
 }
 
+/// Undo and Redo, named after what they would do.
+fn undo_redo_items(ui: &mut Ui, state: &mut UiState) {
+    let items = [
+        ("Undo", "Ctrl+Z", state.edit.undo.clone(), Action::Undo),
+        ("Redo", "Ctrl+Y", state.edit.redo.clone(), Action::Redo),
+    ];
+    for (verb, shortcut, what, action) in items {
+        let label = what.as_deref().map_or_else(|| verb.to_owned(), |d| format!("{verb} {d}"));
+        if ui.add_enabled(what.is_some(), Button::new(label).shortcut_text(shortcut)).clicked() {
+            state.actions.push(action);
+        }
+    }
+}
+
 fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
     ui.menu_button("File", |ui| {
-        ui.add_enabled(false, Button::new("New Structure..."))
-            .on_disabled_hover_text("The structure builder arrives in Phase 5");
+        if ui.add(Button::new("New Structure...").shortcut_text("Ctrl+N")).clicked() {
+            state.data.new.open = true;
+        }
         if ui.add(Button::new("Open...").shortcut_text("Ctrl+O")).clicked() {
             state.actions.push(Action::OpenDialog);
         }
@@ -1434,8 +1550,7 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         }
     });
     ui.menu_button("Edit", |ui| {
-        ui.add_enabled(false, Button::new("Undo"));
-        ui.add_enabled(false, Button::new("Redo"));
+        undo_redo_items(ui, state);
         ui.separator();
         let items = [
             ("Select All", "Ctrl+A", Action::SelectAll),
@@ -1457,8 +1572,13 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         if ui.button("Bonds...").clicked() {
             state.windows.bonds = true;
         }
-        ui.add_enabled(false, Button::new("Edit Data..."))
-            .on_disabled_hover_text("Editing arrives with the builder in Phase 5");
+        if ui
+            .button("Edit Data...")
+            .on_hover_text("Cell, space group and sites as numbers")
+            .clicked()
+        {
+            state.data.open = true;
+        }
     });
     ui.menu_button("View", |ui| {
         projection_radios(ui, state);
@@ -1780,7 +1900,12 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
         ui.spacing_mut().item_spacing.x = 4.0;
         let size = 30.0;
         caption(ui, "File");
-        icons::button(ui, Icon::New, size, false, false).on_hover_text("New structure (Phase 5)");
+        if icons::button(ui, Icon::New, size, false, true)
+            .on_hover_text("New structure: an empty molecule or crystal (Ctrl+N)")
+            .clicked()
+        {
+            state.data.new.open = true;
+        }
         if icons::button(ui, Icon::Open, size, false, true)
             .on_hover_text("Open a structure file (Ctrl+O), or drop one on the window")
             .clicked()
@@ -1803,8 +1928,20 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
         }
         group_gap(ui);
         caption(ui, "Edit");
-        icons::button(ui, Icon::Undo, size, false, false).on_hover_text("Undo (Phase 5)");
-        icons::button(ui, Icon::Redo, size, false, false).on_hover_text("Redo (Phase 5)");
+        let undo = state.edit.undo.as_deref();
+        if icons::button(ui, Icon::Undo, size, false, undo.is_some())
+            .on_hover_text(undo.map_or("Nothing to undo".into(), |d| format!("Undo {d} (Ctrl+Z)")))
+            .clicked()
+        {
+            state.actions.push(Action::Undo);
+        }
+        let redo = state.edit.redo.as_deref();
+        if icons::button(ui, Icon::Redo, size, false, redo.is_some())
+            .on_hover_text(redo.map_or("Nothing to redo".into(), |d| format!("Redo {d} (Ctrl+Y)")))
+            .clicked()
+        {
+            state.actions.push(Action::Redo);
+        }
         group_gap(ui);
         caption(ui, "View");
         let axes = [Segment::new("a"), Segment::new("b"), Segment::new("c")];
@@ -1867,11 +2004,21 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
                             state.windows.orientation = true;
                         }
                     });
-                    ui.add_enabled(
-                        false,
-                        Button::new(theme::caps("Edit Data", 10.5, TEXT_DISABLED)),
-                    )
-                    .on_disabled_hover_text("Editing arrives with the builder in Phase 5");
+                    let color = if state.edit.active { ACCENT } else { TEXT };
+                    if ui
+                        .add(
+                            Button::new(theme::caps("Edit Data", 10.5, color))
+                                .selected(state.edit.active),
+                        )
+                        .on_hover_text(if state.edit.active {
+                            "Leave edit mode (Tab)"
+                        } else {
+                            "Edit the structure: move, turn, add and delete atoms (Tab)"
+                        })
+                        .clicked()
+                    {
+                        edit::toggle(state);
+                    }
                 });
             });
         });
@@ -1887,6 +2034,10 @@ fn group_gap(ui: &mut Ui) {
 fn tool_strip(ui: &mut Ui, state: &mut UiState) {
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.add_space(6.0);
+    if state.edit.active {
+        edit_strip(ui, state);
+        return;
+    }
     for tool in Tool::ALL {
         let available = tool.available();
         let key = format!("{:?}", tool.key());
@@ -1909,6 +2060,37 @@ fn tool_strip(ui: &mut Ui, state: &mut UiState) {
     }
 }
 
+/// Edit mode's tools, and the way back to viewing.
+fn edit_strip(ui: &mut Ui, state: &mut UiState) {
+    for tool in EditTool::ALL {
+        let selected = state.edit.tool == tool;
+        let response = widgets::tool_button(ui, tool.icon(), tool.key(), selected, true);
+        if response
+            .on_hover_text(format!(
+                "{}
+{}",
+                tool.name(),
+                tool.hint()
+            ))
+            .clicked()
+        {
+            state.edit.tool = tool;
+        }
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+    ui.painter().hline(
+        rect.shrink2(vec2(10.0, 0.0)).x_range(),
+        rect.center().y,
+        Stroke::new(1.0, LINE),
+    );
+    if widgets::tool_button(ui, Icon::Rotate, "Tab", false, true)
+        .on_hover_text("Leave edit mode (Tab): back to the view tools")
+        .clicked()
+    {
+        edit::toggle(state);
+    }
+}
+
 fn status_bar(ui: &mut Ui, state: &UiState) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -1918,7 +2100,7 @@ fn status_bar(ui: &mut Ui, state: &UiState) {
             Rect::from_center_size(pos2(rect.right() - 3.5, rect.center().y), vec2(7.0, 7.0));
         ui.painter().rect_filled(marker, 0.0, ACCENT);
         widgets::status_cell(ui, "", &state.status.message.to_uppercase(), false);
-        widgets::status_cell(ui, "Tool", &state.tool.name().to_uppercase(), false);
+        widgets::status_cell(ui, "Tool", &state.tool_name().to_uppercase(), false);
         let projection = match state.camera.projection {
             Projection::Perspective => "PERSP",
             Projection::Orthographic => "ORTHO",

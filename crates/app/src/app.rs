@@ -1,5 +1,7 @@
 //! Window, GPU surface, egui integration and the per-frame loop.
 
+mod editing;
+
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,6 +12,7 @@ use anyhow::{Context as _, Result, bail};
 use egui_dock::DockState;
 use glam::{DVec3, Vec3};
 use mergen3d_core::Volume;
+use mergen3d_core::edit::History;
 use mergen3d_io::{Compression, Format, VolumeFormat};
 use mergen3d_render::{
     Picked, Picker, Renderer, SphereInstance, ViewportTarget, pick_adapter, read_texture_rgba8,
@@ -24,6 +27,7 @@ use winit::window::{Window, WindowId};
 use crate::arithmetic;
 use crate::bench::{BENCH_YAW_STEP, FrameStats, WARMUP_FRAMES, save_png};
 use crate::cli::Args;
+use crate::editor::sphere_atoms;
 use crate::export::{self, ExportJob, Progress};
 use crate::integrals::{self, Centers};
 use crate::isosurfaces::{self, ColorSource, FieldChoice, VolumeFile, VolumeInfo};
@@ -213,6 +217,7 @@ struct Document {
     selection: SphereSet,
     hidden: SphereSet,
     view: DocumentView,
+    history: History,
 }
 
 struct Running {
@@ -262,6 +267,12 @@ struct Running {
     /// does not scroll to it.
     table_selecting: bool,
     hidden: SphereSet,
+    /// Edits of the first phase's structure, to undo and redo.
+    history: History,
+    /// A move or turn of the selected atoms shown before it is made.
+    preview: Option<editing::Preview>,
+    /// What edit mode's marks of fixed atoms were found for.
+    marks_for: Option<editing::MarksFor>,
     job: Option<Job>,
     ui: UiState,
     dock: DockState<Tab>,
@@ -389,6 +400,9 @@ impl Running {
         // benchmarks and screenshots can use it.
         let mut startup_project = None;
         let (mut scenes, startup_error) = match &args.open {
+            None if args.new.is_some() => {
+                (vec![Scene::created(editing::empty_structure(args.new == Some(true)))], None)
+            }
             Some(path) if project::is_project(path) => match project::open(path) {
                 Ok(opened) => {
                     startup_project = Some((opened.rest, path.clone()));
@@ -457,6 +471,9 @@ impl Running {
             render_samples: None,
             uploaded_color: None,
             drawn_slices: Vec::new(),
+            history: History::default(),
+            preview: None,
+            marks_for: None,
         };
         running.ui.labels = args.labels;
         running.show_scene();
@@ -513,6 +530,7 @@ impl Running {
             running.selection.assign(|i| scene.sphere_label(i) == *label);
             running.selection_changed();
         }
+        running.apply_edit_args(args);
         if let Some(tab) = args.tab.as_deref().and_then(ui::tab_named)
             && let Some(path) = running.dock.find_tab(&tab)
         {
@@ -596,6 +614,7 @@ impl Running {
     /// Finds bonds and builds the drawing again, on a worker thread, with
     /// the bond settings and boundary edited in the UI.
     fn rebuild(&mut self) {
+        self.cancel_preview();
         let bond_settings = self.ui.bond_draft.clone();
         let options = self.ui.display_draft;
         // Of several phases, the windows edit the first.
@@ -614,6 +633,7 @@ impl Running {
     /// Shows a rebuilt drawing of the same scene; the view stays unless the
     /// boundary changed.
     fn apply_rebuilt(&mut self, built: Built, elapsed_ms: f64) {
+        self.cancel_preview();
         let boundary_changed = built.options != self.scene.options;
         if let Some(overlay) = &mut self.overlay {
             overlay.first.apply(built);
@@ -899,7 +919,7 @@ impl Running {
     /// Makes `volume`, read from `path`, the next operand of the formula,
     /// if it spans the same box as the shown data.
     fn use_operand_file(&mut self, path: PathBuf, volume: Volume) {
-        let Some(shown) = self.volume_scene().volume.clone() else { return };
+        let Some(shown) = self.first_scene().volume.clone() else { return };
         let file = VolumeFile { path, volume: Arc::new(volume), bytes: None };
         let name = file.name();
         if !isosurfaces::same_box(&shown, &file.volume) {
@@ -922,9 +942,9 @@ impl Running {
         self.ui.show_window("arithmetic");
     }
 
-    /// The scene whose volumetric data isosurfaces are made of, to change
-    /// its data.
-    fn volume_scene_mut(&mut self) -> &mut Scene {
+    /// The first phase's scene (the structure itself if alone), to change
+    /// its volumetric data.
+    fn first_scene_mut(&mut self) -> &mut Scene {
         match &mut self.overlay {
             Some(overlay) => &mut overlay.first,
             None => &mut self.scene,
@@ -935,7 +955,7 @@ impl Running {
     /// the shown data (in place of a field made before under its name) and
     /// draws its isosurfaces.
     fn compute_field(&mut self) {
-        let Some(shown) = self.volume_scene().volume.clone() else { return };
+        let Some(shown) = self.first_scene().volume.clone() else { return };
         let a = &self.ui.arithmetic;
         let recipe = a.draft();
         match arithmetic::compute(&recipe, &a.files, &shown, &a.derived) {
@@ -943,7 +963,7 @@ impl Running {
                 let stats = computed.stats;
                 let points = computed.field.values.len();
                 let (volume, index) = arithmetic::with_field(&shown, computed.field);
-                self.volume_scene_mut().volume = Some(volume);
+                self.first_scene_mut().volume = Some(volume);
                 let a = &mut self.ui.arithmetic;
                 match a.derived.iter_mut().find(|d| d.name == recipe.name) {
                     Some(old) => *old = recipe.clone(),
@@ -988,7 +1008,7 @@ impl Running {
     /// Integrates the data over the spheres the Sphere Integrals window
     /// describes.
     fn integrate(&mut self) {
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let Some(volume) = scene.volume.clone() else { return };
         let settings = &self.ui.integrals;
         let centers = match settings.centers {
@@ -1029,7 +1049,7 @@ impl Running {
     /// Takes field `index` of the Volume Arithmetic window's list off the
     /// data, unless a later one is made from it.
     fn remove_derived_field(&mut self, index: usize) {
-        let Some(shown) = self.volume_scene().volume.clone() else { return };
+        let Some(shown) = self.first_scene().volume.clone() else { return };
         let a = &self.ui.arithmetic;
         let Some(derived) = a.derived.get(index) else { return };
         let name = derived.name.clone();
@@ -1044,7 +1064,7 @@ impl Running {
             return;
         }
         let Some(position) = shown.fields.iter().position(|f| f.name == name) else { return };
-        self.volume_scene_mut().volume = Some(arithmetic::without_field(&shown, position));
+        self.first_scene_mut().volume = Some(arithmetic::without_field(&shown, position));
         self.ui.arithmetic.derived.remove(index);
         let after = |c: FieldChoice| arithmetic::after_removal(c, position);
         let ui = &mut self.ui;
@@ -1065,7 +1085,7 @@ impl Running {
 
     /// Draws isosurfaces of `field` at its default level.
     fn show_isosurface_field(&mut self, field: FieldChoice) {
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         if let Some(volume) = scene.volume.clone() {
             let lattice = scene.structure.lattice;
             let stored = self.ui.volume.as_ref().and_then(|v| v.stored);
@@ -1078,7 +1098,7 @@ impl Running {
     /// Colors the isosurfaces by the first field of `volume`, read from
     /// `path`, if it spans the same box as the shown data.
     fn use_color_volume(&mut self, path: PathBuf, volume: Volume) {
-        let Some(shown) = self.volume_scene().volume.clone() else { return };
+        let Some(shown) = self.first_scene().volume.clone() else { return };
         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         if !isosurfaces::same_box(&shown, &volume) {
             self.fail_dialog(
@@ -1101,14 +1121,14 @@ impl Running {
     fn color_source(&self) -> Option<(Arc<Volume>, FieldChoice)> {
         match self.ui.isosurfaces.coloring.source {
             ColorSource::Levels => None,
-            ColorSource::Field(c) => Some((self.volume_scene().volume.clone()?, c)),
+            ColorSource::Field(c) => Some((self.first_scene().volume.clone()?, c)),
             ColorSource::Other(c) => Some((self.ui.color_volume.as_ref()?.volume.clone(), c)),
         }
     }
 
     /// Spans the isosurface colors over the values seen on the surfaces.
     fn fit_color_range(&mut self) {
-        let Some(volume) = self.volume_scene().volume.clone() else { return };
+        let Some(volume) = self.first_scene().volume.clone() else { return };
         let Some(info) = &self.ui.volume else { return };
         let started = Instant::now();
         let other = self.ui.color_volume.as_ref();
@@ -1126,7 +1146,7 @@ impl Running {
     /// Asks where to save the volumetric data, then saves it: every field
     /// in a CHGCAR or XSF file, the field drawn in a cube file.
     fn save_volume_dialog(&mut self) {
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let Some(volume) = scene.volume.clone() else { return };
         let structure = scene.structure.clone();
         let stem = scene
@@ -1315,6 +1335,7 @@ impl Running {
         self.ui.documents = self.document_tabs();
         self.ui.active_document = self.active;
         self.ui.documents_locked = self.documents_locked();
+        self.sync_edit_ui();
         let raw_input = self.egui_state.take_egui_input(&self.window);
         let mut full_output =
             self.egui_ctx.run_ui(raw_input, |root| ui::show(root, &mut self.ui, &mut self.dock));
@@ -1619,9 +1640,11 @@ impl Running {
             Action::SaveAsDialog => self.save_as_dialog(),
             Action::SaveVolumeDialog => self.save_volume_dialog(),
             Action::BuildDemo(n) => {
+                self.cancel_preview();
                 let started = Instant::now();
                 self.scene = Scene::demo(n);
                 self.overlay = None;
+                self.history.clear();
                 self.ui.phases.clear();
                 self.show_scene();
                 self.ui.status.message = format!(
@@ -1630,6 +1653,25 @@ impl Running {
                     started.elapsed().as_secs_f64() * 1e3
                 );
             }
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
+            Action::EditPreview(transform) => self.preview_edit(transform),
+            Action::EditCommit => self.commit_preview(),
+            Action::EditCancel => self.cancel_preview(),
+            Action::EditTransform(transform) => self.transform_selection(transform),
+            Action::DeleteAtoms => self.delete_selected(),
+            Action::DuplicateAtoms => self.duplicate_selected(),
+            Action::SetElement(element) => self.set_selected_element(element),
+            Action::AddAtom { element, at } => self.add_atom(element, at),
+            Action::SetCell { parameters, keep_fractional } => {
+                self.set_cell(parameters, keep_fractional);
+            }
+            Action::SetSpaceGroup(symmetry) => self.set_space_group(symmetry),
+            Action::ReduceToP1 => self.reduce_to_p1(),
+            Action::SetDataRow { index, row } => self.set_data_row(index, row),
+            Action::DeleteDataRow(index) => self.delete_data_row(index),
+            Action::SetFixed(fixed) => self.set_fixed(fixed),
+            Action::NewStructure(new) => self.new_structure(new),
             Action::StyleChanged => {
                 // Phases carry their drawn radii and the first's style
                 // decides which of its bonds are drawn.
@@ -1714,7 +1756,7 @@ impl Running {
             Action::Integrate => self.integrate(),
             Action::VolumeRenderChanged => self.upload_volume_render(),
             Action::VolumeRenderField(field) => {
-                if let Some(volume) = self.volume_scene().volume.clone() {
+                if let Some(volume) = self.first_scene().volume.clone() {
                     let show = self.ui.volume_render.show;
                     self.ui.volume_render =
                         VolumeRender { show, ..VolumeRender::for_field(&volume, field) };
@@ -1722,7 +1764,7 @@ impl Running {
                 }
             }
             Action::FitVolumeRender { all } => {
-                if let Some(volume) = self.volume_scene().volume.clone() {
+                if let Some(volume) = self.first_scene().volume.clone() {
                     let style = &mut self.ui.volume_render;
                     style.fit(&style.field.values(&volume), volume.quantity, all);
                     self.upload_volume_render();
@@ -1765,7 +1807,7 @@ impl Running {
                 }
             }
             Action::DefaultIsosurfaceLevel => {
-                if let Some(volume) = self.volume_scene().volume.clone() {
+                if let Some(volume) = self.first_scene().volume.clone() {
                     self.ui.isosurfaces.default_levels(&volume);
                     if let Some(info) = &self.ui.volume {
                         for level in &mut self.ui.isosurfaces.levels {
@@ -1825,6 +1867,7 @@ impl Running {
     /// Draws `scene` over the shown structure, placed by `placement`, in
     /// `style` (by default the first phase's).
     fn push_phase(&mut self, scene: Scene, placement: Placement, style: Option<AtomStyle>) {
+        self.cancel_preview();
         let mut overlay = self.overlay.take().unwrap_or_else(|| Overlay {
             first: std::mem::replace(&mut self.scene, Scene::empty()),
             first_visible: true,
@@ -1841,6 +1884,7 @@ impl Running {
     /// Stops drawing phase `index` (1 is the first over the first
     /// structure); without phases left, the first structure is shown alone.
     fn remove_phase(&mut self, index: usize) {
+        self.cancel_preview();
         let Some(overlay) = &mut self.overlay else { return };
         if index == 0 || index > overlay.phases.len() {
             return;
@@ -1864,6 +1908,7 @@ impl Running {
     /// Takes the phases' settings the UI changed: shows them again, or
     /// rebuilds a phase whose boundary changed.
     fn phases_changed(&mut self) {
+        self.cancel_preview();
         let Some(overlay) = &mut self.overlay else { return };
         let (mut changed, mut keep) = (false, true);
         if overlay.first_visible != self.ui.first_phase_visible {
@@ -1901,6 +1946,7 @@ impl Running {
     /// alone if none is left). Selection and hidden atoms stay if `keep`
     /// (the spheres kept their numbers) and the view stays.
     fn show_phases(&mut self, keep: bool) {
+        self.cancel_preview();
         let started = Instant::now();
         if let Some(overlay) = &self.overlay {
             self.scene = overlay.merged(self.ui.style);
@@ -1962,12 +2008,12 @@ impl Running {
             });
         }
         // Fields made by formulas first, so the view can show them.
-        if let Some(shown) = self.volume_scene().volume.clone()
+        if let Some(shown) = self.first_scene().volume.clone()
             && !(derived.is_empty() && operand_files.is_empty())
         {
             let (volume, made, failed) = arithmetic::rebuild(&shown, &operand_files, &derived);
             notes.extend(failed);
-            self.volume_scene_mut().volume = Some(volume);
+            self.first_scene_mut().volume = Some(volume);
             self.ui.arithmetic.files = operand_files;
             self.ui.arithmetic.derived = made;
             self.refresh_volume_info();
@@ -2001,7 +2047,7 @@ impl Running {
 
     /// Recomputes what the Isosurfaces window shows about the field drawn.
     fn refresh_volume_info(&mut self) {
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let (Some(volume), lattice) = (scene.volume.clone(), scene.structure.lattice) else {
             return;
         };
@@ -2079,12 +2125,14 @@ impl Running {
     /// Opens `scene` in a new tab after the shown one, which keeps its
     /// state; the new tab starts with its view settings.
     fn open_document(&mut self, scene: Scene) {
+        self.cancel_preview();
         let shown = Document {
             scene: std::mem::replace(&mut self.scene, scene),
             overlay: self.overlay.take(),
             selection: std::mem::take(&mut self.selection),
             hidden: std::mem::take(&mut self.hidden),
             view: self.ui.view(),
+            history: std::mem::take(&mut self.history),
         };
         self.documents[self.active] = Some(shown);
         self.active += 1;
@@ -2100,6 +2148,7 @@ impl Running {
         if index == self.active || self.documents_locked().is_some() {
             return;
         }
+        self.cancel_preview();
         let Some(mut document) = self.documents.get_mut(index).and_then(Option::take) else {
             return;
         };
@@ -2107,6 +2156,7 @@ impl Running {
         std::mem::swap(&mut self.overlay, &mut document.overlay);
         std::mem::swap(&mut self.selection, &mut document.selection);
         std::mem::swap(&mut self.hidden, &mut document.hidden);
+        std::mem::swap(&mut self.history, &mut document.history);
         self.ui.swap_view(&mut document.view);
         self.documents[self.active] = Some(document);
         self.active = index;
@@ -2463,16 +2513,16 @@ impl Running {
         self.update_labels();
     }
 
-    /// The scene whose volumetric data isosurfaces are made of: of several
-    /// phases, the first.
-    fn volume_scene(&self) -> &Scene {
+    /// The first phase's scene: the structure itself if alone. Its
+    /// volumetric data is drawn, and edits change it.
+    fn first_scene(&self) -> &Scene {
         self.overlay.as_ref().map_or(&self.scene, |o| &o.first)
     }
 
     /// Computes the isosurfaces the UI asks for, first giving the GPU the
     /// grid of the field shown if it does not hold it yet.
     fn upload_isosurfaces(&mut self) {
-        let volume = self.volume_scene().volume.clone();
+        let volume = self.first_scene().volume.clone();
         let Some(volume) = volume.filter(|_| self.ui.volume.is_some()) else {
             if self.uploaded_volume.take().is_some() {
                 self.renderer.set_volume(&self.device, &self.queue, None);
@@ -2519,7 +2569,7 @@ impl Running {
             (Some(info), true) => {
                 let dims = info.stored.map_or(volume.dims, |(_, d)| d);
                 let grid = isosurfaces::grid_of(&volume, dims);
-                let boundary = self.volume_scene().options.boundary;
+                let boundary = self.first_scene().options.boundary;
                 isosurfaces::specs(&grid, &self.ui.isosurfaces, info, &boundary)
             }
             _ => Vec::new(),
@@ -2542,7 +2592,7 @@ impl Running {
     /// yet (another field or scale), then the style; refreshes the transfer
     /// function editor's histogram.
     fn upload_volume_render(&mut self) {
-        let volume = self.volume_scene().volume.clone();
+        let volume = self.first_scene().volume.clone();
         let Some(volume) = volume.filter(|_| self.ui.volume.is_some()) else {
             if self.uploaded_render.take().is_some() {
                 self.renderer.set_volume_rendering(&self.device, &self.queue, None);
@@ -2596,7 +2646,7 @@ impl Running {
             );
         }
         let tiles = self.ui.volume.as_ref().is_some_and(|i| i.tiles);
-        let draw = style.draw_style(&volume, &self.volume_scene().options.boundary, tiles);
+        let draw = style.draw_style(&volume, &self.first_scene().options.boundary, tiles);
         self.renderer.set_volume_render_style(&self.queue, Some(&draw));
         self.ui.status.gpu_mb = self.renderer.gpu_bytes() as f64 / 1e6;
         self.window.request_redraw();
@@ -2605,7 +2655,7 @@ impl Running {
     /// Where slices are cut: the boundary of the structure the volume
     /// belongs to (its grid's box without a cell).
     fn slice_region(&self) -> Option<Region> {
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let volume = scene.volume.as_ref()?;
         Region::new(volume, scene.structure.lattice.as_ref(), &scene.options.boundary)
     }
@@ -2613,7 +2663,7 @@ impl Running {
     /// Samples the slices whose plane, field or boundary changed, then
     /// draws the visible ones.
     fn upload_slices(&mut self) {
-        let volume = self.volume_scene().volume.clone();
+        let volume = self.first_scene().volume.clone();
         let (Some(volume), Some(region)) = (volume, self.slice_region()) else {
             self.ui.slice_samples.clear();
             self.draw_slices();
@@ -2757,7 +2807,7 @@ impl Running {
         }
         let Some(path) = dialog.save_file() else { return };
         let field = self
-            .volume_scene()
+            .first_scene()
             .volume
             .as_ref()
             .map_or_else(|| "values".to_owned(), |v| slice.field.name(v));
@@ -2783,7 +2833,7 @@ impl Running {
         if *args == crate::cli::SliceArgs::default() {
             return;
         }
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let (Some(volume), Some(region)) = (scene.volume.clone(), self.slice_region()) else {
             tracing::warn!("slice options given, but the file has no volumetric data");
             return;
@@ -2827,14 +2877,14 @@ impl Running {
         if *args == crate::cli::ArithArgs::default() {
             return;
         }
-        let Some(shown) = self.volume_scene().volume.clone() else {
+        let Some(shown) = self.first_scene().volume.clone() else {
             tracing::warn!("formula options given, but the file has no volumetric data");
             return;
         };
         match arithmetic::apply_args(args, &shown) {
             Ok((volume, state)) => {
                 let last = volume.fields.len() - 1;
-                self.volume_scene_mut().volume = Some(volume);
+                self.first_scene_mut().volume = Some(volume);
                 let made = !state.derived.is_empty();
                 self.ui.arithmetic = state;
                 self.refresh_volume_info();
@@ -2856,7 +2906,7 @@ impl Running {
         if *args == crate::cli::VolumeArgs::default() {
             return;
         }
-        let Some(volume) = self.volume_scene().volume.clone() else {
+        let Some(volume) = self.first_scene().volume.clone() else {
             tracing::warn!("volume rendering options given, but the file has no volumetric data");
             return;
         };
@@ -2881,7 +2931,7 @@ impl Running {
             }
             return;
         }
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let Some(volume) = scene.volume.clone() else {
             tracing::warn!("--integrate given, but the file has no volumetric data");
             return;
@@ -2904,7 +2954,7 @@ impl Running {
         if *args == crate::cli::IsoArgs::default() {
             return;
         }
-        let scene = self.volume_scene();
+        let scene = self.first_scene();
         let (volume, lattice) = (scene.volume.clone(), scene.structure.lattice);
         let (Some(volume), Some(info)) = (volume, self.ui.volume.as_mut()) else {
             tracing::warn!("isosurface options given, but the file has no volumetric data");
@@ -3168,6 +3218,10 @@ impl Running {
             }
             other => other,
         };
+        if !click.double && self.ui.edit.active && self.ui.edit.tool == ui::EditTool::Add {
+            self.add_at_click(&click, picked);
+            return;
+        }
         let bond_ends = |i: u32| self.scene.display.bonds.get(i as usize).copied();
         if click.double {
             let center = match picked {
@@ -3189,11 +3243,12 @@ impl Running {
             Picked::Bond(i) => bond_ends(i).map_or_else(Vec::new, Vec::from),
             Picked::Mesh(_) | Picked::Arrow(_) | Picked::Nothing => Vec::new(),
         };
-        if let Some(kind) = self.ui.tool.measures() {
+        let tool = self.ui.mouse_tool();
+        if let Some(kind) = tool.measures() {
             self.measure_pick(kind, picked);
             return;
         }
-        match self.ui.tool {
+        match tool {
             Tool::Hide => {
                 if let Picked::Sphere(i) = picked {
                     self.hidden.insert(i);
@@ -3257,6 +3312,7 @@ impl Running {
 
     /// Hands the selection to the renderer, the panels and the labels.
     fn selection_changed(&mut self) {
+        self.refresh_edit_targets();
         self.renderer.set_selection(self.selection.words());
         let count = self.selection.count();
         self.ui.status.selected = count;
@@ -3393,14 +3449,6 @@ fn choose_present_mode(available: &[wgpu::PresentMode], vsync: bool) -> wgpu::Pr
         .into_iter()
         .find(|mode| available.contains(mode))
         .unwrap_or(PresentMode::AutoNoVsync)
-}
-
-/// The atoms a drawn sphere shows: its own, or all of a mixed site.
-fn sphere_atoms(display: &mergen3d_core::display::DisplayModel, sphere: u32) -> &[u32] {
-    match display.spheres.get(sphere as usize) {
-        Some(s) => display.mixed_members(s.atom).unwrap_or(std::slice::from_ref(&s.atom)),
-        None => &[],
-    }
 }
 
 /// The volumetric data of the file at `path`.

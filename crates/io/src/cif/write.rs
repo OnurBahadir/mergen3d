@@ -105,9 +105,9 @@ fn asymmetric_sites(out: &mut String, structure: &Structure) {
             "{:<8} {:<5} {:>10.6} {:>10.6} {:>10.6} {:>7.4} {u}",
             value_text(&site.label),
             type_symbol(site.element.symbol(), site.oxidation),
-            f.x,
-            f.y,
-            f.z,
+            tidy(f.x),
+            tidy(f.y),
+            tidy(f.z),
             site.occupancy,
         );
         if let Some(u) = site.u_aniso {
@@ -158,12 +158,18 @@ fn all_atoms(out: &mut String, structure: &Structure) {
             "{:<8} {:<5} {:>10.6} {:>10.6} {:>10.6} {:>7.4} {u}",
             value_text(&label),
             type_symbol(symbol, site.oxidation),
-            f.x,
-            f.y,
-            f.z,
+            tidy(f.x),
+            tidy(f.y),
+            tidy(f.z),
             atoms.occupancies()[i],
         );
     }
+}
+
+/// A coordinate as written with six decimals: one that would read
+/// `-0.000000` (an edit's rounding left it a hair below zero) reads 0.
+fn tidy(value: f64) -> f64 {
+    if value.abs() < 5e-7 { 0.0 } else { value }
 }
 
 fn type_symbol(symbol: &str, oxidation: Option<i8>) -> String {

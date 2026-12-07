@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use egui::{Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use mergen3d_core::build;
 use mergen3d_core::{ColumnData, Element, Structure};
 use rayon::prelude::*;
 
@@ -13,7 +14,7 @@ use super::theme::{
     ACCENT, ACCENT_TINT, ERROR, HOVER, LINE, TEXT, TEXT_MUTED, TEXT_STRONG, caps, mono,
 };
 use super::{Action, UiState, widgets};
-use crate::scene::group_thousands;
+use crate::scene::{group_thousands, unsigned_zero};
 use crate::selection::SphereSet;
 
 const ROW_HEIGHT: f32 = 20.0;
@@ -34,6 +35,8 @@ pub enum Column {
     Cart(u8),
     Occupancy,
     Wyckoff,
+    /// The axes along which the atom is fixed (selective dynamics).
+    Fixed,
     /// A per-atom column of the file, by its place in [`AtomTable::extras`].
     Extra(u8),
 }
@@ -177,6 +180,8 @@ pub struct AtomTable {
     /// Wyckoff letter of each atom; empty without a space group.
     wyckoff: Arc<Vec<char>>,
     extras: Vec<Extra>,
+    /// The structure fixes some atoms along some axes.
+    fixed: bool,
     /// Sorted column, descending if true.
     pub sort: Option<(Column, bool)>,
     pub filter: String,
@@ -220,6 +225,7 @@ impl AtomTable {
             .take(MAX_EXTRAS)
             .collect();
         self.wyckoff = Arc::new(if wyckoff.len() == n { wyckoff } else { Vec::new() });
+        self.fixed = structure.column(build::FREE_AXES).is_some();
         self.structure = Some(structure);
         if self.sort.is_some_and(|(c, _)| !self.columns().iter().any(|d| d.column == c)) {
             self.sort = None;
@@ -330,6 +336,10 @@ impl AtomTable {
             Column::Cart(axis) => atoms.positions()[i][usize::from(axis)],
             Column::Occupancy => occupancy(structure, i),
             Column::Wyckoff => self.wyckoff.get(i).map_or(0.0, |&c| f64::from(u32::from(c))),
+            Column::Fixed => {
+                let [x, y, z] = build::fixed_axes(structure, i);
+                f64::from(u8::from(x) * 4 + u8::from(y) * 2 + u8::from(z))
+            }
             Column::Extra(k) => self.extra_value(structure, k, i).unwrap_or(f64::NAN),
         }
     }
@@ -410,6 +420,9 @@ impl AtomTable {
         if !self.wyckoff.is_empty() {
             columns.push(ColumnSpec::new(Column::Wyckoff, "Wyck.", 60.0, false));
         }
+        if self.fixed {
+            columns.push(ColumnSpec::new(Column::Fixed, "Fixed", 60.0, false));
+        }
         for (k, extra) in self.extras.iter().enumerate() {
             let spec = ColumnSpec {
                 title: extra.title.clone(),
@@ -431,10 +444,15 @@ impl AtomTable {
                 .get(atoms.sites()[i] as usize)
                 .map_or_else(String::new, |s| s.label.clone()),
             Column::Element => atoms.elements()[i].symbol().to_owned(),
-            Column::Fract(axis) => format!("{:.5}", fractional(structure, i)[usize::from(axis)]),
-            Column::Cart(axis) => format!("{:.4}", atoms.positions()[i][usize::from(axis)]),
+            Column::Fract(axis) => {
+                format!("{:.5}", unsigned_zero(fractional(structure, i)[usize::from(axis)], 5))
+            }
+            Column::Cart(axis) => {
+                format!("{:.4}", unsigned_zero(atoms.positions()[i][usize::from(axis)], 4))
+            }
             Column::Occupancy => format!("{:.3}", occupancy(structure, i)),
             Column::Wyckoff => self.wyckoff.get(i).map_or_else(String::new, char::to_string),
+            Column::Fixed => fixed_text(build::fixed_axes(structure, i)),
             Column::Extra(k) => {
                 let integer = self.extras.get(usize::from(k)).is_some_and(|e| {
                     matches!(
@@ -495,6 +513,16 @@ impl ColumnSpec {
 fn fractional(structure: &Structure, atom: usize) -> glam::DVec3 {
     let p = structure.atoms.positions()[atom];
     structure.lattice.map_or(p, |l| l.to_fractional(p))
+}
+
+/// `x y z`, `· · z`, or `—` when the atom is free along every axis.
+fn fixed_text(fixed: [bool; 3]) -> String {
+    if fixed == [false; 3] {
+        return "—".to_owned();
+    }
+    let names = ["x", "y", "z"];
+    let axes: Vec<&str> = names.iter().zip(fixed).map(|(n, f)| if f { *n } else { "·" }).collect();
+    axes.join(" ")
 }
 
 fn occupancy(structure: &Structure, atom: usize) -> f64 {

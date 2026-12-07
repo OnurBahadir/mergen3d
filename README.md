@@ -6,9 +6,8 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 4 (volumetric data) done: formats and isosurfaces (4a), slices and 2D
-> maps (4b), volume arithmetic, sphere integrals and volume rendering (4c). Latest release:
-> v0.1.** MERGEN3D opens and saves CIF, POSCAR,
+> **Status: Phase 5 (structure builder) under way: the editing foundation (5a) is done.
+> Phase 4 (volumetric data) is done. Latest release: v0.1.** MERGEN3D opens and saves CIF, POSCAR,
 > XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube and XSF files, detects the space group and
 > Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
@@ -23,7 +22,11 @@ morphologies. Written in Rust on wgpu and egui.
 > 2D map with a value readout, line profiles and image or text export. Formulas make new
 > fields from the data and from other files (`A - B - C`), spheres around atoms sum the
 > charge and the moment, and volume rendering draws a field as a glowing cloud through an
-> editable transfer function. Structures open in tabs, phases can be drawn over one another, a
+> editable transfer function. In edit mode, atoms are moved and turned with a gizmo or
+> Blender-style keys, added, deleted, duplicated and changed to another element, with their
+> symmetry-equivalent atoms following; the cell, space group and sites are edited as numbers,
+> structures are started from scratch, atoms are fixed for selective dynamics, and every
+> change can be undone. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -67,7 +70,16 @@ spacings), `--slice-atoms 1,2,5`, `--slice-field up`, `--slice-scale heat`,
 file, or `B=.:magnetization` for one of the open data), `--integrate cell` or
 `--integrate 0.5,0.5,0.5:1.2` (a point and a radius), `--radii Ti=1.4,O=0.8`, `--volume`,
 `--volume-field up`, `--volume-range 0.01:10`, `--volume-log` or `--volume-linear`,
-`--volume-colors viridis`, `--volume-opacity band` and `--volume-density 0.7`.
+`--volume-colors viridis`, `--volume-opacity band` and `--volume-density 0.7`. Phase 5a adds
+`--edit`, edits of the atoms `--select` picks (`--move 0,0,0.5`, `--turn 90:z`,
+`--element N`, `--delete`, `--fix z`), `--add O@0.5,0.5,0`, `--cell 5.64,5.64,5.64,90,90,90`,
+`--space-group Fm-3m`, `--no-symmetry`, `--new crystal` (or `molecule`) and
+`--save-structure out.vasp`:
+
+```sh
+mergen3d --new crystal --cell 5.64,5.64,5.64,90,90,90 --space-group Fm-3m \
+  --add Na@0,0,0 --add Cl@0.5,0.5,0.5 --save-structure NaCl.cif   # rock salt, 8 atoms
+```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
 
@@ -268,12 +280,55 @@ uploads in 41 ms; drawn over 2×2×2 cells at 1600×900, a frame takes 5.2 ms.
 
 ![Volume rendering of a 300³ charge density over 2×2×2 cells with the Volume Rendering window](docs/images/window-volume.png)
 
+### Editing
+
+**EDIT DATA** in the toolbar, or `Tab`, enters edit mode: the tool strip turns into the edit
+tools (Select, Move, Turn, Add), a gizmo sits on the selection and a panel of exact values
+opens over the 3D view. Outside edit mode the structure does not change.
+
+- **Moving and turning:** drag an arrow of the gizmo along its axis, the square in the view
+  plane, a ring about its axis or the outer ring about the view axis. From the keyboard, as
+  in Blender: `G` moves and `R` turns with the mouse, `X` `Y` `Z` (or `A` `B` `C` for the
+  lattice vectors) lock an axis, typed digits give an exact value (`G Z 1.5 Enter`),
+  `Ctrl` snaps to 0.1 Å (1/24 of a lattice vector) or 5°, `Enter` or a click applies and
+  `Esc` or a right click cancels. The panel moves by a shift in Å or in fractions of a, b,
+  c and turns by an angle about an axis through the selection's middle. While a drag runs,
+  structures of up to 5,000 atoms are rebuilt whole, so bonds and equivalent atoms follow;
+  in larger ones only the selected spheres move until the edit is made.
+- **Atoms:** `X` or `Delete` deletes the selection, `Shift+D` duplicates it and starts moving
+  the copies, `E` changes its element from a periodic table. The Add tool (`Shift+A` picks
+  the element) bonds a new atom to the atom clicked, pointing away from its neighbours (also
+  those beyond the cell's faces), or
+  places one where the click meets the plane through the selection; the panel's *Add* row
+  places one at fractional or Cartesian coordinates.
+- **Symmetry:** with **Keep symmetry** on (the default), an edit changes a site of the
+  asymmetric unit and its equivalent atoms follow; a site moved off a special position
+  grows into more atoms. Off, the next edit reduces the crystal to P1 and atoms change one
+  by one.
+- **Structure Data** (**Edit → Edit Data…**): the cell parameters, with the atoms keeping
+  their fractional or their Cartesian positions (a volumetric grid spanning the cell
+  stretches with it); the space group, by number or Hermann–Mauguin symbol, with the atoms
+  made again from the sites, or **Reduce to P1**; and the table of sites (atoms for a
+  molecule): label, element, x, y, z, occupancy and U_iso, edited row by row, with rows
+  added and deleted. Values outside the crystal system of the group are pointed out.
+- **New structures** (**File → New Structure…**, `Ctrl+N`): an empty crystal, with its
+  cell and space group, or an empty molecule, in a new tab and in edit mode.
+- **Selective dynamics:** the panel's *Fix* row fixes the selected atoms along x, y and z
+  (or some of them) or frees them. Fixed atoms are marked in the 3D view, the Atoms table
+  has a *Fixed* column, and POSCAR files carry the flags.
+- **Undo:** every edit can be undone (`Ctrl+Z`) and redone (`Ctrl+Y` or `Ctrl+Shift+Z`),
+  up to 200 steps per tab; the Edit menu names them ("Undo Move 3 atoms").
+
+After an edit, the bonds, the display and the symmetry are found again: a million atoms
+take about 0.33 s.
+
 ### Panels and tabs
 
 Next to Output and Log, the bottom panel has three more tabs:
 
 - **Atoms:** every atom in one table: site, element, fractional and Cartesian coordinates,
-  occupancy, Wyckoff letter, and up to four per-atom columns of the file. Only the rows in
+  occupancy, Wyckoff letter, the axes an atom is fixed along (selective dynamics), and up
+  to four per-atom columns of the file. Only the rows in
   view are laid out, so a million rows scroll smoothly. Click a header to sort, again to
   reverse. The filter takes names and row ranges, which widen it (`Ti O1`, `#1-100`), and
   conditions, which narrow it (`z>0.5` fractional, `Z<=3` in Å, `occ<1`). Clicking a row
@@ -297,7 +352,7 @@ atoms and 3.7 million bonds). `Ctrl+Tab` and `Ctrl+Shift+Tab` (or `Ctrl+PageDown
 ### Phases
 
 **ADD PHASE...** in **Objects → Phases** (or `--phase` on the command line) draws another
-structure in the same scene. The **Phase** window places it as VESTA does: a direction
+structure in the same scene. The **Phase** window places it by directions: a direction
 [uvw] of the phase lies along a direction of the first structure, a second direction of the
 phase turns toward a second direction of the first, and the phase's origin sits at
 fractional coordinates of the first cell. Each phase has its own visibility, style (ball &
@@ -321,7 +376,10 @@ measurements, the Atoms filter, the isosurfaces (field, levels, colors), the sli
 formulas, the sphere integrals' spheres and radii, and volume rendering (field, colors,
 range, opacity curve, density). Volumetric data travels in its source file; other files
 the isosurfaces are colored by or formulas read are kept too, and fields made by formulas
-are made again on opening. A
+are made again on opening. A structure that was edited, or made with **File → New
+Structure**, travels as a native record next to its source file: every number exactly as
+it was (atoms, sites, symmetry operations, per-atom columns), and a volumetric grid that
+followed a new cell keeps its box. A
 source file that is gone when saving is written as CIF (or XYZ without a cell) instead, or
 as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
 a project lacks or gets wrong keep their current value, with a note in the Log panel.
@@ -357,9 +415,14 @@ The Output panel lists the selection, with the distance when exactly two atoms a
 | `R` `Z` `T` `S` `H` | Rotate, magnify, translate, select and hide tools |
 | `D` `A` `E` | Distance, angle and dihedral tools |
 | `1` `2` `3` `4` `5` | Ball & stick, space filling, polyhedral, wireframe, stick |
+| `Tab` | Enter or leave edit mode |
+| `G`, `R` (edit mode) | Move, turn the selection; then `X` `Y` `Z` or `A` `B` `C` lock an axis, digits type a value, `Ctrl` snaps, `Enter` applies, `Esc` cancels |
+| `X` or `Delete`, `Shift+D`, `E`, `Shift+A` (edit mode) | Delete, duplicate, change the element of the selection; pick the element to add |
+| `Ctrl+Z`, `Ctrl+Y` or `Ctrl+Shift+Z` | Undo, redo an edit |
 | `Ctrl+A`, `Esc`, `Ctrl+I` | Select all, none, invert the selection |
 | `Ctrl+H`, `Ctrl+Shift+H` | Hide the selected atoms, show all |
 | `Home` | Fit to window |
+| `Ctrl+N` | New structure |
 | `Ctrl+O` | Open a file in a new tab |
 | `Ctrl+S` | Save the project |
 | `Ctrl+Shift+S` | Save the structure as… |
@@ -425,6 +488,11 @@ Reading large files (`cargo bench -p mergen3d-io`), 1,026,895 atoms:
 Writing the same structure as extended XYZ takes 283 ms. Opening a 1M-atom XYZ file in the
 app (read, build, GPU upload) takes about 0.2 s; the target is under 2 s.
 
+Editing (Phase 5a), 1,026,895-atom supercell: while 1,000 atoms are dragged with the gizmo, a
+frame takes 6.5–7.3 ms (the target was 60 FPS). Moving the 205,379 Sr atoms and showing the
+result (bonds, display model, symmetry, GPU upload) takes 0.33 s, moving 1,000 atoms 0.31 s;
+the target was 0.3 s. Bonds are found again in 0.12 s and the GPU upload takes 0.06 s.
+
 Volumetric data (synthetic charge densities written by
 `cargo run --release -p mergen3d-io --example synthetic_chgcar -- N CHGCAR [--spin]`):
 
@@ -453,8 +521,8 @@ Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x43
 ```
 crates/
   core/      data model: elements and color schemes, lattice, sites and atoms, symmetry
-             operations, bond search, display model (boundary, completion), undo history,
-             volumetric grids, formulas, sphere integrals
+             operations, bond search, display model (boundary, completion), structure
+             edits and their undo history, volumetric grids, formulas, sphere integrals
   symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
   geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
              lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),
@@ -463,8 +531,9 @@ crates/
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
              culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
              slices, volume rendering
-  app/       the mergen3d binary: window, egui UI, tabs, phases, projects, image export,
-             volume arithmetic and integrals, transfer functions, benchmarks
+  app/       the mergen3d binary: window, egui UI, tabs, phases, edit mode and gizmo,
+             projects and native structure records, image export, volume arithmetic and
+             integrals, transfer functions, benchmarks
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
 tools/             corpus download and spglib reference scripts (Python)

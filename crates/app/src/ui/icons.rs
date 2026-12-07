@@ -25,6 +25,9 @@ pub enum Icon {
     Redo,
     Fit,
     Plus,
+    Move,
+    Turn,
+    AddAtom,
 }
 
 /// A square icon button. Disabled buttons still report hover for tooltips.
@@ -248,6 +251,43 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {
             painter.line_segment([g.p(0.5, 0.15), g.p(0.5, 0.85)], stroke);
             painter.line_segment([g.p(0.15, 0.5), g.p(0.85, 0.5)], stroke);
         }
+        Icon::Move => {
+            // Three axes from a corner, as the gizmo draws them.
+            let origin = g.p(0.22, 0.78);
+            for (tip, dir) in [
+                (g.p(1.0, 0.78), vec2(1.0, 0.0)),
+                (g.p(0.22, 0.0), vec2(0.0, -1.0)),
+                (g.p(0.72, 0.28), vec2(1.0, -1.0)),
+            ] {
+                painter.line_segment([origin, tip], stroke);
+                arrow_head(painter, tip, dir, head * 0.8, stroke);
+            }
+            painter.rect_filled(
+                Rect::from_center_size(origin, Vec2::splat(g.s(0.16))),
+                0.0,
+                stroke.color,
+            );
+        }
+        Icon::Turn => {
+            // A ring about an upright axis, its front arc ending in an arrow.
+            painter.line_segment([g.p(0.5, 0.0), g.p(0.5, 1.0)], stroke);
+            let steps = 24;
+            let ring: Vec<Pos2> = (0..=steps)
+                .map(|i| {
+                    let a = 0.15 * PI + 1.7 * PI * i as f32 / steps as f32;
+                    g.p(0.5 + 0.46 * a.cos(), 0.5 + 0.2 * a.sin())
+                })
+                .collect();
+            let tip = *ring.last().expect("ring has points");
+            let before = ring[ring.len() - 2];
+            polyline(painter, ring, stroke);
+            arrow_head(painter, tip, tip - before, head * 0.8, stroke);
+        }
+        Icon::AddAtom => {
+            painter.circle_stroke(g.p(0.4, 0.6), g.s(0.36), stroke);
+            painter.line_segment([g.p(0.82, 0.0), g.p(0.82, 0.36)], stroke);
+            painter.line_segment([g.p(0.64, 0.18), g.p(1.0, 0.18)], stroke);
+        }
     }
 }
 
@@ -278,6 +318,9 @@ mod tests {
                 Icon::Redo,
                 Icon::Fit,
                 Icon::Plus,
+                Icon::Move,
+                Icon::Turn,
+                Icon::AddAtom,
             ] {
                 paint(&painter, rect, icon, Stroke::new(1.5, egui::Color32::WHITE));
             }

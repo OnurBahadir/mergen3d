@@ -1,13 +1,14 @@
 //! Undoable edits. Every change the editor makes to a structure goes
 //! through an [`Edit`] so that [`History`] can undo and redo it. The
-//! builder exposes this in Phase 5; Phase 1 lays the groundwork.
+//! builder's operations ([`crate::build`]) compute them.
 
 use std::fmt;
 
 use glam::DVec3;
 
+use crate::element::Element;
 use crate::lattice::Lattice;
-use crate::structure::Structure;
+use crate::structure::{Atoms, Bond, Column, ColumnData, DeclaredSymmetry, Site, Structure};
 
 /// A reversible change. `revert` must restore exactly what `apply` changed;
 /// edits store whatever they overwrite to make that bit-exact.
@@ -16,15 +17,24 @@ pub trait Edit: fmt::Debug + Send {
     fn description(&self) -> String;
     fn apply(&mut self, structure: &mut Structure);
     fn revert(&mut self, structure: &mut Structure);
+    /// About how much memory the edit holds, for the history's budget.
+    fn bytes(&self) -> usize {
+        0
+    }
 }
 
-/// Undo and redo stacks with a size limit.
+/// Undo and redo stacks with a limit on their length and on the memory the
+/// edits hold (a snapshot of a million atoms is some 40 MB).
 #[derive(Debug)]
 pub struct History {
     undo: Vec<Box<dyn Edit>>,
     redo: Vec<Box<dyn Edit>>,
     limit: usize,
+    budget: usize,
 }
+
+/// Default memory budget of a history: 1 GiB.
+pub const HISTORY_BUDGET: usize = 1 << 30;
 
 impl Default for History {
     fn default() -> Self {
@@ -34,7 +44,13 @@ impl Default for History {
 
 impl History {
     pub fn new(limit: usize) -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), limit: limit.max(1) }
+        Self { undo: Vec::new(), redo: Vec::new(), limit: limit.max(1), budget: HISTORY_BUDGET }
+    }
+
+    /// The same, holding edits of at most `budget` bytes together (the
+    /// last edit is kept whatever its size).
+    pub fn with_budget(limit: usize, budget: usize) -> Self {
+        Self { budget, ..Self::new(limit) }
     }
 
     /// Applies `edit` and records it. Clears the redo stack.
@@ -42,9 +58,31 @@ impl History {
         edit.apply(structure);
         self.redo.clear();
         self.undo.push(edit);
-        if self.undo.len() > self.limit {
-            self.undo.remove(0);
+        self.trim();
+    }
+
+    /// Records an edit already applied to the structure (as a preview was).
+    pub fn record(&mut self, edit: Box<dyn Edit>) {
+        self.redo.clear();
+        self.undo.push(edit);
+        self.trim();
+    }
+
+    /// Drops the oldest edits past the length limit or the budget.
+    fn trim(&mut self) {
+        let mut held: usize = self.undo.iter().map(|e| e.bytes()).sum();
+        while self.undo.len() > self.limit || (self.undo.len() > 1 && held > self.budget) {
+            held -= self.undo.remove(0).bytes();
         }
+    }
+
+    /// Number of edits that can be undone.
+    pub fn len(&self) -> usize {
+        self.undo.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.undo.is_empty()
     }
 
     /// Reverts the last edit; returns its description.
@@ -84,6 +122,245 @@ impl History {
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
+    }
+}
+
+/// Everything about a structure an edit may replace at once: what the
+/// cell holds and its symmetry, not the title or file data.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contents {
+    pub lattice: Option<Lattice>,
+    pub pbc: [bool; 3],
+    pub sites: Vec<Site>,
+    pub atoms: Atoms,
+    pub bonds: Vec<Bond>,
+    pub symmetry: Option<DeclaredSymmetry>,
+    pub columns: Vec<Column>,
+}
+
+impl Contents {
+    /// Takes the contents out of `structure` (its title and info stay).
+    pub fn take(structure: Structure) -> Self {
+        Self {
+            lattice: structure.lattice,
+            pbc: structure.pbc,
+            sites: structure.sites,
+            atoms: structure.atoms,
+            bonds: structure.bonds,
+            symmetry: structure.symmetry,
+            columns: structure.columns,
+        }
+    }
+
+    fn swap(&mut self, structure: &mut Structure) {
+        std::mem::swap(&mut self.lattice, &mut structure.lattice);
+        std::mem::swap(&mut self.pbc, &mut structure.pbc);
+        std::mem::swap(&mut self.sites, &mut structure.sites);
+        std::mem::swap(&mut self.atoms, &mut structure.atoms);
+        std::mem::swap(&mut self.bonds, &mut structure.bonds);
+        std::mem::swap(&mut self.symmetry, &mut structure.symmetry);
+        std::mem::swap(&mut self.columns, &mut structure.columns);
+    }
+
+    fn bytes(&self) -> usize {
+        // Position, element, occupancy and site per atom.
+        let atoms = self.atoms.len() * 33;
+        let sites = self.sites.len() * std::mem::size_of::<Site>();
+        let bonds = self.bonds.len() * std::mem::size_of::<Bond>();
+        atoms + sites + bonds + self.columns.iter().map(column_bytes).sum::<usize>()
+    }
+}
+
+fn column_bytes(column: &Column) -> usize {
+    match &column.data {
+        ColumnData::Real { values, .. } => values.len() * 8,
+        ColumnData::Integer { values, .. } => values.len() * 8,
+        ColumnData::Logical { values, .. } => values.len(),
+        ColumnData::Text(values) => values.iter().map(|v| v.len() + 24).sum(),
+    }
+}
+
+/// Replaces the structure's contents with others made from it (the
+/// builder's operations that add, remove or regroup atoms).
+#[derive(Debug)]
+pub struct ReplaceContents {
+    description: String,
+    contents: Contents,
+}
+
+impl ReplaceContents {
+    /// Replaces the contents with those of `edited`.
+    pub fn new(description: impl Into<String>, edited: Structure) -> Self {
+        Self { description: description.into(), contents: Contents::take(edited) }
+    }
+}
+
+impl Edit for ReplaceContents {
+    fn description(&self) -> String {
+        self.description.clone()
+    }
+
+    fn apply(&mut self, structure: &mut Structure) {
+        self.contents.swap(structure);
+    }
+
+    fn revert(&mut self, structure: &mut Structure) {
+        self.contents.swap(structure);
+    }
+
+    fn bytes(&self) -> usize {
+        self.contents.bytes()
+    }
+}
+
+/// Puts atoms at new Cartesian positions (Å).
+#[derive(Debug)]
+pub struct SetPositions {
+    description: String,
+    atoms: Vec<u32>,
+    /// The positions the atoms do not have now.
+    positions: Vec<DVec3>,
+}
+
+impl SetPositions {
+    pub fn new(description: impl Into<String>, atoms: Vec<u32>, positions: Vec<DVec3>) -> Self {
+        assert_eq!(atoms.len(), positions.len(), "a position per atom");
+        Self { description: description.into(), atoms, positions }
+    }
+
+    /// The atoms it moves.
+    pub fn atoms(&self) -> &[u32] {
+        &self.atoms
+    }
+
+    fn swap(&mut self, structure: &mut Structure) {
+        let positions = structure.atoms.positions_mut();
+        for (&i, p) in self.atoms.iter().zip(&mut self.positions) {
+            std::mem::swap(&mut positions[i as usize], p);
+        }
+    }
+}
+
+impl Edit for SetPositions {
+    fn description(&self) -> String {
+        self.description.clone()
+    }
+
+    fn apply(&mut self, structure: &mut Structure) {
+        self.swap(structure);
+    }
+
+    fn revert(&mut self, structure: &mut Structure) {
+        self.swap(structure);
+    }
+
+    fn bytes(&self) -> usize {
+        self.atoms.len() * 28
+    }
+}
+
+/// Gives atoms another element and site, adding the site first if it is
+/// new (how atoms of formats without sites change element).
+#[derive(Debug)]
+pub struct SetSpecies {
+    description: String,
+    atoms: Vec<u32>,
+    element: Element,
+    site: SpeciesSite,
+    /// Element, occupancy and site each atom had.
+    before: Vec<(Element, f32, u32)>,
+}
+
+/// The site atoms move to.
+#[derive(Debug)]
+pub enum SpeciesSite {
+    Existing(u32),
+    /// Appended to the sites when applied, removed again when reverted.
+    New(Site),
+}
+
+impl SetSpecies {
+    pub fn new(
+        description: impl Into<String>,
+        atoms: Vec<u32>,
+        element: Element,
+        site: SpeciesSite,
+    ) -> Self {
+        Self { description: description.into(), atoms, element, site, before: Vec::new() }
+    }
+}
+
+impl Edit for SetSpecies {
+    fn description(&self) -> String {
+        self.description.clone()
+    }
+
+    fn apply(&mut self, structure: &mut Structure) {
+        let site = match &self.site {
+            SpeciesSite::Existing(index) => *index,
+            SpeciesSite::New(site) => structure.add_site(site.clone()),
+        };
+        self.before = self.atoms.iter().map(|&i| structure.atoms.species(i as usize)).collect();
+        for (&i, &(_, occupancy, _)) in self.atoms.iter().zip(&self.before) {
+            structure.atoms.set_species(i as usize, self.element, occupancy, site);
+        }
+    }
+
+    fn revert(&mut self, structure: &mut Structure) {
+        for (&i, &(element, occupancy, site)) in self.atoms.iter().zip(&self.before) {
+            structure.atoms.set_species(i as usize, element, occupancy, site);
+        }
+        if matches!(self.site, SpeciesSite::New(_)) {
+            structure.sites.pop();
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.atoms.len() * 16
+    }
+}
+
+/// Replaces, adds or removes one per-atom column (selective dynamics).
+#[derive(Debug)]
+pub struct SetColumn {
+    description: String,
+    name: String,
+    /// The column the structure does not have now (`None`: absent).
+    column: Option<Column>,
+}
+
+impl SetColumn {
+    /// Sets column `name` to `column`, or removes it if `None`.
+    pub fn new(description: impl Into<String>, name: &str, column: Option<Column>) -> Self {
+        Self { description: description.into(), name: name.to_owned(), column }
+    }
+
+    fn swap(&mut self, structure: &mut Structure) {
+        let index = structure.columns.iter().position(|c| c.name == self.name);
+        let old = index.map(|i| structure.columns.remove(i));
+        if let Some(column) = self.column.take() {
+            let at = index.unwrap_or(structure.columns.len());
+            structure.columns.insert(at, column);
+        }
+        self.column = old;
+    }
+}
+
+impl Edit for SetColumn {
+    fn description(&self) -> String {
+        self.description.clone()
+    }
+
+    fn apply(&mut self, structure: &mut Structure) {
+        self.swap(structure);
+    }
+
+    fn revert(&mut self, structure: &mut Structure) {
+        self.swap(structure);
+    }
+
+    fn bytes(&self) -> usize {
+        self.column.as_ref().map_or(0, column_bytes)
     }
 }
 

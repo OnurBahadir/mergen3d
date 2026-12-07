@@ -10,6 +10,7 @@
 //! - Bonds are drawn between shown spheres. [`Completion`] can add atoms
 //!   beyond the boundary: bonded neighbours, or whole molecules.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use glam::DVec3;
@@ -120,21 +121,29 @@ pub fn build(structure: &Structure, bonds: &[FoundBond], options: &DisplayOption
     let (leader, mixed) = shared_positions(structure);
 
     // Bonds between leaders, each once, forward (a < b, or a self-image
-    // with a positive translation).
-    let mut forward: Vec<FoundBond> = bonds
-        .iter()
-        .filter_map(|bond| {
-            let (a, b) = (leader[bond.a as usize], leader[bond.b as usize]);
-            if a == b && bond.image == [0; 3] {
-                return None;
-            }
-            Some(orient(FoundBond { a, b, image: bond.image }))
-        })
-        .collect();
-    if !mixed.is_empty() {
-        forward.par_sort_unstable_by_key(|b| (b.a, b.b, b.image));
-        forward.dedup();
-    }
+    // with a positive translation). Found bonds usually are already, and
+    // are then used as they are.
+    let ready = mixed.is_empty()
+        && bonds.par_iter().all(|&b| orient(b) == b && !(b.a == b.b && b.image == [0; 3]));
+    let forward: Cow<'_, [FoundBond]> = if ready {
+        Cow::Borrowed(bonds)
+    } else {
+        let mut forward: Vec<FoundBond> = bonds
+            .par_iter()
+            .filter_map(|bond| {
+                let (a, b) = (leader[bond.a as usize], leader[bond.b as usize]);
+                if a == b && bond.image == [0; 3] {
+                    return None;
+                }
+                Some(orient(FoundBond { a, b, image: bond.image }))
+            })
+            .collect();
+        if !mixed.is_empty() {
+            forward.par_sort_unstable_by_key(|b| (b.a, b.b, b.image));
+            forward.dedup();
+        }
+        Cow::Owned(forward)
+    };
 
     let Some(lattice) = structure.lattice.filter(|_| structure.is_periodic()) else {
         // Molecules: every atom once, every bond.
@@ -159,16 +168,30 @@ pub fn build(structure: &Structure, bonds: &[FoundBond], options: &DisplayOption
         return DisplayModel { spheres, bonds, mixed };
     };
 
-    let mut spheres = inside_boundary(structure, &lattice, &leader, &options.boundary);
-    let adjacency = Adjacency::new(n, &forward);
-    match options.completion {
-        Completion::None => {}
-        Completion::Neighbours => add_neighbours(&mut spheres, &adjacency, structure, &lattice),
-        Completion::Molecules => {
-            add_molecules(&mut spheres, &forward, &adjacency, structure, &lattice);
+    // The images inside the boundary and the bond graph are independent.
+    let molecules = options.completion == Completion::Molecules;
+    let (mut spheres, (adjacency, components)) = rayon::join(
+        || inside_boundary(structure, &lattice, &leader, &options.boundary),
+        || {
+            rayon::join(
+                || Adjacency::new(n, &forward),
+                || molecules.then(|| Components::new(n, &forward)),
+            )
+        },
+    );
+    let inside = spheres.len();
+    match (options.completion, components) {
+        (Completion::Neighbours, _) => {
+            add_neighbours(&mut spheres, &adjacency, structure, &lattice);
         }
+        (Completion::Molecules, Some(components)) => {
+            add_molecules(&mut spheres, components, &adjacency, structure, &lattice);
+        }
+        _ => {}
     }
-    let spheres = sort_by_atom(spheres, n);
+    // Spheres inside come ordered by atom and image already; only spheres
+    // added beyond the boundary need a sort.
+    let spheres = if spheres.len() == inside { spheres } else { sort_by_atom(spheres, n) };
     let bonds = bonds_between(&spheres, &forward, n);
     DisplayModel { spheres, bonds, mixed }
 }
@@ -300,30 +323,52 @@ fn shown(spheres: &[DisplaySphere]) -> std::collections::HashSet<(u32, [i16; 3])
     spheres.iter().map(|s| (s.atom, s.image)).collect()
 }
 
+/// Adds every bonded neighbour of the spheres inside that is not shown yet.
+///
+/// The spheres inside come grouped by atom (see [`inside_boundary`]), so
+/// "is it shown?" is a look through the few images of one atom; the work
+/// runs in parallel and only the new spheres, found near the boundary,
+/// are sorted and deduplicated.
 fn add_neighbours(
     spheres: &mut Vec<DisplaySphere>,
     adjacency: &Adjacency,
     structure: &Structure,
     lattice: &Lattice,
 ) {
+    let n = structure.atoms.len();
+    debug_assert!(spheres.windows(2).all(|w| w[0].atom <= w[1].atom));
+    let mut first = vec![0_u32; n + 1];
+    for s in spheres.iter() {
+        first[s.atom as usize + 1] += 1;
+    }
+    for i in 0..n {
+        first[i + 1] += first[i];
+    }
+    let inside: &[DisplaySphere] = spheres;
+    let is_shown = |atom: u32, image: [i16; 3]| {
+        inside[first[atom as usize] as usize..first[atom as usize + 1] as usize]
+            .iter()
+            .any(|s| s.image == image)
+    };
+    let mut new: Vec<(u32, [i16; 3])> = inside
+        .par_iter()
+        .flat_map_iter(|s| {
+            adjacency.of(s.atom).iter().filter_map(move |&(neighbour, delta)| {
+                let at = add(s.image, delta);
+                (!is_shown(neighbour, at)).then_some((neighbour, at))
+            })
+        })
+        .collect();
+    new.par_sort_unstable();
+    new.dedup();
     let translations = [lattice.a(), lattice.b(), lattice.c()];
     let positions = structure.atoms.positions();
-    let mut seen = shown(spheres);
-    let inside = spheres.len();
-    for s in 0..inside {
-        let DisplaySphere { atom, image, .. } = spheres[s];
-        for &(neighbour, delta) in adjacency.of(atom) {
-            let at = add(image, delta);
-            if seen.insert((neighbour, at)) {
-                spheres.push(DisplaySphere {
-                    position: positions[neighbour as usize] + translate(&translations, at),
-                    atom: neighbour,
-                    image: at,
-                    inside: false,
-                });
-            }
-        }
-    }
+    spheres.extend(new.into_iter().map(|(atom, image)| DisplaySphere {
+        position: positions[atom as usize] + translate(&translations, image),
+        atom,
+        image,
+        inside: false,
+    }));
 }
 
 /// Union–find over atoms that also tracks each atom's lattice translation
@@ -335,6 +380,8 @@ struct Components {
     offset: Vec<[i32; 3]>,
     /// Per root: the component connects to its own translated copy.
     extended: Vec<bool>,
+    /// Per root: the number of atoms under it, to keep trees shallow.
+    size: Vec<u32>,
     /// Scratch space for `find`.
     path: Vec<u32>,
 }
@@ -345,6 +392,7 @@ impl Components {
             parent: (0..n as u32).collect(),
             offset: vec![[0; 3]; n],
             extended: vec![false; n],
+            size: vec![1; n],
             path: Vec::new(),
         };
         for bond in forward {
@@ -385,22 +433,29 @@ impl Components {
             }
             return;
         }
-        // Hang rb under ra so that b lands at `want`.
-        self.parent[rb as usize] = ra;
-        self.offset[rb as usize] = [0, 1, 2].map(|i| want[i] - ob[i]);
-        self.extended[ra as usize] |= self.extended[rb as usize];
+        // rb sits at `want - ob` relative to ra; hang the smaller tree
+        // under the larger one.
+        let shift = [0, 1, 2].map(|i| want[i] - ob[i]);
+        let (root, child, offset) = if self.size[ra as usize] >= self.size[rb as usize] {
+            (ra, rb, shift)
+        } else {
+            (rb, ra, shift.map(|v| -v))
+        };
+        self.parent[child as usize] = root;
+        self.offset[child as usize] = offset;
+        self.size[root as usize] += self.size[child as usize];
+        self.extended[root as usize] |= self.extended[child as usize];
     }
 }
 
 fn add_molecules(
     spheres: &mut Vec<DisplaySphere>,
-    forward: &[FoundBond],
+    mut components: Components,
     adjacency: &Adjacency,
     structure: &Structure,
     lattice: &Lattice,
 ) {
     let n = structure.atoms.len();
-    let mut components = Components::new(n, forward);
     // Members of each component, with their image relative to the root.
     let mut members: HashMap<u32, Vec<(u32, [i32; 3])>> = HashMap::new();
     for atom in 0..n as u32 {
@@ -570,6 +625,23 @@ mod tests {
             }
         }
         assert!(m.spheres.iter().any(|sp| !sp.inside));
+    }
+
+    #[test]
+    fn spheres_come_ordered_by_atom_and_image() {
+        // Unsorted spheres are taken as they come when nothing is added,
+        // so every completion must give the order of a full sort.
+        let molecules = crystal(10.0, &[("O", [0.95, 0.5, 0.5]), ("H", [0.04, 0.5, 0.5])]);
+        for s in [srtio3(), molecules] {
+            for completion in [Completion::None, Completion::Neighbours, Completion::Molecules] {
+                let m = model(&s, completion);
+                let keys: Vec<_> = m.spheres.iter().map(|s| (s.atom, s.image)).collect();
+                let mut sorted = keys.clone();
+                sorted.sort_unstable();
+                sorted.dedup();
+                assert_eq!(keys, sorted, "{completion:?}");
+            }
+        }
     }
 
     #[test]
