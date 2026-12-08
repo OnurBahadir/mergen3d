@@ -1,0 +1,9 @@
+# pymatgen 2026.10.24: XRDCalculator(wavelength=1.54056, debye_waller_factors={})
+# get_pattern(two_theta_range=(0, 90)); columns: two_theta intensity d
+probe xray
+wavelength 1.54056
+range 0 90
+thermal 0
+44.41088789 100.00000000 2.03816192
+51.74812755 46.40078777 1.76510000
+76.21735862 26.68706031 1.24811418

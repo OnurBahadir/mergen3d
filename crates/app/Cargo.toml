@@ -13,6 +13,7 @@ name = "mergen3d"
 path = "src/main.rs"
 
 [dependencies]
+mergen3d-analysis.workspace = true
 mergen3d-core.workspace = true
 mergen3d-geometry.workspace = true
 mergen3d-io.workspace = true
@@ -37,6 +38,9 @@ tiff.workspace = true
 exr.workspace = true
 half.workspace = true
 serde_json.workspace = true
+# Plot text in PNG files: the Hack font the window uses.
+ab_glyph.workspace = true
+epaint_default_fonts.workspace = true
 
 [lints]
 workspace = true

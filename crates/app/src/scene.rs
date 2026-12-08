@@ -232,10 +232,22 @@ pub struct Scene {
     /// in the detected space group; empty if none was found.
     orbits: Vec<u32>,
     wyckoff: Vec<char>,
+    /// Rotation parts of the detected space group's operations in the
+    /// structure's cell; empty if none was found. Diffraction groups
+    /// reflections into families with them.
+    pub rotations: Vec<[[i32; 3]; 3]>,
     /// Where each phase lies, for a scene of several.
     phases: Option<PhaseLayout>,
     /// The structure was edited: it no longer matches its file.
     pub edited: bool,
+}
+
+/// The distinct rotation parts of a space group's operations.
+fn rotations(analysis: &Analysis) -> Vec<[[i32; 3]; 3]> {
+    let mut out: Vec<[[i32; 3]; 3]> = analysis.operations.iter().map(|op| op.rotation).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// The volumetric data of a crystal whose cell changed from `old` to
@@ -695,6 +707,7 @@ structure {i} of {n}: {}",
         if let Some(analysis) = analysis
             && analysis.orbits.len() == scene.atom_count()
         {
+            scene.rotations = rotations(&analysis);
             scene.orbits = analysis.orbits;
             scene.wyckoff = analysis.wyckoff;
         }
@@ -714,6 +727,7 @@ structure {i} of {n}: {}",
         };
         let info = scene_info(&structure, analysis.as_ref(), missing, label, warnings.len());
         let mut scene = Self::new(info, structure, None, warnings);
+        scene.rotations = analysis.as_ref().map(rotations).unwrap_or_default();
         scene.edited = true;
         scene
     }
@@ -763,12 +777,14 @@ structure {i} of {n}: {}",
         scene.edited = true;
         match analysis {
             Some(analysis) if analysis.orbits.len() == scene.atom_count() => {
+                scene.rotations = rotations(&analysis);
                 scene.orbits = analysis.orbits;
                 scene.wyckoff = analysis.wyckoff;
             }
             None if quick && same_atoms => {
                 scene.orbits = self.orbits.clone();
                 scene.wyckoff = self.wyckoff.clone();
+                scene.rotations = self.rotations.clone();
             }
             _ => {}
         }
@@ -860,6 +876,7 @@ structure {i} of {n}: {}",
             radius: 1.0,
             elements,
             orbits: Vec::new(),
+            rotations: Vec::new(),
             wyckoff: Vec::new(),
             phases: None,
             edited: false,
@@ -991,6 +1008,8 @@ structure {i} of {n}: {}",
             radius,
             elements,
             orbits,
+            // Phases share no space group.
+            rotations: Vec::new(),
             wyckoff,
             phases: Some(layout),
             edited: first.edited,

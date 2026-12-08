@@ -127,6 +127,11 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         edited_selection = Some(edited.selection.iter().collect::<Vec<u32>>());
         scene = edited.scene;
     }
+    crate::diffraction::write_requested(
+        &scene.structure,
+        scene.rotations.clone(),
+        &args.diffraction,
+    )?;
     // Isosurfaces are of the first structure's data, also under phases.
     let mut volume = scene.volume.clone();
     // The field the formulas made last, drawn unless another is asked for.

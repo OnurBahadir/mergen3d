@@ -16,6 +16,7 @@ use super::theme::{ACCENT, BG, LINE, LINE_STRONG, MEASURE, PANEL, TEXT, TEXT_MUT
 use super::windows::level_text;
 use super::{Action, UiState};
 use crate::isosurfaces::Gradient;
+use crate::plot::axis::{nice_step, tick_text};
 use crate::slices::{Slice, SliceSamples, scale_position};
 
 /// Points of a profile.
@@ -371,33 +372,6 @@ fn update_cache(
     map.cache = Some(MapCache { samples: samples.clone(), look, texture, contours });
 }
 
-/// A step of 1, 2 or 5 times a power of ten giving about `count` ticks
-/// over `span`.
-fn nice_step(span: f64, count: f64) -> f64 {
-    let raw = (span / count.max(1.0)).max(1e-12);
-    let power = 10f64.powf(raw.log10().floor());
-    let mantissa = raw / power;
-    let nice = if mantissa < 1.5 {
-        1.0
-    } else if mantissa < 3.5 {
-        2.0
-    } else if mantissa < 7.5 {
-        5.0
-    } else {
-        10.0
-    };
-    nice * power
-}
-
-/// A tick's value with as many decimals as its step has (one for 0.2), so
-/// that 3 × 0.2 reads 0.6 and not 0.6000000000000001.
-fn tick_text(value: f64, step: f64) -> String {
-    let decimals = (-step.log10().floor()).clamp(0.0, 12.0) as usize;
-    // Adding 0 turns −0 into 0.
-    let value = (value / step).round() * step + 0.0;
-    format!("{value:.decimals$}")
-}
-
 /// Ticks in Å along the bottom (u) and left (v) of the map.
 fn axes(painter: &egui::Painter, view: &View, size: [f64; 2]) {
     let area = view.area;
@@ -674,24 +648,6 @@ fn profile_text(samples: &SliceSamples, slice: &Slice, a: [f64; 2], b: [f64; 2])
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ticks_have_the_decimals_of_their_step() {
-        let texts: Vec<String> = (0..6).map(|i| tick_text(f64::from(i) * 0.2, 0.2)).collect();
-        assert_eq!(texts, ["0.0", "0.2", "0.4", "0.6", "0.8", "1.0"]);
-        assert_eq!(tick_text(2.4000000000000004, 0.2), "2.4");
-        assert_eq!(tick_text(15.0, 5.0), "15");
-        assert_eq!(tick_text(0.15, 0.05), "0.15");
-        assert_eq!(tick_text(-0.0, 0.5), "0.0");
-    }
-
-    #[test]
-    fn steps_are_round() {
-        assert_eq!(nice_step(10.0, 5.0), 2.0);
-        assert_eq!(nice_step(7.8, 4.0), 2.0);
-        assert_eq!(nice_step(0.03, 3.0), 0.01);
-        assert_eq!(nice_step(100.0, 2.0), 50.0);
-    }
 
     #[test]
     fn views_map_the_slice_to_the_screen_and_back() {

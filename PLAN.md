@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu onaylandı ve GitHub'a gönderildi (`f2c1584`, 418 test). Şu an **Faz 6a — Kırınım**; Faz 6'nın tasarımı 2026-12-08'de kararlaştırıldı (§5 "Faz 6 kararları", §9 madde 8). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
+> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu onaylandı ve GitHub'a gönderildi (`f2c1584`, 418 test). **Faz 6a — Kırınım** onaylandı (2026-12-08, 447 test) ve lokalde commit edildi, GitHub'a gönderilmedi; sıradaki **Faz 6b — Yapı analizi ve Wulff**. Faz 6'nın tasarımı 2026-12-08'de kararlaştırıldı (§5 "Faz 6 kararları", §9 madde 8). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
 >
 > Genel durum, yapılanlar, yapılacaklar ve ertelenenler §0'da.
 
@@ -12,7 +12,7 @@
 
 ## 0. İlerleme özeti
 
-Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-08 (Faz 6 tasarımından sonra).
+Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-08 (Faz 6a bitince).
 
 ### 0.1 Genel durum
 
@@ -31,12 +31,13 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 | 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✔ |
 | 5c | Yüzeyler → **v0.2.0** (etiket ve sürüm) | 2026-12-08 | `1da62f7` | 413 | ✔ |
 | — | v0.2 sağlamlaştırma turu | 2026-12-08 | `f2c1584` | 418 | ✔ |
+| 6a | Kırınım | 2026-12-08 | lokal | 447 | — |
 
-- **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 63.000 satır Rust ve WGSL. 418 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
+- **Kod:** 7 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; ikili `mergen3d`), yaklaşık 68.000 satır Rust ve WGSL. 447 test geçiyor, 11 test `--ignored` ile (zamanlamalar ve referans yardımcıları); clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
 - **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). `f2c1584`'te yeşil (2026-12-08); ayrı `Advisories` işi RustSec ilanlarını her push'ta ve haftada bir denetliyor.
 - **Sürümler:** v0.1.0 (Faz 0–3, 2026-12-06) ve v0.2.0 (Faz 4–5, 2026-12-08) yayımlandı; ikisi de yalnız kaynak ve sürüm notlarıyla (hazır ikili yok). Sürüm ve push kullanıcı isteyince.
-- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c), `docs/images/` (README görüntüleri), bu plan.
-- **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Symmetry…*, *Powder Diffraction Pattern…*, *Crystal Shape (Wulff)…* (Faz 6); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
+- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c; "Unreleased" altında sağlamlaştırma turu ve 6a), `docs/images/` (README görüntüleri), bu plan.
+- **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Crystal Shape (Wulff)…* (Faz 6b) ve *Symmetry…* (Faz 6c); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
 - **§3.3 performans hedefleri** (referans makine):
 
   | İşlem | Hedef | Ölçülen | |
@@ -155,15 +156,17 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~`--offscreen` komut satırı düzenlemelerini uyguluyor: yeni `command` modülü, pencere (`Running`) ve ekran dışı (`Headless`) aynı `Editable` arayüzüyle aynı fonksiyonları çağırıyor; TiO₂(110)+CO iki yolda da 146 atom, 72 sabit~~ ✔
 - ~~418 test (v0.2.0'dan 5 fazla); CHANGELOG "Unreleased — v0.2 hardening"~~ ✔
 
+**Faz 6a — Kırınım** (onay 2026-12-08; lokalde commit edildi, GitHub'a gönderilmedi)
+- ~~Yeni `mergen3d-analysis` crate'i: toz XRD (Cu, Mo, Co, Fe, Cr, Ag anotları ya da serbest λ; Kα2 yarı şiddetle kendi LP'siyle), nötron, kısmi doluluk, dosyadaki U_iso/B_iso/U_aniso'dan termal faktör, Laue dönmeleriyle aileler ve çokluk, hegzagonal eksenlerde (h k i l); pseudo-Voigt (sabit ya da Caglioti); kinematik SAED (sıfırıncı Laue bölgesi, göreli λ, kamera sabiti); xy/xye/csv okuyucu~~ ✔
+- ~~Ortak grafik modülü (`plot`): aynı model ekrana, SVG'ye, PDF'e (kendi yazıcımız, base-14 fontlar) ve PNG'ye (kendi kenar yumuşatmalı rasterleştiricimiz, Hack fontu) çiziyor; 2D MAP'in eksen kodu `plot::axis`'e taşındı~~ ✔
+- ~~Alt panelde DIFFRACTION sekmesi (POWDER, TABLE, ELECTRON); Analysis › *Powder Diffraction Pattern…* ve yeni *Electron Diffraction…*; arka plan iş parçacığında hesap, düzenlemeden sonra yeniden; yakınlaştırma, kaydırma, üzerine gelince tepe/nokta, tıklayınca işaret; ölçülen desen bindirme; Plot…, Peaks CSV…, Curve CSV…, CSV…~~ ✔
+- ~~Komut satırı: `--peaks`, `--pattern`, `--powder-plot`, `--spots`, `--saed-plot` ve ayarları; pencerede ve `--offscreen`'de düzenlenmiş yapıdan~~ ✔
+- ~~Bitiş kriteri: 31 yapının 67 referans deseninde 11.384 tepe pymatgen'le 10⁻⁵° ve şiddetin 10⁻⁶'sı içinde eşleşiyor; referanslar repoda, testler pymatgen'siz~~ ✔
+- ~~447 test (sağlamlaştırma turundan 29 fazla); README (Diffraction bölümü, komut satırı, üç görüntü), CHANGELOG~~ ✔
+
 ### 0.3 Yapılacaklar
 
-**Şu an: Faz 6a — Kırınım** (tasarım 2026-12-08'de kararlaştırıldı; ayrıntılar §5 "Faz 6 kararları")
-- Yeni `analysis` crate'i (arayüz kodu yok, §3.1'deki plana göre): toz XRD (anot hazır ayarları ya da λ; atomik form faktörleri, Lorentz-polarizasyon, çokluk, kısmi doluluk, dosyadaki B/U'dan termal faktör, Kα1 + Kα2 ikilisi, pseudo-Voigt), nötron (koherent saçılma uzunlukları), yapı faktörü tablosu (hkl, d, 2θ, |F|, çokluk, I), kinematik SAED (zon ekseni).
-- Ortak grafik modülü (kendi çizimimiz; 2D MAP'in eksen ve işaret kodu buraya taşınıyor): yakınlaştırma, kaydırma, tepe üzerine gelince hkl; aynı model ekrana ve SVG, PDF (kendi küçük vektör yazıcımız), PNG'ye çiziyor; CSV tepe tablosu ve eğri.
-- Alt panelde **DIFFRACTION** sekmesi; Analysis › *Powder Diffraction Pattern…* onu açıyor (pasif öğe çalışır oluyor).
-- Deneysel desen içe aktarma (xy, xye, csv) ve hesaplananın üstüne bindirme.
-- Komut satırı: deseni, tepe tablosunu ve grafiği dosyaya yazan seçenekler.
-- *Bitiş:* tepe konumları ve şiddetleri pymatgen'le eşleşiyor (Si, NaCl, rutil, düşük simetrili yapılar, COD korpusundan örnekler); referans listeleri repoda, testler pymatgen'siz koşuyor.
+**Sıradaki: Faz 6b — Yapı analizi ve Wulff** (aşağıda). 6a onaylandı (2026-12-08; yapılanlar §0.2'de, ayrıntılar §5 "Faz 6a sonuçları"). 6b'nin ayrıntıları başlamadan önce kullanıcıyla konuşulacak.
 
 **Faz 4'ten açık kalan**
 - Gerçek VASP çıktılarıyla deneme ve görsel karşılaştırma (CHGCAR, LOCPOT, ELFCAR, PARCHG; spinli ve kolineer olmayan). 4a–4c sentetik verilerle yapıldı. Dosya kullanıcıdan gelebilir ya da açık bir veri kümesinden indirilebilir (indirme için izin istenir).
@@ -1187,15 +1190,44 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - Yerleşim: alt panelde sekmeler (DIFFRACTION; 6b'de yapı analizi için bir tane daha); Analysis menüsü açıyor, ayarlar sekmenin içinde.
     - Deneysel desen: xy, xye, csv (.xrdml, Bruker .raw, GSAS şimdilik yok).
     - XRD'de temel fiziğe ek olarak dosyadaki B/U'dan termal faktör ve Kα2 ikilisi. Tercihli yönelim ve anormal saçılma şimdilik yok.
-    - Doğrulama pymatgen'le: 6a testlerine gelince scratchpad'deki ayrı bir sanal ortama kuruluyor (PyPI'den ≈150 MB; izin bu kararla verildi); referans tepe listeleri küçük metin dosyaları olarak repoya giriyor.
+    - Doğrulama pymatgen'le: 6a testlerine gelince scratchpad'deki ayrı bir sanal ortama kuruluyor (PyPI'den ≈150 MB; izin bu kararla verildi); referans tepe listeleri küçük metin dosyaları olarak repoya giriyor. *(Kurulum 587 MB tuttu; kullanıcıya söylendi. Ortam scratchpad'de, repoya girmiyor.)*
   - *Benim kararlarım (6a, uygularken ayrıntılanacak):*
     - Hesaplar yeni `analysis` crate'inde (`core` ve `symmetry`'ye bağlı, arayüz kodu yok).
-    - Yansımalar küre içindeki bütün (hkl)'ler tek tek hesaplanıp aynı d ve |F|'ye sahip olanlar birleştirilerek bulunuyor: çokluk simetriden türetilmiyor, P1 dahil her yapıda doğru.
+    - Yansımalar küre içindeki bütün (hkl)'ler tek tek hesaplanıp aynı d ve |F|'ye sahip olanlar birleştirilerek bulunuyor: çokluk simetriden türetilmiyor, P1 dahil her yapıda doğru. *(Uygulamada değişti: şiddet zaten her yansımanın toplamı, bu yüzden simetriden bağımsız; aileler ise uzay grubunun dönmeleri ve tersleri (Laue grubu) altındaki yörüngeler, çünkü aynı d ve |F|'ye kazara düşen ayrı aileler (kübikte {511} ve {333}) ayrı listelenmeli. Dönme yoksa eşit |F|²'ye düşülüyor.)*
     - Anot hazır ayarları Cu, Mo, Co, Fe, Cr, Ag (Kα1, Kα2); serbest λ'da ikili yok. Lorentz-polarizasyon monokromatörsüz (1 + cos²2θ) / (sin²θ cos θ); nötronda yalnız Lorentz.
     - Tepe profili pseudo-Voigt; FWHM sabit ya da Caglioti (U, V, W).
-    - Form faktörü ve saçılma uzunluğu tablolarının kaynağı ve lisansı uygulamadan önce seçilip buraya yazılacak; pymatgen'le eşleşmesi için aynı kaynak tercih ediliyor.
-    - SAED kinematik: sıfırıncı Laue bölgesi, elektron form faktörleri X-ışını faktörlerinden Mott–Bethe ile, hızlandırma gerilimi (varsayılan 200 kV) ve kamera uzunluğu.
+    - Form faktörü ve saçılma uzunluğu tablolarının kaynağı ve lisansı uygulamadan önce seçilip buraya yazılacak; pymatgen'le eşleşmesi için aynı kaynak tercih ediliyor. *(Seçildi: pymatgen'in veri dosyaları (MIT). X-ışını için Doyle & Turner (1968) dört Gauss'lu elektron saçılma faktörü fitleri (De Graef & McHenry'nin tablosu, Z = 1–98), nötron için Sears (1992) koherent saçılma uzunlukları (NIST). `tables.rs` bir betikle üretildi; başlığında kaynaklar ve pymatgen'in lisansı var.)*
+    - SAED kinematik: sıfırıncı Laue bölgesi, elektron form faktörleri X-ışını faktörlerinden Mott–Bethe ile, hızlandırma gerilimi (varsayılan 200 kV) ve kamera uzunluğu. *(Uygulamada ters yönde: tablo zaten elektron faktörlerini veriyor; X-ışını faktörleri ondan Mott–Bethe ile, f = Z − 41,78214 s² Σ aᵢ exp(−bᵢ s²), pymatgen gibi.)*
     - Manyetik nötron saçılması (mCIF momentlerinden) Faz 6'nın dışında; istenirse sonra.
+- **Faz 6a sonuçları (2026-12-08):**
+  - **Analiz** (`mergen3d-analysis`, yeni; `core`, `glam`, `rayon`, `thiserror`'a bağlı):
+    - `scattering` ve `tables`: Mott–Bethe sabiti 41,78214 Å⁻²; s = sinθ/λ = |g|/2; kukla atom ve Z = 0 için veri yok, desenden çıkarılıyor ve adı yazılıyor.
+    - `diffraction`: yansımalar |g| ≤ 2/λ küresinde, yarım uzay ve Friedel eşleri, |h| ≤ g_max |a|; iş sınırı atom × yansıma ≤ 2·10⁹ (aşılırsa hata). F = Σ f(s) · doluluk · exp(−B s²) · exp(2πi h·r), rayon ile paralel. Tepeler 10⁻⁷ bağıl |g| içinde birleşiyor; aileler Laue yörüngeleri, temsilci en çok negatif olmayan indisli olan; en büyük tepe 100, 10⁻³'ün altı atılıyor. LP (1 + cos²2θ)/(sin²θ cosθ), nötronda yalnız Lorentz. Kα2 oranı 0,5, I₂ = I₁ · 0,5 · LP(θ₂)/LP(θ₁). Hegzagonal eksenler (γ = 120°, a = b) dört indisle.
+    - `profile`: birim alanlı pseudo-Voigt, ±60 FWHM menzil, en çok 200.000 nokta, eğri en yüksek noktası 100 olacak şekilde; sabit ya da Caglioti genişlik (en az 10⁻⁴°).
+    - `saed`: hu + kv + lw = 0 düzlemi, göreli λ (200 kV'ta 0,025079 Å), λL, x en yakın güçlü noktaya, y = zon × x; 10⁻⁴'ün altındaki noktalar atılıyor.
+    - `measured`: yorum ve başlık satırları, boşluk/virgül/noktalı virgül, ondalık virgül, BOM, sıralama; üçüncü sütun σ.
+  - **Uygulama:**
+    - `plot` (yeni): `Plot`, `Layer`, `Mark` (çizgi, çubuk, disk, etiket) ve `Frame`; `Canvas` arayüzünü ekran (egui), SVG, PDF ve PNG uyguluyor. PDF: Courier ve Symbol (Yunan harfleri), WinAnsi, kendi xref tablosu. PNG: en yüksek kaplamalı çizgiler, Hack fontu `ab_glyph` ile (yeni bağımlılık yok: `ab_glyph` ve `epaint_default_fonts` çalışma alanında zaten vardı, Cargo.lock'a yeni paket girmedi), 3× ölçek, 300 dpi bilgisi. Dosyalar 640 × 400 nokta, kâğıt renkleri. `axis`: 2D MAP'le ortak tik adımı ve yazısı.
+    - `diffraction` (model) ve `ui::diffraction`: girdiler (`Inputs`) ve yapı değişince tek bir arka plan işi; ayarlar sütunu (236 px) ve içerik; POWDER (eğri, çubuklar, Bragg tikleri, en güçlü 40 tepenin hkl'si, ölçülen desen, gösterge), TABLE (sanal satırlar, Copy), ELECTRON (disk alanı şiddetle, iç noktaların etiketi). Nokta boyutu ve etiketler noktalar arası piksel uzaklığına göre (kısa panelde etiket yok, noktalar küçülüyor); varsayılan genişlik uzun kenarın erişimi pek aşmayacağı kadar.
+    - `Scene` uzay grubunun dönmelerini taşıyor (dosyadan, yeni ve düzenlenmiş yapıda; fazlar birleşince yok).
+    - Analysis menüsü: *Powder Diffraction Pattern…* ve *Electron Diffraction…* kristalde etkin; *Crystal Shape (Wulff)…* 6b'ye, *Symmetry…* 6c'ye işaret ediyor.
+  - **Komut satırı:** `--diffraction cu|mo|co|fe|cr|ag|xray:λ|neutron:λ`, `--no-alpha2`, `--two-theta LO:HI`, `--no-thermal`, `--fwhm`, `--caglioti U,V,W`, `--eta`, `--step`, `--measured`; `--peaks`, `--pattern`, `--powder-plot`; `--zone`, `--voltage`, `--camera-length`, `--g-max`; `--spots`, `--saed-plot`. Dosyalar düzenlemelerden sonraki yapıdan, pencerede ve `--offscreen`'de; pencerede seçenekler paneli de kuruyor. Süre ve tepe sayısı yazdırılıyor.
+  - **Ölçümler** (referans makine, release):
+
+    | Yapı | Hesap | Süre |
+    |---|---|---|
+    | Kalsit (30 atom), Cu, 5–90° | 1.230 yansıma → 33 tepe | 1 ms |
+    | Faujasit (832 atom, a = 24,7 Å), Cu | 51.416 yansıma → 162 tepe | 72 ms |
+    | Faujasit, Mo | 525.270 yansıma → 736 tepe | 788 ms |
+    | Kalsit 4 × 4 × 2 (960 atom), Cu | 39.702 yansıma → 33 tepe (birim hücreyle aynı) | 63 ms |
+    | Faujasit, SAED [001] | 548 nokta | 6 ms |
+
+  - **pymatgen karşılaştırması:** 31 yapı (Si, NaCl, rutil, termal faktörlü Si ve NaCl, 26 COD yapısı: P1'den kübiğe, hegzagonal ve romboedral eksenler, karışık ve kısmi doluluk) için XRDCalculator ve NDCalculator (2026.10.24) ile Cu (0–90°), nötron λ = 1,54 Å (10–120°) ve beş yapıda Mo: 67 desen, 0,01'in üstündeki 11.384 tepe 10⁻⁵° ve şiddetin 10⁻⁶'sı içinde. Referanslar ve atomlar (`*.ref`, `*.cell`) `crates/analysis/tests/pymatgen`'de; `tools/diffraction_reference.py` onları yeniden üretiyor. Karşılaştırma CIF okumasından bağımsız: iki program aynı atom listesini alıyor.
+  - **Testler:** toplam 447 test geçiyor (sağlamlaştırma turunda 418), 11 test `--ignored` ile. Yenileri: saçılma faktörleri (X-ışını elektron sayısından başlayıp düşüyor, negatif nötron uzunlukları), elmas yapılı Si'nin yansımaları ve Kα2, NaCl'nin güçlü/zayıf sırası, termal faktör, nötron, dönmesiz ailelerin eşit genliğe düşmesi, hegzagonal dört indis, hatalı girdiler; pseudo-Voigt alanı ve genişliği, Caglioti, eğrinin tepeleri; SAED (200 kV dalga boyu, Si [001]'in {220} ağı, sıfır zon); ölçülen desen biçimleri ve hataları; pymatgen karşılaştırması; eksen tikleri, PDF'te Symbol'den Yunan harfleri ve geçerli xref, PNG'de kırpma ve Hack genişliği; arka plan hesabının bir kez yapılması, en güçlü tepelerin etiketi; komut satırı. clippy ve rustfmt temiz.
+  - **Elle deneme (2026-12-08):** pencerede kalsit üzerinde POWDER, TABLE ve ELECTRON bilgisayar kullanımıyla açıldı; komut satırı ayarlarının panele geçtiği pencere görüntüsüyle doğrulandı. Bulunan ve düzeltilenler:
+    - TABLE'da dört indisli hkl, d sütununun üstüne biniyordu: hkl sütunu artık sola hizalı.
+    - Kısa ve geniş panelde ELECTRON deseni küçük bir lekeydi, noktalar ve etiketler üst üste biniyordu: nokta boyutu ve etiketler piksel aralığına göre, varsayılan genişlik panelin en-boy oranına göre.
+    - *Plot…* arayüzden denendi: önerilen ad `9007286_powder`, `.pdf` yazılınca PDF kaydedildi, durum satırı yolu verdi, dosya Chromium'un PDF görüntüleyicisinde doğru çizildi. *Peaks CSV…*, *Curve CSV…*, *CSV…* ve ölçülen desen için *Open…* arayüzden denenmedi; aynı okuma ve yazma kodu komut satırından denendi.
 
 ### Faz 7 — DFT çıktıları ve kuantum kimya
 - vasprun.xml, OUTCAR (son yapı, kuvvetler, manyetik momentler), QE, CASTEP, FHI-aims

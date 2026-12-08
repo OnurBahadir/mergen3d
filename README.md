@@ -6,8 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 5 (structure builder) is done: editing (5a), cell operations and doping
-> (5b), and surfaces, interfaces and adsorption (5c). Latest release: v0.2.** MERGEN3D
+> **Status: Phase 6 (analysis) is under way: diffraction (6a) is done; structure analysis
+> and crystal shapes (6b), and Bader charges and a symmetry panel (6c) come next. Latest
+> release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube
 > and XSF files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
@@ -30,8 +31,10 @@ morphologies. Written in Rust on wgpu and egui.
 > and standard cells) and strained, and atoms are substituted or removed, at random or
 > spread apart. Slabs are cut along any (h k l) with a chosen termination, vacuum and fixed
 > bottom layers, two slabs are stacked into an interface over a lattice match, and
-> molecules are placed on the top, bridge and hollow sites of a surface. Structures open in
-> tabs, phases can be drawn over one another, a
+> molecules are placed on the top, bridge and hollow sites of a surface. A Diffraction panel
+> computes powder X-ray and neutron patterns and electron diffraction patterns, matching
+> pymatgen's, draws a measured pattern over them, and saves plots as SVG, PDF or PNG and
+> tables as CSV. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -91,7 +94,14 @@ and adds `--transform 1,-1,0/1,1,0/0,0,1` (fractions such as `1/2` allowed) with
 `--max-area 400` and `--match-tolerance 3`; `--adsorb CO@top:3` (a molecule, a kind of site
 and the number of its class) with `--adsorb-height 2` and `--adsorb-turn 45`; and
 `--select-below 5`. These runs print the terminations, matches and site classes they choose
-from. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+from. Phase 6a adds diffraction files of the structure after the edits: `--peaks peaks.csv`,
+`--pattern pattern.csv` and `--powder-plot powder.svg` (or `.pdf`, `.png`) for the powder
+pattern, set by `--diffraction mo` (an anode, or `xray:0.7093`, `neutron:1.54`),
+`--no-alpha2`, `--two-theta 10:120`, `--no-thermal`, `--fwhm 0.05` or
+`--caglioti 0.004,-0.002,0.004`, `--eta 0.3`, `--step 0.02` and `--measured scan.xy`; and
+`--spots spots.csv` and `--saed-plot saed.png` for the electron pattern, set by
+`--zone 1,1,0`, `--voltage 300`, `--camera-length 800` and `--g-max 2`. In the window these
+options also set up the Diffraction panel. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
 
@@ -104,6 +114,8 @@ mergen3d rutile.cif --slab 110 --layers 4 --fix-bottom 2 --supercell 3x2x1 \
   --adsorb CO@top:3 --save-structure TiO2-110-CO.vasp            # 146 atoms, 72 fixed
 mergen3d hBN.cif --interface graphene.cif --match-tolerance 0.5 \
   --save-structure hBN-graphene.vasp                            # 27 : 28 cells, -0.09 %
+mergen3d calcite.cif --offscreen 64x64 --two-theta 20:70 \
+  --peaks calcite.csv --powder-plot calcite.pdf                 # 20 peaks, Cu Kα1 + Kα2
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -414,9 +426,58 @@ found first and moyo is given the primitive cell. A cell that almost repeats, as
 supercell with a few defects does, would take seconds to search and is not searched; the
 Symmetry panel says so.
 
+### Diffraction
+
+**Analysis → Powder Diffraction Pattern…** (or **Electron Diffraction…**) brings the
+**Diffraction** tab of the bottom panel to the front. Its patterns are of the crystal
+shown; they are computed in the background and again after every edit.
+
+- **Powder:** X-ray patterns from a Cu, Mo, Co, Fe, Cr or Ag anode (Kα1 with Kα2 at half
+  intensity, or Kα1 alone) or at any wavelength, and neutron patterns at any wavelength,
+  over a 2θ range. An intensity is |F|² times the multiplicity and the Lorentz–polarization
+  factor (no polarization for neutrons), the largest peak 100. F sums the atoms with their
+  occupancies and thermal factors (U_iso, B_iso, or U_eq of U_aniso); X-ray form factors
+  come from the Doyle–Turner fits through the Mott–Bethe formula, neutron scattering lengths
+  from Sears' table. Reflections at the same 2θ make one peak, and reflections the space
+  group's rotations relate make one family with its multiplicity. Hexagonal and
+  rhombohedral cells on hexagonal axes are indexed (h k i l).
+- **Peak shape:** pseudo-Voigt peaks of a constant width or a Caglioti width (U, V, W),
+  with a Lorentzian fraction η.
+- **Plot:** the curve, the peaks as lines (Kα2 lighter), Bragg ticks under the axis and the
+  hkl of the strongest peaks. The wheel zooms, a drag pans and a double click shows the
+  whole range again; the pointer shows the nearest peak (2θ, d, intensity and its
+  families), and a click marks it.
+- **Table:** 2θ, d, h k l, multiplicity, |F| and intensity of every family; **Copy** copies
+  it as tab-separated text.
+- **Measured pattern:** an xy, xye or csv file (2θ and intensity; comments, a header,
+  commas, semicolons and decimal commas are read) drawn over the calculated pattern at the
+  same height.
+- **Electron:** the kinematic zero-order Laue zone of a zone axis [u v w], at an
+  accelerating voltage (relativistic wavelength) and a camera length (camera constant λL),
+  out to a reach in Å⁻¹. Spot areas follow the intensities, and the inner spots are
+  labelled where there is room; the pointer shows a spot's d, |g|, distance on the film
+  and |F|. Double diffraction is not modelled, so kinematically forbidden spots stay dark
+  (002 of silicon).
+- **Files:** **Plot…** saves the plot shown as SVG, PDF or PNG, drawn for paper (white,
+  640 × 400 points, PNG at 3×); **Peaks CSV…**, **Curve CSV…** and, for the electron
+  pattern, **CSV…** save the tables.
+
+The powder patterns match pymatgen's (XRDCalculator and NDCalculator, 2026.10.24): 67
+reference patterns of 31 structures (Si, NaCl, rutile, thermal factors, and 26 COD
+structures of every crystal system, with mixed and partial occupancies) agree to 10⁻⁵° and
+10⁻⁶ of the intensities, 11,384 peaks in all. The references are in the repository, so the
+tests run without pymatgen.
+
+| | |
+|---|---|
+| ![Calcite powder pattern](docs/images/diffraction-powder.png) Calcite, Cu Kα1 + Kα2 (`--powder-plot`) | ![Silicon along 110](docs/images/diffraction-saed.png) Silicon along [1 1 0] at 200 kV (`--saed-plot`) |
+
+![The Diffraction tab with the powder pattern of calcite](docs/images/window-diffraction.png)
+
 ### Panels and tabs
 
-Next to Output and Log, the bottom panel has three more tabs:
+Next to Output and Log, and the 2D Map and Diffraction tabs described above, the bottom
+panel has three more tabs:
 
 - **Atoms:** every atom in one table: site, element, fractional and Cartesian coordinates,
   occupancy, Wyckoff letter, the axes an atom is fixed along (selective dynamics), and up
@@ -631,15 +692,17 @@ crates/
              lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),
              slice planes and frames, contour lines
   io/        file formats, format detection, compression, ZIP archives (project files)
+  analysis/  diffraction: scattering tables, structure factors, powder X-ray and neutron
+             patterns, peak shapes, electron diffraction, measured patterns
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
              culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
              slices, volume rendering
   app/       the mergen3d binary: window, egui UI, tabs, phases, edit mode and gizmo,
              projects and native structure records, image export, volume arithmetic and
-             integrals, transfer functions, benchmarks
+             integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
-tools/             corpus download and spglib reference scripts (Python)
+tools/             corpus download, spglib and pymatgen reference scripts (Python)
 ```
 
 ## Development
@@ -655,6 +718,11 @@ The corpus tests (`crates/io/tests/corpus.rs`) read every file in `tests/corpus/
 and read each structure in every format, and compare the detected symmetry with spglib's
 answers stored in `tests/corpus/cod/spglib-reference.json`. Python and spglib are needed only
 to regenerate that file; [tests/corpus/cod/README.md](tests/corpus/cod/README.md) explains how.
+
+The diffraction tests (`crates/analysis/tests/pymatgen.rs`) compare powder patterns with
+pymatgen's, stored in `crates/analysis/tests/pymatgen/*.ref` next to the atoms they were made
+from (`*.cell`). pymatgen is needed only to regenerate them with
+`tools/diffraction_reference.py`; the test file's header shows how.
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU

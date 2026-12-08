@@ -3,6 +3,65 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 6a: diffraction
+
+The first of three parts of Phase 6 (analysis).
+
+### Powder diffraction
+- A new crate, `mergen3d-analysis`, computes powder patterns of a crystal: X-rays from a Cu,
+  Mo, Co, Fe, Cr or Ag anode (Kα1, and Kα2 at half intensity scaled by its own
+  Lorentz–polarization factor) or at any wavelength, and neutrons at any wavelength.
+- Reflections are enumerated in a sphere of reciprocal space, one half and its Friedel
+  mates; structure factors sum the atoms with their occupancies and thermal factors
+  (B = 8π²U from U_iso, B_iso or U_eq of U_aniso), in parallel. X-ray form factors follow
+  from Doyle–Turner fits of the electron factors by the Mott–Bethe formula; neutron
+  scattering lengths are Sears' (NIST). Elements without data are left out and named.
+- Peaks gather the reflections of one 2θ; families gather those the space group's rotations
+  (with the inversion of Laue symmetry) relate, each named by a representative hkl, with its
+  multiplicity and |F|. Hexagonal axes give four indices (h k i l).
+- Pseudo-Voigt peak shapes of a constant or Caglioti width and a Lorentzian fraction make
+  the curve; measured patterns are read from xy, xye and csv files.
+
+### Electron diffraction
+- Kinematic patterns of the zero-order Laue zone along a zone axis [u v w]: relativistic
+  wavelength from the voltage, camera constant λL, spots out to a reach in Å⁻¹ with their
+  intensities, the x axis along the nearest strong spot.
+
+### Plots
+- One plot model draws on the screen and into SVG, PDF (a small writer of its own, base-14
+  fonts) and PNG (an anti-aliased rasterizer with the Hack font) files, alike.
+
+### Diffraction panel
+- A **Diffraction** tab in the bottom panel, opened by **Analysis → Powder Diffraction
+  Pattern…** or **Electron Diffraction…**, with **Powder**, **Table** and **Electron**
+  views. Patterns are computed in a background thread, one at a time, and again after an
+  edit.
+- Powder: beam, Kα2, 2θ range, thermal factors, peak shape; the curve, peaks, Bragg ticks
+  and the hkl of the strongest peaks; zoom, pan, the nearest peak under the pointer, a click
+  marks it; a measured pattern drawn over the calculated one.
+- Table: every family's 2θ, d, hkl, multiplicity, |F| and intensity, with **Copy**.
+- Electron: zone axis, voltage, camera length, reach; spots sized by intensity, the inner
+  ones labelled where there is room, the spot under the pointer, wheel zoom.
+- **Plot…** saves the view as SVG, PDF or PNG, drawn for paper; **Peaks CSV…**,
+  **Curve CSV…** and **CSV…** (spots) save the tables.
+
+### Command line
+- `--peaks`, `--pattern`, `--powder-plot`, `--spots` and `--saed-plot` write the files of
+  the structure after the edits, in the window and with `--offscreen`; `--diffraction`,
+  `--no-alpha2`, `--two-theta`, `--no-thermal`, `--fwhm`, `--caglioti`, `--eta`, `--step`,
+  `--measured`, `--zone`, `--voltage`, `--camera-length` and `--g-max` set them up, and the
+  panel in the window.
+
+### Development
+- The powder patterns match pymatgen 2026.10.24: 67 reference patterns of 31 structures
+  (Si, NaCl, rutile, thermal factors, 26 COD structures of every crystal system) agree to
+  10⁻⁵° and 10⁻⁶ of the intensities, 11,384 peaks. The references and the atoms they were
+  made from are in the repository (`crates/analysis/tests/pymatgen`), with the script that
+  makes them (`tools/diffraction_reference.py`); the tests do not need pymatgen.
+- The scattering tables are generated from pymatgen's data files (MIT licence, cited in
+  the source).
+- 447 tests (29 more than the hardening round).
+
 ## Unreleased — v0.2 hardening
 
 A short round between Phase 5 and Phase 6.

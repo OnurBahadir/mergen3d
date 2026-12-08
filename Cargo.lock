@@ -1641,15 +1641,18 @@ dependencies = [
 name = "mergen3d"
 version = "0.2.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "egui",
  "egui-wgpu",
  "egui-winit",
  "egui_dock",
+ "epaint_default_fonts",
  "exr",
  "glam 0.34.3",
  "half",
  "image",
+ "mergen3d-analysis",
  "mergen3d-core",
  "mergen3d-geometry",
  "mergen3d-io",
@@ -1665,6 +1668,17 @@ dependencies = [
  "tracing-subscriber",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "mergen3d-analysis"
+version = "0.2.0"
+dependencies = [
+ "glam 0.34.3",
+ "mergen3d-core",
+ "mergen3d-io",
+ "rayon",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

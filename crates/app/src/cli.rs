@@ -3,14 +3,18 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use mergen3d_analysis::Anode;
+use mergen3d_analysis::profile::{Shape, Width};
 use mergen3d_core::demo::Cells;
 use mergen3d_core::interface::{InterfaceSpec, MatchOptions, StrainOn};
 use mergen3d_core::surface::{self, SlabSpec, Thickness};
 use mergen3d_core::{ColorScheme, Element};
 use mergen3d_render::Lighting;
 
+use crate::diffraction::Source;
 use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
 use crate::isosurfaces::Gradient;
+use crate::plot::PlotFormat;
 use crate::scene::AtomStyle;
 use crate::ui::{Amount, LabelMode};
 
@@ -43,7 +47,7 @@ OPTIONS:
     --background <RRGGBB> 3D view background as a hex color, e.g. ffffff
     --select <LABEL>      Select the atoms of a site label, e.g. Ti1
     --tab <NAME>          Bring a panel to the front: output, atoms, summary, symmetry,
-                          map or log
+                          map, diffraction or log
     --filter <QUERY>      Filter the Atoms table, e.g. 'O z>0.5'
     --phase <FILE[@X,Y,Z][:STYLE]>
                           Draw the first structure of FILE over the first file's, its origin
@@ -121,6 +125,27 @@ OPTIONS:
     --radii <EL=R[,EL=R...]>
                           Sphere radii in Å per element for --integrate cell
                           [default: covalent radii]
+    --diffraction <BEAM>  Beam of the powder pattern: an anode's Kα (cu, mo, co, fe, cr or ag),
+                          xray:λ or neutron:λ with λ in Å, e.g. neutron:1.54 [default: cu]
+    --no-alpha2           Leave out the anode's Kα2 line [default: Kα2 at half intensity]
+    --two-theta <LO:HI>   2θ range of the powder pattern in degrees [default: 5:90]
+    --no-thermal          Leave out the sites' thermal factors (U_iso, B_iso, U_aniso)
+    --fwhm <DEG>          Constant peak width (full width at half maximum) [default: 0.1]
+    --caglioti <U,V,W>    Peak width by Caglioti, H² = U tan²θ + V tanθ + W (degrees²)
+    --eta <η>             Lorentzian fraction of the pseudo-Voigt peaks, 0 to 1 [default: 0.5]
+    --step <DEG>          Step of the broadened pattern in degrees [default: 0.01]
+    --measured <FILE>     A measured pattern (xy, xye or csv: 2θ and intensity) drawn over the
+                          calculated one, also in the Diffraction panel
+    --peaks <PATH>        Save the powder pattern's peak table (2θ, d, hkl, multiplicity, |F|,
+                          intensity) as CSV, of the first structure after the edits above
+    --pattern <PATH>      Save the broadened powder pattern (2θ, intensity) as CSV
+    --powder-plot <PATH>  Save the powder pattern's plot as SVG, PDF or PNG (by the name)
+    --spots <PATH>        Save the electron diffraction spots of the zone axis as CSV
+    --saed-plot <PATH>    Save the electron diffraction pattern as SVG, PDF or PNG
+    --zone <U,V,W>        Zone axis of the electron diffraction pattern [default: 0,0,1]
+    --voltage <KV>        Accelerating voltage in kV [default: 200]
+    --camera-length <MM>  Camera length in mm [default: 1000]
+    --g-max <1/Å>         Reach of the electron diffraction pattern in Å⁻¹ [default: 1.5]
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
@@ -270,6 +295,7 @@ pub struct Args {
     pub arithmetic: ArithArgs,
     pub integrals: IntegrateArgs,
     pub volume: VolumeArgs,
+    pub diffraction: DiffractionArgs,
     /// Start with an empty structure instead of a file: a crystal (a 5 Å
     /// cube in P1) if true, else a molecule.
     pub new: Option<bool>,
@@ -285,6 +311,51 @@ pub struct Args {
     pub spread: bool,
     /// Seed of the doping's choice.
     pub seed: u64,
+}
+
+/// Diffraction options: the Diffraction panel's settings, and the files
+/// written from the first structure after the edits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiffractionArgs {
+    pub inputs: crate::diffraction::Inputs,
+    pub shape: Shape,
+    /// Step of the broadened curve, degrees of 2θ.
+    pub step: f64,
+    /// A measured pattern drawn over the calculated one.
+    pub measured: Option<PathBuf>,
+    pub peaks: Option<PathBuf>,
+    pub pattern: Option<PathBuf>,
+    pub powder_plot: Option<PathBuf>,
+    pub spots: Option<PathBuf>,
+    pub saed_plot: Option<PathBuf>,
+}
+
+impl Default for DiffractionArgs {
+    fn default() -> Self {
+        Self {
+            inputs: crate::diffraction::Inputs::default(),
+            shape: Shape::default(),
+            step: crate::diffraction::STEP,
+            measured: None,
+            peaks: None,
+            pattern: None,
+            powder_plot: None,
+            spots: None,
+            saed_plot: None,
+        }
+    }
+}
+
+impl DiffractionArgs {
+    /// True if a powder file is asked for.
+    pub fn writes_powder(&self) -> bool {
+        self.peaks.is_some() || self.pattern.is_some() || self.powder_plot.is_some()
+    }
+
+    /// True if an electron diffraction file is asked for.
+    pub fn writes_electron(&self) -> bool {
+        self.spots.is_some() || self.saed_plot.is_some()
+    }
 }
 
 /// Volume rendering options; any of them turns it on.
@@ -402,7 +473,7 @@ impl Args {
 }
 
 /// Panels `--tab` brings to the front.
-pub const TABS: [&str; 6] = ["output", "atoms", "summary", "symmetry", "map", "log"];
+pub const TABS: [&str; 7] = ["output", "atoms", "summary", "symmetry", "map", "diffraction", "log"];
 
 /// Names `--show` accepts.
 pub const WINDOWS: [&str; 21] = [
@@ -470,6 +541,7 @@ impl Default for Args {
             arithmetic: ArithArgs::default(),
             integrals: IntegrateArgs::default(),
             volume: VolumeArgs::default(),
+            diffraction: DiffractionArgs::default(),
             new: None,
             edit: false,
             edits: Vec::new(),
@@ -1045,6 +1117,83 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                     parsed.integrals.radii.push((element, radius));
                 }
             }
+            "--diffraction" => {
+                parsed.diffraction.inputs.source = parse_beam(&value("--diffraction")?)?;
+            }
+            "--no-alpha2" => parsed.diffraction.inputs.doublet = false,
+            "--two-theta" => {
+                let text = value("--two-theta")?;
+                let (lo, hi) = parse_value_range(&text, "--two-theta")?;
+                if !(0.0..180.0).contains(&lo) || hi > 180.0 {
+                    bail!("--two-theta: `{text}` must lie within 0:180 degrees");
+                }
+                parsed.diffraction.inputs.two_theta = [f64::from(lo), f64::from(hi)];
+            }
+            "--no-thermal" => {
+                parsed.diffraction.inputs.thermal = false;
+                parsed.diffraction.inputs.saed.thermal = false;
+            }
+            "--fwhm" => {
+                let fwhm: f64 = parse_number(&value("--fwhm")?, "--fwhm")?;
+                if !(0.001..=5.0).contains(&fwhm) {
+                    bail!("--fwhm: the width must be 0.001 to 5 degrees");
+                }
+                parsed.diffraction.shape.width = Width::Constant(fwhm);
+            }
+            "--caglioti" => {
+                let [u, v, w] = parse_fractions::<3>(&value("--caglioti")?, "--caglioti")?;
+                parsed.diffraction.shape.width = Width::Caglioti { u, v, w };
+            }
+            "--eta" => {
+                let eta: f64 = parse_number(&value("--eta")?, "--eta")?;
+                if !(0.0..=1.0).contains(&eta) {
+                    bail!("--eta: the Lorentzian fraction must be 0 to 1");
+                }
+                parsed.diffraction.shape.eta = eta;
+            }
+            "--step" => {
+                let step: f64 = parse_number(&value("--step")?, "--step")?;
+                if !(0.0005..=1.0).contains(&step) {
+                    bail!("--step: the step must be 0.0005 to 1 degree");
+                }
+                parsed.diffraction.step = step;
+            }
+            "--measured" => parsed.diffraction.measured = Some(PathBuf::from(value("--measured")?)),
+            "--peaks" => parsed.diffraction.peaks = Some(PathBuf::from(value("--peaks")?)),
+            "--pattern" => parsed.diffraction.pattern = Some(PathBuf::from(value("--pattern")?)),
+            "--powder-plot" => {
+                parsed.diffraction.powder_plot =
+                    Some(parse_plot_path(&value("--powder-plot")?, "--powder-plot")?);
+            }
+            "--spots" => parsed.diffraction.spots = Some(PathBuf::from(value("--spots")?)),
+            "--saed-plot" => {
+                parsed.diffraction.saed_plot =
+                    Some(parse_plot_path(&value("--saed-plot")?, "--saed-plot")?);
+            }
+            "--zone" => {
+                parsed.diffraction.inputs.saed.zone = parse_indices(&value("--zone")?, "--zone")?;
+            }
+            "--voltage" => {
+                let kv: f64 = parse_number(&value("--voltage")?, "--voltage")?;
+                if !(1.0..=3000.0).contains(&kv) {
+                    bail!("--voltage: the voltage must be 1 to 3000 kV");
+                }
+                parsed.diffraction.inputs.saed.voltage = kv;
+            }
+            "--camera-length" => {
+                let mm: f64 = parse_number(&value("--camera-length")?, "--camera-length")?;
+                if !(1.0..=10000.0).contains(&mm) {
+                    bail!("--camera-length: the length must be 1 to 10000 mm");
+                }
+                parsed.diffraction.inputs.saed.camera_length = mm;
+            }
+            "--g-max" => {
+                let g: f64 = parse_number(&value("--g-max")?, "--g-max")?;
+                if !(0.2..=5.0).contains(&g) {
+                    bail!("--g-max: the reach must be 0.2 to 5 Å⁻¹");
+                }
+                parsed.diffraction.inputs.saed.g_max = g;
+            }
             "--measure" => {
                 let text = value("--measure")?;
                 let spheres: Vec<u32> = text
@@ -1160,6 +1309,35 @@ fn parse_integrate(text: &str) -> Result<IntegrateOver> {
         None => None,
     };
     Ok(IntegrateOver::Point([x, y, z], radius))
+}
+
+/// `cu`, `mo`, … (an anode's Kα), `xray:0.7093` or `neutron:1.54` (Å).
+fn parse_beam(text: &str) -> Result<Source> {
+    let text = text.trim();
+    if let Some(anode) = Anode::from_name(text) {
+        return Ok(Source::Anode(anode));
+    }
+    let (kind, wavelength) = text.split_once(':').with_context(|| {
+        format!("--diffraction: `{text}` is not cu, mo, co, fe, cr, ag, xray:λ or neutron:λ")
+    })?;
+    let wavelength: f64 = parse_number(wavelength.trim(), "--diffraction")?;
+    if !(0.1..=10.0).contains(&wavelength) {
+        bail!("--diffraction: the wavelength must be 0.1 to 10 Å");
+    }
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "xray" | "x-ray" => Ok(Source::XRay(wavelength)),
+        "neutron" | "neutrons" => Ok(Source::Neutron(wavelength)),
+        other => bail!("--diffraction: `{other}` is not xray or neutron"),
+    }
+}
+
+/// A plot's file: .svg, .pdf or .png.
+fn parse_plot_path(text: &str, name: &str) -> Result<PathBuf> {
+    let path = PathBuf::from(text);
+    if PlotFormat::from_path(&path).is_none() {
+        bail!("{name}: name the file .svg, .pdf or .png");
+    }
+    Ok(path)
 }
 
 fn parse_operand(text: &str) -> Result<(char, Option<PathBuf>, Option<String>)> {
@@ -1585,6 +1763,72 @@ mod tests {
 
     fn run(args: &[&str]) -> Result<Command> {
         parse(args.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn diffraction_options_parse() {
+        let Command::Run(args) = run(&[
+            "--diffraction",
+            "MO",
+            "--no-alpha2",
+            "--two-theta",
+            "10:120",
+            "--no-thermal",
+            "--caglioti",
+            "0.004,-0.002,0.004",
+            "--eta",
+            "0.3",
+            "--step",
+            "0.02",
+            "--peaks",
+            "p.csv",
+            "--powder-plot",
+            "p.pdf",
+            "--zone",
+            "1,1,0",
+            "--voltage",
+            "300",
+            "--saed-plot",
+            "e.png",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let d = &args.diffraction;
+        assert_eq!(d.inputs.source, Source::Anode(Anode::Mo));
+        assert!(!d.inputs.doublet && !d.inputs.thermal && !d.inputs.saed.thermal);
+        assert_eq!(d.inputs.two_theta, [10.0, 120.0]);
+        assert_eq!(
+            d.shape,
+            Shape { width: Width::Caglioti { u: 0.004, v: -0.002, w: 0.004 }, eta: 0.3 }
+        );
+        assert_eq!(d.step, 0.02);
+        assert_eq!((d.inputs.saed.zone, d.inputs.saed.voltage), ([1, 1, 0], 300.0));
+        assert!(d.writes_powder() && d.writes_electron() && d.pattern.is_none());
+        let Command::Run(args) = run(&["--diffraction", "neutron:1.594", "--fwhm", "0.2"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.diffraction.inputs.source, Source::Neutron(1.594));
+        assert_eq!(args.diffraction.shape.width, Width::Constant(0.2));
+        assert!(!args.diffraction.writes_powder() && !args.diffraction.writes_electron());
+        assert_eq!(run(&[]).unwrap(), Command::Run(Args::default()));
+        for bad in [
+            &["--diffraction", "w"][..],
+            &["--diffraction", "xray"],
+            &["--diffraction", "gamma:1"],
+            &["--diffraction", "xray:0.01"],
+            &["--two-theta", "90:10"],
+            &["--two-theta", "10:190"],
+            &["--fwhm", "0"],
+            &["--eta", "1.5"],
+            &["--caglioti", "1,2"],
+            &["--powder-plot", "p.jpg"],
+            &["--zone", "0,0,0"],
+            &["--voltage", "0"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

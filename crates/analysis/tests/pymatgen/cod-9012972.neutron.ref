@@ -1,0 +1,11 @@
+# pymatgen 2026.10.24: NDCalculator(wavelength=1.54, debye_waller_factors={})
+# get_pattern(two_theta_range=(10, 120)); columns: two_theta intensity d
+probe neutron
+wavelength 1.54
+range 10 120
+thermal 0
+44.39388489 91.13798158 2.03816192
+51.72792537 52.74971055 1.76510000
+76.18469077 60.31110909 1.24811418
+92.67437590 100.00000000 1.06439535
+98.15263149 32.20494662 1.01908096

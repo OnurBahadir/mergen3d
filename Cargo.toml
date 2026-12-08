@@ -11,6 +11,7 @@ authors = ["The MERGEN3D Developers"]
 repository = "https://github.com/OnurBahadir/mergen3d"
 
 [workspace.dependencies]
+mergen3d-analysis = { path = "crates/analysis", version = "0.2.0" }
 mergen3d-core = { path = "crates/core", version = "0.2.0" }
 mergen3d-geometry = { path = "crates/geometry", version = "0.2.0" }
 mergen3d-io = { path = "crates/io", version = "0.2.0" }
