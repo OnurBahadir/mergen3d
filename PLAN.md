@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu (§0.3) yapıldı, onay bekliyor (418 test); ardından Faz 6 (analiz); karar 2026-12-08 (§9, madde 7). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
+> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu onaylandı ve GitHub'a gönderildi (`f2c1584`, 418 test). Şu an **Faz 6a — Kırınım**; Faz 6'nın tasarımı 2026-12-08'de kararlaştırıldı (§5 "Faz 6 kararları", §9 madde 8). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
 >
 > Genel durum, yapılanlar, yapılacaklar ve ertelenenler §0'da.
 
@@ -12,7 +12,7 @@
 
 ## 0. İlerleme özeti
 
-Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-08 (5c onayından sonra).
+Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-08 (Faz 6 tasarımından sonra).
 
 ### 0.1 Genel durum
 
@@ -30,9 +30,10 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 | 5a | Düzenleme temeli | 2026-12-07 | `7ff3639` | 354 | ✔ |
 | 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✔ |
 | 5c | Yüzeyler → **v0.2.0** (etiket ve sürüm) | 2026-12-08 | `1da62f7` | 413 | ✔ |
+| — | v0.2 sağlamlaştırma turu | 2026-12-08 | `f2c1584` | 418 | ✔ |
 
-- **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 62.500 satır Rust ve WGSL. 418 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
-- **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). v0.2.0 commit'inde yeşil (2026-12-08).
+- **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 63.000 satır Rust ve WGSL. 418 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
+- **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). `f2c1584`'te yeşil (2026-12-08); ayrı `Advisories` işi RustSec ilanlarını her push'ta ve haftada bir denetliyor.
 - **Sürümler:** v0.1.0 (Faz 0–3, 2026-12-06) ve v0.2.0 (Faz 4–5, 2026-12-08) yayımlandı; ikisi de yalnız kaynak ve sürüm notlarıyla (hazır ikili yok). Sürüm ve push kullanıcı isteyince.
 - **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c), `docs/images/` (README görüntüleri), bu plan.
 - **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Symmetry…*, *Powder Diffraction Pattern…*, *Crystal Shape (Wulff)…* (Faz 6); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
@@ -148,37 +149,33 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Select › Below Height; 5b'den kalan üç iş (Reduce önizleme kutusu, Apply'dan sonra sıfırlanan alanlar, standart hücrede etiket, sütun ve U_aniso)~~ ✔
 - ~~Komut satırı (`--slab`, `--interface`, `--adsorb`, `--select-below` ve yardımcıları); TiO₂(110) iş akışı baştan sona; 413 test; README, CHANGELOG, galeri görüntüsü~~ ✔
 
+**v0.2 sağlamlaştırma turu** (onay 2026-12-08; GitHub'a gönderildi `f2c1584`, sürüm yok)
+- ~~Elle denenmemiş arayüz öğeleri bilgisayar kullanımıyla denendi; bulunanlar düzeltildi: Windows dosya pencerelerinde uzantısız VASP dosyaları ve uzantısız kaydetme; vakumsuz yoğunlukta izoyüzey kaydırıcısı ve hacim görüntülemenin log ölçeği en düşük değerden; kaydırıcıda pencerenin genişlemesi; transfer fonksiyonu ve profil sürüklemeleri basılan yerden; 2D harita eksen etiketleri, "d Å" yazısı, çizerken boyutun korunması; görüntüleriyle seçilmiş 3 atomda *Through 3 atoms*; seçim durum satırında küre ve atom sayısı; Below Height menüsünün tıklayınca kapanması~~ ✔ Alt panel büyüyünce tepkisiz görünen 2D MAP düğmeleri hata değildi (ekranın sağ üstündeki görünmez bir Claude penceresi). Denenemeyenler §0.4'te.
+- ~~cargo-deny güvenlik ilanları ayrı `Advisories` iş akışında (her push'ta ve pazartesi 06:00 UTC); serde_json 1.0.157 (RUSTSEC-2026-0649, -0650)~~ ✔
+- ~~`--offscreen` komut satırı düzenlemelerini uyguluyor: yeni `command` modülü, pencere (`Running`) ve ekran dışı (`Headless`) aynı `Editable` arayüzüyle aynı fonksiyonları çağırıyor; TiO₂(110)+CO iki yolda da 146 atom, 72 sabit~~ ✔
+- ~~418 test (v0.2.0'dan 5 fazla); CHANGELOG "Unreleased — v0.2 hardening"~~ ✔
+
 ### 0.3 Yapılacaklar
 
-**Şu an: v0.2 sağlamlaştırma turu** (Faz 6'dan önce; karar 2026-12-08, öncelik sırası §9 madde 7'de)
-1. ~~Elle denenmemiş arayüz öğelerinin denenmesi (§0.4 "Doğrulanmamış").~~ ✔ Bilgisayar kullanımıyla denendi; bulunanlar düzeltildi, 2 yeni test (418):
-   - Windows dosya pencereleri uzantısız VASP dosyalarını (POSCAR, CHGCAR, LOCPOT…) göstermiyordu, kaydederken ada `.vasp` ekliyordu. Artık `*.vasp` ile birlikte `POSCAR*` gibi desenler var, ilk desen boş olduğu için Windows uzantı eklemiyor (CHGCAR, CHGCAR kalıyor).
-   - İzoyüzey kaydırıcısı vakumsuz yoğunlukta en yüksek değerin 10⁻⁴'ünden başlıyordu; artık en düşük değerden (Si'de 0,02 e/Å³). Kaydırınca pencere genişliyordu; değer alanı sabit genişlikte. Hacim görüntülemenin log ölçeği de aynı tabanı aldı.
-   - Transfer fonksiyonunda hızlı ya da noktanın kenarından başlayan sürükleme yeni nokta ekliyordu: egui sürüklemeyi birkaç piksel sonra başlatıyor, nokta o anki konumda aranıyordu. Artık basılan konumda (`press_origin`); 2D haritanın profil çizgisi de oradan başlıyor.
-   - 2D harita: eksen etiketleri adımın ondalığıyla (0.6000000000000001 ve 0.3000 yerine 0.6 ve 0.3); "d Å" yazısı ilk etikete binmiyor; ilk çizgi çizilirken harita küçülmüyor, profil grafiği bırakınca açılıyor.
-   - *Through 3 atoms* periyodik görüntüleriyle seçilmiş 3 atomda (Atoms listesinden seçince olduğu gibi) kapalıydı; artık düzenleme hedefleri 3 atomsa açık.
-   - Select › Element / Site / Wyckoff durum satırı küreleri atom diye sayıyordu: "Selected 18 spheres (8 atoms)".
-   - Select › Below Height alanına tıklayınca menü kapanıyordu (egui menüleri içerideki her tıklamada kapanıyor); bu alt menü artık yalnız dışarı tıklanınca kapanıyor.
-   - Hata olmadığı anlaşılan: alt panel büyütülünce 2D MAP'in sağ üstteki düğmeleri tepkisizdi. Ekranın sağ üstünde Claude masaüstü uygulamasına ait görünmez bir pencere fareyi alıyordu (egui'nin isabet katmanı ve Windows'un `WindowFromPoint`'iyle doğrulandı).
-   - Sorunsuz çalışanlar: Interface sekmesinde Apply (grafen/hBN, yeni sekmede 50 atom), Slab'da Same faces ve At the bottom of the cell, transfer fonksiyonunda nokta ekleme, silme ve hazır biçimler, PNG ve Data dışa aktarma, Phase penceresi, ADD PHASE…, Save Project As, Other file…, sekme geçişleri.
-   - Bilgisayar kullanımıyla denenemeyenler (araç değiştirici tuşları ve sağ/orta sürüklemeyi uygulamaya iletmiyor): Alt ile kement, Shift ile seçime ekleme, 2D haritada kaydırma, Copy profile'ın panoya yazdığı (§0.4).
-2. ~~cargo-deny güvenlik ilanları (advisories) CI'da.~~ ✔ Ayrı `Advisories` iş akışı (her push'ta ve pazartesi 06:00 UTC); yerel taramada serde_json'daki iki ilan (RUSTSEC-2026-0649, -0650) çıktı, 1.0.157'ye yükseltildi.
-3. ~~`--offscreen` komut satırı düzenlemelerini de uygulasın (betikle tekrarlanabilir görüntüler).~~ ✔ Yeni `command` modülü: her düzenleme yapı ve seçimden bir düzenleme üretiyor; pencere (`Running`) ve `--offscreen` (`Headless`) aynı `Editable` arayüzü üzerinden aynı fonksiyonları çağırıyor. Ekran dışı çizim düzenlemelerin bıraktığı seçimi gösteriyor; `--new` ve `--save-structure` orada da çalışıyor. TiO₂(110)+CO örneği iki yolda da 146 atom, 72 sabit; 3 yeni test (416).
-- *Kararlar (2026-12-08, hepsi önerilen seçenek):* ilan kontrolü her push'ta ve haftada bir koşan ayrı bir CI işi, kırmızı görünse de CI'ın geri kalanını kilitlemiyor; ilan veritabanı yerelde de indirildi. `--offscreen` için ortak düzenleme yolu: her komut satırı düzenlemesi yapı ve seçimden düzenleme üreten tek bir fonksiyona ayrılıyor, pencere ve `--offscreen` aynısını çağırıyor. Elle denemeyi ben bilgisayar kullanımıyla yapıyorum.
-- Bulunanlar düzeltilip testlerle kapanıyor; ardından onay ve Faz 6'nın tasarım soruları.
+**Şu an: Faz 6a — Kırınım** (tasarım 2026-12-08'de kararlaştırıldı; ayrıntılar §5 "Faz 6 kararları")
+- Yeni `analysis` crate'i (arayüz kodu yok, §3.1'deki plana göre): toz XRD (anot hazır ayarları ya da λ; atomik form faktörleri, Lorentz-polarizasyon, çokluk, kısmi doluluk, dosyadaki B/U'dan termal faktör, Kα1 + Kα2 ikilisi, pseudo-Voigt), nötron (koherent saçılma uzunlukları), yapı faktörü tablosu (hkl, d, 2θ, |F|, çokluk, I), kinematik SAED (zon ekseni).
+- Ortak grafik modülü (kendi çizimimiz; 2D MAP'in eksen ve işaret kodu buraya taşınıyor): yakınlaştırma, kaydırma, tepe üzerine gelince hkl; aynı model ekrana ve SVG, PDF (kendi küçük vektör yazıcımız), PNG'ye çiziyor; CSV tepe tablosu ve eğri.
+- Alt panelde **DIFFRACTION** sekmesi; Analysis › *Powder Diffraction Pattern…* onu açıyor (pasif öğe çalışır oluyor).
+- Deneysel desen içe aktarma (xy, xye, csv) ve hesaplananın üstüne bindirme.
+- Komut satırı: deseni, tepe tablosunu ve grafiği dosyaya yazan seçenekler.
+- *Bitiş:* tepe konumları ve şiddetleri pymatgen'le eşleşiyor (Si, NaCl, rutil, düşük simetrili yapılar, COD korpusundan örnekler); referans listeleri repoda, testler pymatgen'siz koşuyor.
 
 **Faz 4'ten açık kalan**
 - Gerçek VASP çıktılarıyla deneme ve görsel karşılaştırma (CHGCAR, LOCPOT, ELFCAR, PARCHG; spinli ve kolineer olmayan). 4a–4c sentetik verilerle yapıldı. Dosya kullanıcıdan gelebilir ya da açık bir veri kümesinden indirilebilir (indirme için izin istenir).
 
-**Faz 6 — Bilimsel analiz** (sağlamlaştırma turundan sonra; Analysis menüsünde üç pasif öğe bekliyor)
-- *Ertelenenlerden Faz 6'ya alınanlar (2026-12-08):* sınır ya da bağ kuralı değişince seçim ve gizlemelerin korunması; çok büyük sınırlarda donmaya karşı bellek koruması; BVS ile yükseltgenme basamağı tahmini (5c'nin dipol uyarısı için); simetri işleri (arka planda iptal edilebilir arama, O(n²) atama, manyetik moment ile site simetrisi).
-- *Simetri paneli:* uzunluk ve açı toleransı, yeniden arama; standartlaştırma panelden de (5b'de Transform › Reduce'da var); eşdeğer atomların listesi (seçimi 3a'da var). `TooSlow` ve 20.000 atom sınırındaki yapılar için arka planda, iptal edilebilir "yine de ara"; büyük P1 yapıda uzay grubu atamanın O(n²)'si.
-- *Kırınım:* toz XRD (dalga boyu ya da anot, atomik form faktörleri, Lorentz-polarizasyon, çokluk, termal faktör, pseudo-Voigt), nötron (saçılma uzunlukları), yapı faktörü tablosu (hkl, d, 2θ, |F|, I), deneysel desen içe aktarma ve bindirme, kinematik SAED (zon ekseni).
-- *Wulff morfolojisi:* (hkl) ve uzaklık ya da yüzey enerjisi; nokta grubuyla yüz aileleri, yüz etiketleri; 3D'de şeffaf gövde.
-- *Geometri ve koordinasyon:* koordinasyon sayısı, BVS (Brese & O'Keeffe parametreleri Faz 2'den beri var), polihedral distorsiyon tablosu (değerler 3a'dan beri üzerine gelme kartında), ECoN, kısmi RDF.
+**Faz 6b — Yapı analizi ve Wulff**
+- *Geometri ve koordinasyon:* koordinasyon sayısı, BVS (Brese & O'Keeffe parametreleri Faz 2'den beri var) ve BVS ile yükseltgenme basamağı tahmini (5c'nin dipol uyarısı için), polihedral distorsiyon tablosu (değerler 3a'dan beri üzerine gelme kartında), ECoN, kısmi RDF (6a'nın grafik modülüyle).
+- *Wulff morfolojisi:* (hkl) ve uzaklık ya da yüzey enerjisi; nokta grubuyla yüz aileleri, yüz etiketleri; 3D'de şeffaf gövde (Analysis › *Crystal Shape (Wulff)…*).
+
+**Faz 6c — Bader, simetri paneli ve sağlamlık**
 - *Bader analizi* (Faz 4c'den taşındı): yük yoğunluğunda atom bölgeleri ve yükleri.
-- *Grafikler:* XRD, RDF ve profiller için 2D çizim. 4b'deki 2D MAP kendi çizimimiz; `egui_plot` eklemek yeni bağımlılık (eklemeden önce sorulacak). Grafiklerin SVG/PDF dışa aktarımı.
-- *Bitiş:* XRD tepe konumları ve şiddetleri pymatgen (ve VESTA) ile eşleşiyor.
+- *Simetri paneli* (Analysis › *Symmetry…*): uzunluk ve açı toleransı, yeniden arama; standartlaştırma panelden de (5b'de Transform › Reduce'da var); eşdeğer atomların listesi (seçimi 3a'da var). `TooSlow` ve 20.000 atom sınırındaki yapılar için arka planda, iptal edilebilir "yine de ara"; büyük P1 yapıda uzay grubu atamanın O(n²)'si; manyetik momentin site simetrisiyle uyumu.
+- *Ertelenenlerden:* sınır ya da bağ kuralı değişince seçim ve gizlemelerin korunması; çok büyük sınırlarda donmaya karşı bellek koruması.
 
 **Faz 7 — DFT çıktıları ve kuantum kimya**
 - vasprun.xml, OUTCAR (son yapı, kuvvetler, manyetik momentler), Quantum ESPRESSO (pw.x girdi/çıktı), CASTEP (.cell/.castep), FHI-aims geometry.in
@@ -278,7 +275,7 @@ Bütün fazların notlarından toplandı. Köşeli parantezde çıktığı faz, 
 |---|---|
 | Dil | Rust (stable, edition 2024) |
 | Render altyapısı | **wgpu** (Vulkan + DX12); renderer'ı kendimiz yazıyoruz |
-| Arayüz | **egui** (+ egui_dock); winit üzerinde doğrudan entegrasyon (render döngüsü tam kontrolümüzde). Grafikler için `egui_plot` Faz 6'da değerlendirilecek |
+| Arayüz | **egui** (+ egui_dock); winit üzerinde doğrudan entegrasyon (render döngüsü tam kontrolümüzde). Grafikler kendi çizim modülümüzle (egui painter üzerinde; Faz 6 kararı, §5) |
 | Platformlar | Windows, Linux |
 | Ölçek hedefi | ~1 milyon atom @ 60 FPS |
 | Kullanım alanı | Kristal/malzeme + moleküler kimya |
@@ -1182,6 +1179,23 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
 - Bader analizi (Faz 4c'den taşındı)
 - Grafikler (`egui_plot` ya da kendi çizimimiz; yeni bağımlılık sorulacak); grafiklerin SVG/PDF dışa aktarımı
 - **Bitiş kriteri:** XRD tepe konumları ve şiddetleri referans yazılımlarla (VESTA, pymatgen) eşleşiyor.
+- **Faz 6 kararları (2026-12-08, sağlamlaştırma turunun onayından sonra):**
+  - *Kullanıcının kararları (hepsi önerilen seçenek):*
+    - Faz üç parçada, ara onaylı: **6a** kırınım ve grafik altyapısı; **6b** yapı analizi (koordinasyon, BVS ve yükseltgenme basamağı, distorsiyon, ECoN, kısmi RDF) ve Wulff; **6c** Bader, simetri paneli ve ertelenen sağlamlık işleri. Bitiş kriteri olan XRD önce.
+    - Grafikler kendi çizimimiz (egui_plot eklenmiyor): 2D MAP'in eksen kodu ortak bir modüle çıkıyor, aynı model ekrana ve dosyaya çiziyor.
+    - Dışa aktarma: SVG, PDF (kendi küçük vektör yazıcımız, yeni bağımlılık yok), PNG, CSV.
+    - Yerleşim: alt panelde sekmeler (DIFFRACTION; 6b'de yapı analizi için bir tane daha); Analysis menüsü açıyor, ayarlar sekmenin içinde.
+    - Deneysel desen: xy, xye, csv (.xrdml, Bruker .raw, GSAS şimdilik yok).
+    - XRD'de temel fiziğe ek olarak dosyadaki B/U'dan termal faktör ve Kα2 ikilisi. Tercihli yönelim ve anormal saçılma şimdilik yok.
+    - Doğrulama pymatgen'le: 6a testlerine gelince scratchpad'deki ayrı bir sanal ortama kuruluyor (PyPI'den ≈150 MB; izin bu kararla verildi); referans tepe listeleri küçük metin dosyaları olarak repoya giriyor.
+  - *Benim kararlarım (6a, uygularken ayrıntılanacak):*
+    - Hesaplar yeni `analysis` crate'inde (`core` ve `symmetry`'ye bağlı, arayüz kodu yok).
+    - Yansımalar küre içindeki bütün (hkl)'ler tek tek hesaplanıp aynı d ve |F|'ye sahip olanlar birleştirilerek bulunuyor: çokluk simetriden türetilmiyor, P1 dahil her yapıda doğru.
+    - Anot hazır ayarları Cu, Mo, Co, Fe, Cr, Ag (Kα1, Kα2); serbest λ'da ikili yok. Lorentz-polarizasyon monokromatörsüz (1 + cos²2θ) / (sin²θ cos θ); nötronda yalnız Lorentz.
+    - Tepe profili pseudo-Voigt; FWHM sabit ya da Caglioti (U, V, W).
+    - Form faktörü ve saçılma uzunluğu tablolarının kaynağı ve lisansı uygulamadan önce seçilip buraya yazılacak; pymatgen'le eşleşmesi için aynı kaynak tercih ediliyor.
+    - SAED kinematik: sıfırıncı Laue bölgesi, elektron form faktörleri X-ışını faktörlerinden Mott–Bethe ile, hızlandırma gerilimi (varsayılan 200 kV) ve kamera uzunluğu.
+    - Manyetik nötron saçılması (mCIF momentlerinden) Faz 6'nın dışında; istenirse sonra.
 
 ### Faz 7 — DFT çıktıları ve kuantum kimya
 - vasprun.xml, OUTCAR (son yapı, kuvvetler, manyetik momentler), QE, CASTEP, FHI-aims
@@ -1270,3 +1284,6 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
    - ~~5b'nin GitHub'a gönderilmesi ve v0.2.0'ın zamanı~~ ✔ Kullanıcı "şimdi push ve v0.2.0" dedi; 5b ve 5c gönderildi, v0.2.0 yayımlandı.
    - ~~Faz sırası: 6 mı 7 mi önce?~~ ✔ Faz 6 (2026-12-08). Kullanıcı yapılanlarla tutarlı bir öneri istedi: Faz 6 mevcut verinin üstüne kuruluyor (XRD ve yapı faktörleri yapılardan, Bader Faz 4 ızgaralarından, Wulff 5c'nin yüzey kodundan, BVS Faz 2 parametrelerinden), Analysis menüsündeki pasif öğeleri ve 5c'nin dipol açığını kapatıyor, doğrulaması yerelde yapılabiliyor; Faz 7 dış veriye bağlı ve relaksasyon adımları Faz 8'in zaman çizelgesiyle anlam kazanıyor. Kullanıcı "Evet, böyle" dedi.
    - ~~Ertelenenlerin yeri~~ ✔ Kullanıcı önce bir öncelik sırası istedi, sunulan sırayı kabul etti (2026-12-08): (1) elle denenmemiş arayüz öğeleri, (2) cargo-deny güvenlik ilanları, (3) `--offscreen` düzenlemeleri → Faz 6'dan önce kısa bir sağlamlaştırma turu; (4) seçim ve gizlemelerin korunması, (5) bellek koruması, (6) BVS ile yükseltgenme basamağı, (7) simetri işleri → Faz 6; (8) gerçek VASP dosyaları → Faz 7'nin başı; (9) ZIP64 → Faz 8; (10) 8K dışa aktarma hızı → Faz 9; (11) adsorpsiyonda kaplama ve heteroyapıda yanal kayma → istenirse, yoksa Faz 10; (12–14) performans cilası, küçük sınırlar ve altyapı → Faz 10.
+8. ~~**Faz 6 — Bilimsel analiz**~~ ✔ Çözüldü (2026-12-08): iki tur soru, bütün cevaplar önerilen seçenek; bkz. §5 "Faz 6 kararları".
+   - Alt fazlar ve sıra; grafikler kendi çizimimiz mi egui_plot mu; XRD doğrulaması neye karşı; sonuçların yeri (sekme mi pencere mi).
+   - 6a: deneysel desen formatları; grafik dışa aktarma biçimleri; XRD'nin ek fiziği (termal faktör, Kα2, tercihli yönelim, anormal saçılma); pymatgen'in kurulma zamanı.
