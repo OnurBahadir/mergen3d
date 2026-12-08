@@ -406,9 +406,10 @@ impl Running {
         // benchmarks and screenshots can use it.
         let mut startup_project = None;
         let (mut scenes, startup_error) = match &args.open {
-            None if args.new.is_some() => {
-                (vec![Scene::created(editing::empty_structure(args.new == Some(true)))], None)
-            }
+            None if args.new.is_some() => (
+                vec![Scene::created(crate::command::empty_structure(args.new == Some(true)))],
+                None,
+            ),
             Some(path) if project::is_project(path) => match project::open(path) {
                 Ok(opened) => {
                     startup_project = Some((opened.rest, path.clone()));
@@ -858,15 +859,14 @@ impl Running {
     }
 
     fn open_dialog(&mut self) {
-        let mut all: Vec<&str> =
-            Format::ALL.iter().flat_map(|f| f.extensions().iter().copied()).collect();
-        all.extend(["gz", "xz", "bz2", "zst"]);
+        let mut all = structure_patterns();
+        all.push(project::EXTENSION.to_owned());
         let mut dialog = rfd::FileDialog::new()
             .set_title("Open structure or project")
-            .add_filter("Structure files and projects", &[&all[..], &[project::EXTENSION]].concat())
+            .add_filter("Structure files and projects", &all)
             .add_filter("MERGEN3D projects", &[project::EXTENSION]);
         for format in Format::ALL {
-            dialog = dialog.add_filter(format.name(), format.extensions());
+            dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
         }
         dialog = dialog.add_filter("All files", &["*"]);
         if let Some(folder) = self.dialog_folder() {
@@ -883,7 +883,7 @@ impl Running {
             .set_title("Color isosurfaces by the data of")
             .add_filter("All files", &["*"]);
         for format in [Format::Cube, Format::Xsf] {
-            dialog = dialog.add_filter(format.name(), format.extensions());
+            dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
         }
         if let Some(folder) = self.dialog_folder() {
             dialog = dialog.set_directory(folder);
@@ -905,7 +905,7 @@ impl Running {
             .set_title("Open volumetric data for the formula")
             .add_filter("All files", &["*"]);
         for format in [Format::Cube, Format::Xsf] {
-            dialog = dialog.add_filter(format.name(), format.extensions());
+            dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
         }
         if let Some(folder) = self.dialog_folder() {
             dialog = dialog.set_directory(folder);
@@ -1179,7 +1179,7 @@ impl Running {
         for format in
             std::iter::once(first).chain(VolumeFormat::ALL.into_iter().filter(|&f| f != first))
         {
-            dialog = dialog.add_filter(format.name(), format.extensions());
+            dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
         }
         if let Some(folder) = self.dialog_folder() {
             dialog = dialog.set_directory(folder);
@@ -1250,7 +1250,7 @@ impl Running {
         for format in
             std::iter::once(first).chain(Format::WRITABLE.into_iter().filter(|&f| f != first))
         {
-            dialog = dialog.add_filter(format.name(), format.extensions());
+            dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
         }
         if let Some(folder) = self.dialog_folder() {
             dialog = dialog.set_directory(folder);
@@ -1867,9 +1867,7 @@ impl Running {
 
     /// Asks for a structure file to draw over the shown one.
     fn add_phase_dialog(&mut self) {
-        let mut all: Vec<&str> =
-            Format::ALL.iter().flat_map(|f| f.extensions().iter().copied()).collect();
-        all.extend(["gz", "xz", "bz2", "zst"]);
+        let all = structure_patterns();
         let mut dialog = rfd::FileDialog::new()
             .set_title("Add phase")
             .add_filter("Structure files", &all)
@@ -2411,8 +2409,19 @@ impl Running {
             let members = display.mixed_members(atom).unwrap_or(std::slice::from_ref(&atom));
             !hidden.contains(i) && members.iter().any(|&a| matches(a))
         });
-        self.ui.status.message =
-            format!("Selected {} atoms", group_thousands(self.selection.count()));
+        // Images of one atom across the boundary are spheres of their own.
+        let count = self.selection.count();
+        let distinct: std::collections::HashSet<u32> =
+            self.selection.iter().map(|i| spheres[i as usize].atom).collect();
+        self.ui.status.message = if distinct.len() == count {
+            format!("Selected {} atoms", group_thousands(count))
+        } else {
+            format!(
+                "Selected {} spheres ({} atoms)",
+                group_thousands(count),
+                group_thousands(distinct.len())
+            )
+        };
         self.selection_changed();
     }
 
@@ -2784,14 +2793,22 @@ impl Running {
     /// The plane through the three selected atoms, if three are selected
     /// and they do not lie on one line.
     fn selected_plane(&self) -> Option<SlicePlane> {
-        let spheres: Vec<u32> = self.selection.iter().collect();
-        let [a, b, c] = spheres.as_slice() else { return None };
+        let spheres: Vec<u32> = self.selection.iter().take(4).collect();
         let scene = &self.scene;
-        let at = |s: u32| -> Option<(DVec3, String)> {
-            let atom = AtomImage::of_sphere(&scene.display, s)?;
-            Some((scene.image_position(atom.atom, atom.image)?, scene.sphere_label(s)))
+        let [(pa, la), (pb, lb), (pc, lc)] = if let [a, b, c] = spheres.as_slice() {
+            let at = |s: u32| -> Option<(DVec3, String)> {
+                let atom = AtomImage::of_sphere(&scene.display, s)?;
+                Some((scene.image_position(atom.atom, atom.image)?, scene.sphere_label(s)))
+            };
+            [at(*a)?, at(*b)?, at(*c)?]
+        } else {
+            // Three atoms selected with their images across the boundary
+            // (from the Atoms table, say): the atoms where they are stored.
+            let targets = self.edit_targets();
+            let [a, b, c] = targets.as_slice() else { return None };
+            let first = self.first_scene();
+            [a, b, c].map(|t| (t.stored, first.atom_label(t.atom).to_owned()))
         };
-        let [(pa, la), (pb, lb), (pc, lc)] = [at(*a)?, at(*b)?, at(*c)?];
         let plane = SlicePlane::Atoms { points: [pa, pb, pc], labels: [la, lb, lc] };
         self.slice_region()?.fractional_plane(&plane)?;
         Some(plane)
@@ -3448,6 +3465,33 @@ impl Running {
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The extensions of the structure files the open dialogs show.
+fn structure_patterns() -> Vec<String> {
+    let all: Vec<&str> = Format::ALL
+        .iter()
+        .flat_map(|f| f.extensions().iter().copied())
+        .chain(["gz", "xz", "bz2", "zst"])
+        .collect();
+    dialog_patterns(&all)
+}
+
+/// What a file dialog's filter of `extensions` passes to rfd. VASP files are
+/// usually named without an extension (POSCAR, CONTCAR, CHGCAR); on Windows
+/// a filter with `vasp` also shows those names, and saving through it adds
+/// no extension: rfd writes each extension as `*.{extension}`, the dialog
+/// adds the first pattern's extension to a name typed without one (none for
+/// `*.`), and Windows reads `;` as between patterns (`vasp;POSCAR*`).
+fn dialog_patterns(extensions: &[&str]) -> Vec<String> {
+    let mut patterns: Vec<String> = extensions.iter().map(|e| (*e).to_owned()).collect();
+    if cfg!(windows) && extensions.contains(&"vasp") {
+        let names: Vec<String> =
+            mergen3d_io::VASP_NAMES.iter().map(|name| format!("{name}*")).collect();
+        patterns.insert(0, String::new());
+        patterns.push(format!("vasp;{}", names.join(";")));
+    }
+    patterns
 }
 
 /// Draws fractional coordinates `lo` to `hi` along every axis.

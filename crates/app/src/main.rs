@@ -4,6 +4,7 @@ mod app;
 mod arithmetic;
 mod bench;
 mod cli;
+mod command;
 mod editor;
 mod export;
 mod integrals;

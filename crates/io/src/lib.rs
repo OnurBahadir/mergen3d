@@ -43,6 +43,11 @@ pub mod columns {
     pub const FORCES: &str = "forces";
 }
 
+/// How VASP files are named when they have no extension: a file whose name
+/// starts with one of these (`POSCAR_relaxed`, `CHGCAR.gz`) is read as VASP.
+pub const VASP_NAMES: [&str; 8] =
+    ["POSCAR", "CONTCAR", "CHGCAR", "CHG", "LOCPOT", "ELFCAR", "PARCHG", "AECCAR"];
+
 /// A structure file format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -105,10 +110,7 @@ impl Format {
             return Some(found);
         }
         let name = path.file_name()?.to_str()?.to_ascii_uppercase();
-        ["POSCAR", "CONTCAR", "CHGCAR", "CHG", "LOCPOT", "ELFCAR", "PARCHG", "AECCAR"]
-            .iter()
-            .any(|p| name.starts_with(p))
-            .then_some(Self::Poscar)
+        VASP_NAMES.iter().any(|p| name.starts_with(p)).then_some(Self::Poscar)
     }
 
     /// Recognizes a format from the text itself.

@@ -307,9 +307,13 @@ impl LevelRange {
             let (lo, hi) = if hi > lo { (lo, hi) } else { (lo - 1.0, lo + 1.0) };
             Self { range: [lo, hi], logarithmic: false, signed: false }
         };
-        let log = |top: f32, signed| {
+        // Four decades below the top, but not below the smallest value: no
+        // level under it crosses the data (bulk densities start well above
+        // zero).
+        let log = |top: f32, floor: f32, signed| {
             if top > 0.0 {
-                Self { range: [top * 1e-4, top], logarithmic: true, signed }
+                let lo = if floor < top { (top * 1e-4).max(floor) } else { top * 1e-4 };
+                Self { range: [lo, top], logarithmic: true, signed }
             } else {
                 linear(stats.min, stats.max)
             }
@@ -317,8 +321,8 @@ impl LevelRange {
         match quantity {
             Quantity::Elf => linear(0.0, stats.max.max(1.0)),
             Quantity::Potential => linear(stats.min, stats.max),
-            _ if stats.signed() => log(stats.abs_max, true),
-            _ if stats.min >= -1e-3 * stats.abs_max => log(stats.max, false),
+            _ if stats.signed() => log(stats.abs_max, 0.0, true),
+            _ if stats.min >= -1e-3 * stats.abs_max => log(stats.max, stats.min, false),
             _ => linear(stats.min, stats.max),
         }
     }
@@ -799,6 +803,9 @@ mod tests {
         let density = FieldStats { min: 0.0, max: 50.0, mean: 1.0, abs_max: 50.0, non_finite: 0 };
         let r = LevelRange::of(Quantity::ChargeDensity, &density);
         assert!(r.logarithmic && !r.signed && r.range == [50.0e-4, 50.0]);
+        // A bulk density's slider starts at its smallest value.
+        let bulk = FieldStats { min: 0.02, max: 3.1, mean: 0.2, abs_max: 3.1, non_finite: 0 };
+        assert_eq!(LevelRange::of(Quantity::ChargeDensity, &bulk).range, [0.02, 3.1]);
         let orbital = FieldStats { min: -0.4, max: 0.5, mean: 0.0, abs_max: 0.5, non_finite: 0 };
         let r = LevelRange::of(Quantity::Orbital, &orbital);
         assert!(r.logarithmic && r.signed);

@@ -955,7 +955,12 @@ fn isosurface_window(ctx: &egui::Context, state: &mut UiState) {
                     let slider = Slider::new(&mut level.level, lo..=hi)
                         .logarithmic(range.logarithmic)
                         .custom_formatter(|v, _| level_text(v));
+                    // Room for the widest value (-1.234e-5), so that the
+                    // window does not widen under a slider being dragged.
+                    let width = ui.spacing().interact_size.x;
+                    ui.spacing_mut().interact_size.x = 72.0;
                     changed |= ui.add(slider).changed();
+                    ui.spacing_mut().interact_size.x = width;
                     // Colors from data replace the levels' own.
                     ui.add_enabled_ui(own_colors, |ui| {
                         changed |= ui.color_edit_button_srgb(&mut level.color).changed();
@@ -1115,7 +1120,8 @@ fn slices_window(ctx: &egui::Context, state: &mut UiState) {
             {
                 state.actions.push(Action::AddLatticeSlice(hkl));
             }
-            let three = state.status.selected == 3;
+            // Three spheres, or three atoms with their images.
+            let three = state.status.selected == 3 || state.edit.count == 3;
             if ui
                 .add_enabled(three, egui::Button::new("Through 3 atoms"))
                 .on_hover_text("The plane through the three selected atoms; the map runs from the first to the second")

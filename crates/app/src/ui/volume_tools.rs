@@ -698,8 +698,10 @@ fn transfer_editor(ui: &mut Ui, style: &mut VolumeRender, histogram: &[f32]) -> 
     };
     let mut changed = false;
     let pointer = response.interact_pointer_pos();
+    // A drag starts once the pointer has moved a little: the point is the
+    // one under the press, not under the pointer now.
     if response.drag_started()
-        && let Some(pos) = pointer
+        && let Some(pos) = ui.input(|i| i.pointer.press_origin()).or(pointer)
     {
         let index = nearest(pos).unwrap_or_else(|| {
             let point = from_screen(pos);

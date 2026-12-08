@@ -1,0 +1,21 @@
+name: Advisories
+
+# RustSec security advisories for the dependencies. A workflow of its own,
+# so that a new advisory shows red here without failing CI, and so that the
+# weekly run does not run the tests again.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories

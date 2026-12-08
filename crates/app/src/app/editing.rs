@@ -8,26 +8,20 @@ use std::time::Instant;
 
 use glam::{DVec3, Vec3};
 use mergen3d_core::build::{self, BuildError};
-use mergen3d_core::cell::{self, CellChange};
-use mergen3d_core::doping::Pick;
 use mergen3d_core::edit::Edit;
 use mergen3d_core::{
     Column, ColumnData, DeclaredSymmetry, Element, FoundBond, Lattice, LatticeParameters, Site,
     Structure,
 };
-use mergen3d_io::Format;
 use mergen3d_render::Picked;
-use mergen3d_symmetry::standard::StandardCell;
-use mergen3d_symmetry::tables;
 
 use super::Running;
-use crate::cli::{Args, EditArg, ReduceArg};
+use crate::cli::Args;
+use crate::command;
 use crate::editor::{self, Reselect, Target, Transform};
 use crate::scene::{Scene, group_thousands};
 use crate::selection::SphereSet;
-use crate::ui::{
-    DataRow, DopeTarget, Doping, EditKind, EditTool, NewStructure, Reduction, ViewClick,
-};
+use crate::ui::{DataRow, EditKind, EditTool, NewStructure, ViewClick};
 
 /// Fixed atoms marked at most, in the order drawn.
 const MAX_MARKS: usize = 5_000;
@@ -85,17 +79,6 @@ fn neighbour_directions(structure: &Structure, bonds: &[FoundBond], atom: u32) -
             Some((at - far).normalize_or_zero())
         })
         .sum()
-}
-
-/// An empty structure to start with: a 5 Å cube in P1, or a molecule.
-pub(super) fn empty_structure(crystal: bool) -> Structure {
-    if !crystal {
-        return Structure::molecule("untitled");
-    }
-    let lattice = Lattice::from_parameters(LatticeParameters::cubic(5.0)).expect("a cube");
-    let mut structure = Structure::crystal("untitled", lattice);
-    structure.symmetry = Some(build::p1_symmetry());
-    structure
 }
 
 /// Structures up to this many atoms are rebuilt whole while a preview
@@ -173,12 +156,7 @@ impl Running {
     /// The selected atoms of the first phase, to select again after an
     /// edit that leaves them numbered as before (as many atoms as before).
     pub(super) fn reselect_same(&self, edited: &Structure) -> Reselect {
-        if edited.atoms.len() != self.first_scene().atom_count() {
-            return Reselect::Nothing;
-        }
-        let mut atoms: Vec<u32> = self.edit_targets().iter().map(|t| t.atom).collect();
-        atoms.sort_unstable();
-        Reselect::Same(atoms)
+        command::reselect_same(self, edited)
     }
 
     /// The selected atoms of the first phase, each once, where drawn.
@@ -344,52 +322,13 @@ impl Running {
     /// Fixes or frees the selected atoms along some axes.
     pub(super) fn set_fixed(&mut self, fixed: [Option<bool>; 3]) {
         self.cancel_preview();
-        let mut atoms: Vec<u32> = self.edit_targets().iter().map(|t| t.atom).collect();
-        if atoms.is_empty() {
-            return;
-        }
-        atoms.sort_unstable();
-        let made = build::set_fixed(&self.first_scene().structure, &atoms, fixed);
-        self.perform_edit(made, Reselect::Same(atoms));
-    }
-
-    /// The edit that moves `targets` by `transform`, and which atoms to
-    /// select after it.
-    fn move_edit(
-        structure: &Structure,
-        targets: &[Target],
-        transform: &Transform,
-        keep: bool,
-    ) -> (Result<Box<dyn Edit>, BuildError>, Reselect) {
-        let moves = editor::moved(targets, transform);
-        let sites = structure.atoms.sites();
-        let mut moved_sites: Vec<u32> = targets.iter().map(|t| sites[t.atom as usize]).collect();
-        moved_sites.sort_unstable();
-        moved_sites.dedup();
-        let reselect = Reselect::Moved {
-            atoms: targets.iter().map(|t| t.atom).collect(),
-            sites: moved_sites,
-            count: structure.atoms.len(),
-        };
-        let verb = match transform {
-            Transform::Move(_) => "Move",
-            Transform::Turn { .. } => "Turn",
-        };
-        (build::place_atoms(structure, &moves, keep, verb), reselect)
+        command::set_fixed(self, fixed);
     }
 
     /// Moves or turns the selected atoms at once (typed in the panel).
     pub(super) fn transform_selection(&mut self, transform: Transform) {
         self.cancel_preview();
-        let targets = self.edit_targets();
-        if targets.is_empty() {
-            self.ui.status.message = "Select atoms to move first".into();
-            return;
-        }
-        let keep = self.ui.edit.keep_symmetry;
-        let structure = self.first_scene().structure.clone();
-        let (made, reselect) = Self::move_edit(&structure, &targets, &transform, keep);
-        self.perform_edit(made, reselect);
+        command::transform_selection(self, transform);
     }
 
     /// Shows the selected atoms moved or turned by `transform`, starting a
@@ -409,7 +348,7 @@ impl Running {
                     None => &self.scene,
                 };
                 let (made, reselect) =
-                    Self::move_edit(&base.structure, &preview.targets, &transform, preview.keep);
+                    command::move_edit(&base.structure, &preview.targets, &transform, preview.keep);
                 let Ok(mut edit) = made else {
                     self.preview = Some(preview);
                     return;
@@ -544,7 +483,7 @@ impl Running {
         }
         let structure = self.first_scene().structure.clone();
         let (made, reselect) =
-            Self::move_edit(&structure, &preview.targets, &transform, preview.keep);
+            command::move_edit(&structure, &preview.targets, &transform, preview.keep);
         self.perform_edit(made, reselect);
     }
 
@@ -552,13 +491,7 @@ impl Running {
     /// with all equivalent atoms).
     pub(super) fn delete_selected(&mut self) {
         self.cancel_preview();
-        let atoms: Vec<u32> = self.edit_targets().iter().map(|t| t.atom).collect();
-        if atoms.is_empty() {
-            return;
-        }
-        let keep = self.ui.edit.keep_symmetry;
-        let made = build::delete_atoms(&self.first_scene().structure, &atoms, keep);
-        self.perform_edit(made, Reselect::Nothing);
+        command::delete_selected(self);
     }
 
     /// Copies the selected atoms where they are drawn, selects the copies
@@ -587,23 +520,14 @@ impl Running {
     /// whole sites).
     pub(super) fn set_selected_element(&mut self, element: Element) {
         self.cancel_preview();
-        let atoms: Vec<u32> = self.edit_targets().iter().map(|t| t.atom).collect();
-        if atoms.is_empty() {
-            return;
-        }
-        let keep = self.ui.edit.keep_symmetry;
-        let made = build::set_element(&self.first_scene().structure, &atoms, element, keep);
-        self.perform_edit(made, Reselect::Same(atoms));
+        command::set_selected_element(self, element);
     }
 
     /// Adds an atom of `element` at `at` (Å); keeping the space group, a
     /// new site with its equivalent atoms. The new atoms are selected.
     pub(super) fn add_atom(&mut self, element: Element, at: DVec3) {
         self.cancel_preview();
-        let structure = self.first_scene().structure.clone();
-        let count = structure.atoms.len() as u32;
-        let made = build::add_atoms(&structure, &[(element, at)], self.ui.edit.keep_symmetry);
-        self.perform_edit(made, Reselect::AtomsFrom(count));
+        command::add_atom(self, element, at);
     }
 
     /// The Add tool's click: on an atom of the edited phase, a new atom
@@ -639,28 +563,13 @@ impl Running {
     /// Gives the structure another cell (Structure Data).
     pub(super) fn set_cell(&mut self, parameters: LatticeParameters, keep_fractional: bool) {
         self.cancel_preview();
-        let lattice = match Lattice::from_parameters(parameters) {
-            Ok(lattice) => lattice,
-            Err(error) => {
-                self.ui.status.message = format!("Cannot edit: {error}");
-                return;
-            }
-        };
-        let structure = self.first_scene().structure.clone();
-        let made = build::set_lattice(&structure, lattice, keep_fractional);
-        let reselect = if keep_fractional || !build::has_space_group(&structure) {
-            self.reselect_same(&structure)
-        } else {
-            Reselect::Nothing
-        };
-        self.perform_edit(made, reselect);
+        command::set_cell(self, parameters, keep_fractional);
     }
 
     /// Gives the structure another space group (Structure Data).
     pub(super) fn set_space_group(&mut self, symmetry: DeclaredSymmetry) {
         self.cancel_preview();
-        let made = build::set_space_group(&self.first_scene().structure, symmetry);
-        self.perform_edit(made, Reselect::Nothing);
+        command::set_space_group(self, symmetry);
     }
 
     /// Reduces the structure to P1, every atom kept and free.
@@ -769,161 +678,16 @@ impl Running {
         }
     }
 
-    /// Enters edit mode, makes the moves and turns and saves the structure
-    /// the command line asks for.
+    /// Enters edit mode if asked, makes the command line's edits and saves
+    /// the structure if asked.
     pub(super) fn apply_edit_args(&mut self, args: &Args) {
         self.ui.edit.keep_symmetry = args.keep_symmetry;
         self.ui.edit.active = args.edit || args.new.is_some();
-        for edit in &args.edits {
-            match *edit {
-                EditArg::Move(shift) => {
-                    self.transform_selection(Transform::Move(DVec3::from(shift)));
-                }
-                EditArg::Turn { degrees, axis, lattice } => {
-                    let Some(center) = self.ui.edit.center else {
-                        tracing::error!("--turn: no atoms are selected (use --select)");
-                        continue;
-                    };
-                    let axis = if lattice {
-                        match self.first_scene().structure.lattice {
-                            Some(l) => l.vectors()[axis].normalize(),
-                            None => {
-                                tracing::error!("--turn: a molecule has no a, b or c axis");
-                                continue;
-                            }
-                        }
-                    } else {
-                        [DVec3::X, DVec3::Y, DVec3::Z][axis]
-                    };
-                    let angle = degrees.to_radians();
-                    self.transform_selection(Transform::Turn { center, axis, angle });
-                }
-                EditArg::Element(element) => self.set_selected_element(element),
-                EditArg::Delete => self.delete_selected(),
-                EditArg::Add(element, at) => {
-                    let at = DVec3::from(at);
-                    let at = match self.first_scene().structure.lattice {
-                        Some(lattice) => lattice.to_cartesian(at),
-                        None => at,
-                    };
-                    self.add_atom(element, at);
-                }
-                EditArg::Fix(axes) => self.set_fixed(axes.map(Some)),
-                EditArg::Cell([a, b, c, alpha, beta, gamma]) => {
-                    let parameters = LatticeParameters { a, b, c, alpha, beta, gamma };
-                    self.set_cell(parameters, true);
-                }
-                EditArg::Supercell(counts) => {
-                    // Without a file the demo is built at this size.
-                    if args.open.is_none() && args.new.is_none() {
-                        continue;
-                    }
-                    let description = cell::supercell_description(counts);
-                    self.change_cell(CellChange::supercell(counts), description, false);
-                }
-                EditArg::Transform { matrix, origin } => {
-                    let change = CellChange { matrix, origin: DVec3::from(origin) };
-                    if change.determinant() <= 0.0 {
-                        tracing::error!("--transform: the determinant must be positive");
-                        continue;
-                    }
-                    self.change_cell(change, "Transform cell".into(), false);
-                }
-                EditArg::Reduce(cell) => {
-                    let reduction = match cell {
-                        ReduceArg::Niggli => Reduction::Niggli,
-                        ReduceArg::Primitive => Reduction::Standard(StandardCell::Primitive),
-                        ReduceArg::Conventional => Reduction::Standard(StandardCell::Conventional),
-                    };
-                    self.reduce_cell(reduction, false);
-                }
-                EditArg::Strain(percent) => {
-                    let Some(lattice) = self.first_scene().structure.lattice else {
-                        tracing::error!("--strain: a molecule has no cell");
-                        continue;
-                    };
-                    match cell::strained_axes(&lattice, percent) {
-                        Ok(new) => self.strain_cell(new, cell::strain_description(percent), false),
-                        Err(error) => {
-                            tracing::error!("--strain: {error}");
-                            continue;
-                        }
-                    }
-                }
-                EditArg::StrainTensor(voigt) => {
-                    let Some(lattice) = self.first_scene().structure.lattice else {
-                        tracing::error!("--strain-tensor: a molecule has no cell");
-                        continue;
-                    };
-                    match cell::strained_tensor(&lattice, voigt) {
-                        Ok(new) => self.strain_cell(new, "Strain cell (tensor)".into(), false),
-                        Err(error) => {
-                            tracing::error!("--strain-tensor: {error}");
-                            continue;
-                        }
-                    }
-                }
-                EditArg::Dope { ref from, to, amount } => {
-                    let structure = &self.first_scene().structure;
-                    let target = if from.eq_ignore_ascii_case("selection") {
-                        DopeTarget::Selection
-                    } else if let Some(element) = Element::from_symbol(from).filter(|e| {
-                        e.symbol() == from.as_str() && structure.atoms.elements().contains(e)
-                    }) {
-                        DopeTarget::Element(element)
-                    } else if let Some(site) = structure.sites.iter().position(|s| s.label == *from)
-                    {
-                        DopeTarget::Site(site as u32)
-                    } else {
-                        tracing::error!("doping: the structure has no element or site `{from}`");
-                        continue;
-                    };
-                    let pick = if args.spread { Pick::Spread } else { Pick::Random };
-                    let doping = Doping { target, amount, replace: to, pick, seed: args.seed };
-                    self.apply_doping(doping, false);
-                }
-                EditArg::SortAtoms => self.sort_atoms(),
-                EditArg::Slab { hkl, spec, termination } => {
-                    if !self.cli_slab(hkl, spec, termination) {
-                        continue;
-                    }
-                }
-                EditArg::Interface { ref film, choice, options, spec } => {
-                    if !self.cli_interface(film, choice, &options, spec) {
-                        continue;
-                    }
-                }
-                EditArg::Adsorb { ref molecule, ref site, number, height, turn } => {
-                    if !self.cli_adsorb(molecule, site.as_deref(), number, height, turn) {
-                        continue;
-                    }
-                }
-                EditArg::SelectBelow(height) => self.select_below(height),
-                EditArg::SpaceGroup(ref text) => {
-                    let parameters = self.first_scene().structure.lattice.map(|l| l.parameters());
-                    match tables::declared_symmetry(text, parameters.as_ref()) {
-                        Some(symmetry) => self.set_space_group(symmetry),
-                        None => {
-                            tracing::error!("--space-group: no space group is called `{text}`");
-                            continue;
-                        }
-                    }
-                }
-            }
-            println!("  edit: {}", self.ui.status.message);
-        }
+        command::apply(self, args);
         // The window opens on the edited structure: a slab or supercell is
         // framed whole, and --zoom applies to that.
         if !args.edits.is_empty() {
             self.ui.frame_scene();
-        }
-        if let Some(path) = &args.save_structure {
-            let structure = &self.first_scene().structure;
-            let format = Format::from_path(path);
-            match mergen3d_io::write_file(path, std::slice::from_ref(structure), format) {
-                Ok(()) => println!("  structure: {}", path.display()),
-                Err(error) => tracing::error!("could not write {}: {error:#}", path.display()),
-            }
         }
     }
 
@@ -948,6 +712,32 @@ impl Running {
 }
 
 /// The spheres of `scene` among `spheres` by atom and image.
+impl command::Editable for Running {
+    fn edited_scene(&self) -> &Scene {
+        self.first_scene()
+    }
+
+    fn targets(&self) -> Vec<Target> {
+        self.edit_targets()
+    }
+
+    fn keep_symmetry(&self) -> bool {
+        self.ui.edit.keep_symmetry
+    }
+
+    fn perform(&mut self, made: command::Made, reselect: Reselect) {
+        self.finish_transform(made, reselect, false);
+    }
+
+    fn select_atoms(&mut self, atoms: &[u32]) {
+        Running::select_atoms(self, atoms, false);
+    }
+
+    fn status(&mut self) -> &mut String {
+        &mut self.ui.status.message
+    }
+}
+
 fn sphere_keys(scene: &Scene, spheres: &SphereSet) -> SphereKeys {
     let drawn = &scene.display.spheres;
     spheres.iter().filter_map(|i| drawn.get(i as usize)).map(|s| (s.atom, s.image)).collect()

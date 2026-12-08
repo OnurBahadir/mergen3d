@@ -3,6 +3,44 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — v0.2 hardening
+
+A short round between Phase 5 and Phase 6.
+
+### Command line
+- `--offscreen` makes the command line's edits (`--slab`, `--adsorb`, `--supercell`,
+  `--move`, …) as the window does and draws the edited structure, with the atoms the edits
+  leave selected; `--save-structure` and `--new` work there too. The window and an
+  offscreen run share one function per edit, which turns the structure and its selection into
+  the edit.
+
+### Fixes found by trying the window by hand
+- **File dialogs** on Windows list VASP's files without an extension (POSCAR, CONTCAR,
+  CHGCAR, LOCPOT, …) next to `*.vasp`, and a name typed without an extension is saved as
+  typed: CHGCAR stays CHGCAR, not CHGCAR.vasp.
+- **Isosurfaces:** the level slider of a density without vacuum starts at its lowest value
+  (0.02 e/Å³ in bulk silicon) instead of 10⁻⁴ of its highest, and the window keeps its width
+  while the slider moves.
+- **Volume rendering:** the logarithmic scale also starts no lower than the lowest value.
+  Dragging a point of the transfer function moves the point pressed; a quick drag, or one
+  started at a point's edge, added a new point instead.
+- **2D map:** the profile line starts where the button was pressed; tick labels have the
+  decimals of their step on the map and the profile (0.6, not 0.6000000000000001; 0.3, not
+  0.3000); the "d Å" caption no longer touches the first tick; the map keeps its size while
+  the first line is drawn, and the profile plot opens when the button is released.
+- **Slices:** *Through 3 atoms* works when the three atoms are selected with their periodic
+  images (from the Atoms list, for example), not only when exactly three spheres are.
+- **Select › Element / Site / Wyckoff:** the status line counts spheres and atoms apart when
+  periodic images are among them ("Selected 18 spheres (8 atoms)").
+- **Select › Below Height:** a click in the height field no longer closes the menu, so a
+  height can be typed; before, it could only be dragged.
+
+### Development
+- A separate **Advisories** workflow checks the dependencies against the RustSec advisory
+  database on every push and weekly; a new advisory shows red there without failing CI.
+- serde_json 1.0.157 (RUSTSEC-2026-0649 and -0650).
+- 418 tests (5 more than v0.2.0).
+
 ## v0.2.0 — Phases 4–5: volumetric data and a structure builder
 
 The second release adds volumetric data (Phase 4: isosurfaces, slices and 2D maps, volume

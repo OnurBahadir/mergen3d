@@ -107,21 +107,25 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     let info = ctx.adapter.get_info();
     tracing::info!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
 
-    // Without a file, --supercell is the size of the demo, not an edit.
-    let demo = args.open.is_none() && args.new.is_none();
-    if args.edits.iter().any(|e| !(demo && matches!(e, crate::cli::EditArg::Supercell(_)))) {
-        tracing::warn!(
-            "--offscreen draws the file as read; edits such as --slab or --adsorb apply in \
-             the window: save them with --save-structure and draw that file"
-        );
-    }
     let build = Instant::now();
     let mut scene = match &args.open {
         Some(path) => Scene::open(path)?,
+        None if args.new.is_some() => {
+            Scene::created(crate::command::empty_structure(args.new == Some(true)))
+        }
         None => Scene::demo(args.supercell),
     };
     if let Some(range) = args.boundary {
         crate::app::apply_boundary(&mut scene, range);
+    }
+    // The command line's edits, as the window makes them: what is drawn
+    // (and the cell of the volume) is the edited structure.
+    let mut edited_selection = None;
+    if !args.edits.is_empty() || args.save_structure.is_some() {
+        let mut edited = crate::command::Headless::new(scene, args);
+        crate::command::apply(&mut edited, args);
+        edited_selection = Some(edited.selection.iter().collect::<Vec<u32>>());
+        scene = edited.scene;
     }
     // Isosurfaces are of the first structure's data, also under phases.
     let mut volume = scene.volume.clone();
@@ -385,8 +389,19 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         }
     }
     let mut selection = SphereSet::new(scene.sphere_count());
-    if let Some(label) = &args.select {
-        selection.assign(|i| scene.sphere_label(i) == *label);
+    match &edited_selection {
+        // The atoms the edits left selected, as the window shows them (the
+        // first phase's spheres come first among those of all phases).
+        Some(spheres) => {
+            for &i in spheres {
+                selection.insert(i);
+            }
+        }
+        None => {
+            if let Some(label) = &args.select {
+                selection.assign(|i| scene.sphere_label(i) == *label);
+            }
+        }
     }
     renderer.set_selection(selection.words());
     let hidden = SphereSet::new(scene.sphere_count());

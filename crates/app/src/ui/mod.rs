@@ -1765,27 +1765,33 @@ fn select_menu(ui: &mut Ui, state: &mut UiState) {
     {
         chosen = Some(SelectBy::Equivalent);
     }
-    ui.menu_button("Below Height", |ui| {
-        ui.horizontal(|ui| {
-            ui.label("Below");
-            widgets::number_field(ui, &mut state.select_below, -1e4..=1e4, 0.05, 2, 72.0)
-                .on_hover_text(
-                    "Along the normal of the a–b plane (z for a molecule), from the origin",
-                );
-            ui.label("Å");
-            if ui.button("Select").clicked() {
-                state.actions.push(Action::SelectBelow(state.select_below));
-                ui.close();
-            }
-        });
-        ui.label(
-            RichText::new("Then Fix in the edit panel holds them (selective dynamics).")
-                .font(theme::mono(10.5))
-                .color(TEXT_MUTED),
-        );
-    })
-    .response
-    .on_hover_text("Atoms lower than a height: a slab's bottom layers");
+    // A click in the height field must not close the menu, as any click
+    // in a menu does by default.
+    let config = egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    egui::containers::menu::SubMenuButton::new("Below Height")
+        .config(config)
+        .ui(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Below");
+                widgets::number_field(ui, &mut state.select_below, -1e4..=1e4, 0.05, 2, 72.0)
+                    .on_hover_text(
+                        "Along the normal of the a–b plane (z for a molecule), from the origin",
+                    );
+                ui.label("Å");
+                if ui.button("Select").clicked() {
+                    state.actions.push(Action::SelectBelow(state.select_below));
+                    ui.close();
+                }
+            });
+            ui.label(
+                RichText::new("Then Fix in the edit panel holds them (selective dynamics).")
+                    .font(theme::mono(10.5))
+                    .color(TEXT_MUTED),
+            );
+        })
+        .0
+        .on_hover_text("Atoms lower than a height: a slab's bottom layers");
     if let Some(by) = chosen {
         state.actions.push(Action::SelectBy(by));
     }

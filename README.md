@@ -91,8 +91,9 @@ and adds `--transform 1,-1,0/1,1,0/0,0,1` (fractions such as `1/2` allowed) with
 `--max-area 400` and `--match-tolerance 3`; `--adsorb CO@top:3` (a molecule, a kind of site
 and the number of its class) with `--adsorb-height 2` and `--adsorb-turn 45`; and
 `--select-below 5`. These runs print the terminations, matches and site classes they choose
-from. Edits apply in the window; `--offscreen` draws the file as read, so save an edited
-structure and draw that file. `--along` and `--normal` refer to the edited cell:
+from. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+script can draw an edited structure without a window. `--along` and `--normal` refer to the
+edited cell:
 
 ```sh
 mergen3d --new crystal --cell 5.64,5.64,5.64,90,90,90 --space-group Fm-3m \

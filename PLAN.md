@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. Sırada sonraki fazın ve ertelenenlerin önceliğinin seçimi (§9, madde 7). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
+> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu (§0.3) yapıldı, onay bekliyor (418 test); ardından Faz 6 (analiz); karar 2026-12-08 (§9, madde 7). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
 >
 > Genel durum, yapılanlar, yapılacaklar ve ertelenenler §0'da.
 
@@ -31,8 +31,8 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 | 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✔ |
 | 5c | Yüzeyler → **v0.2.0** (etiket ve sürüm) | 2026-12-08 | `1da62f7` | 413 | ✔ |
 
-- **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 62.500 satır Rust ve WGSL. 413 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
-- **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). 5a'da yeşildi.
+- **Kod:** 6 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `app`; ikili `mergen3d`), yaklaşık 62.500 satır Rust ve WGSL. 418 test geçiyor, 10 zamanlama testi `--ignored` ile; clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
+- **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). v0.2.0 commit'inde yeşil (2026-12-08).
 - **Sürümler:** v0.1.0 (Faz 0–3, 2026-12-06) ve v0.2.0 (Faz 4–5, 2026-12-08) yayımlandı; ikisi de yalnız kaynak ve sürüm notlarıyla (hazır ikili yok). Sürüm ve push kullanıcı isteyince.
 - **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c), `docs/images/` (README görüntüleri), bu plan.
 - **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Symmetry…*, *Powder Diffraction Pattern…*, *Crystal Shape (Wulff)…* (Faz 6); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
@@ -150,13 +150,28 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 
 ### 0.3 Yapılacaklar
 
-**Şu an: sonraki fazın ve ertelenenlerin önceliğinin seçimi** (Faz 5 bitti, v0.2.0 2026-12-08'de yayımlandı).
-- Kullanıcı sonraki faz için yapılanlarla tutarlı bir öneri ve §0.4'teki ertelenenler için bir öncelik sırası istedi (2026-12-08); ikisi sunuldu, karar onlara göre verilecek (§9, madde 7).
+**Şu an: v0.2 sağlamlaştırma turu** (Faz 6'dan önce; karar 2026-12-08, öncelik sırası §9 madde 7'de)
+1. ~~Elle denenmemiş arayüz öğelerinin denenmesi (§0.4 "Doğrulanmamış").~~ ✔ Bilgisayar kullanımıyla denendi; bulunanlar düzeltildi, 2 yeni test (418):
+   - Windows dosya pencereleri uzantısız VASP dosyalarını (POSCAR, CHGCAR, LOCPOT…) göstermiyordu, kaydederken ada `.vasp` ekliyordu. Artık `*.vasp` ile birlikte `POSCAR*` gibi desenler var, ilk desen boş olduğu için Windows uzantı eklemiyor (CHGCAR, CHGCAR kalıyor).
+   - İzoyüzey kaydırıcısı vakumsuz yoğunlukta en yüksek değerin 10⁻⁴'ünden başlıyordu; artık en düşük değerden (Si'de 0,02 e/Å³). Kaydırınca pencere genişliyordu; değer alanı sabit genişlikte. Hacim görüntülemenin log ölçeği de aynı tabanı aldı.
+   - Transfer fonksiyonunda hızlı ya da noktanın kenarından başlayan sürükleme yeni nokta ekliyordu: egui sürüklemeyi birkaç piksel sonra başlatıyor, nokta o anki konumda aranıyordu. Artık basılan konumda (`press_origin`); 2D haritanın profil çizgisi de oradan başlıyor.
+   - 2D harita: eksen etiketleri adımın ondalığıyla (0.6000000000000001 ve 0.3000 yerine 0.6 ve 0.3); "d Å" yazısı ilk etikete binmiyor; ilk çizgi çizilirken harita küçülmüyor, profil grafiği bırakınca açılıyor.
+   - *Through 3 atoms* periyodik görüntüleriyle seçilmiş 3 atomda (Atoms listesinden seçince olduğu gibi) kapalıydı; artık düzenleme hedefleri 3 atomsa açık.
+   - Select › Element / Site / Wyckoff durum satırı küreleri atom diye sayıyordu: "Selected 18 spheres (8 atoms)".
+   - Select › Below Height alanına tıklayınca menü kapanıyordu (egui menüleri içerideki her tıklamada kapanıyor); bu alt menü artık yalnız dışarı tıklanınca kapanıyor.
+   - Hata olmadığı anlaşılan: alt panel büyütülünce 2D MAP'in sağ üstteki düğmeleri tepkisizdi. Ekranın sağ üstünde Claude masaüstü uygulamasına ait görünmez bir pencere fareyi alıyordu (egui'nin isabet katmanı ve Windows'un `WindowFromPoint`'iyle doğrulandı).
+   - Sorunsuz çalışanlar: Interface sekmesinde Apply (grafen/hBN, yeni sekmede 50 atom), Slab'da Same faces ve At the bottom of the cell, transfer fonksiyonunda nokta ekleme, silme ve hazır biçimler, PNG ve Data dışa aktarma, Phase penceresi, ADD PHASE…, Save Project As, Other file…, sekme geçişleri.
+   - Bilgisayar kullanımıyla denenemeyenler (araç değiştirici tuşları ve sağ/orta sürüklemeyi uygulamaya iletmiyor): Alt ile kement, Shift ile seçime ekleme, 2D haritada kaydırma, Copy profile'ın panoya yazdığı (§0.4).
+2. ~~cargo-deny güvenlik ilanları (advisories) CI'da.~~ ✔ Ayrı `Advisories` iş akışı (her push'ta ve pazartesi 06:00 UTC); yerel taramada serde_json'daki iki ilan (RUSTSEC-2026-0649, -0650) çıktı, 1.0.157'ye yükseltildi.
+3. ~~`--offscreen` komut satırı düzenlemelerini de uygulasın (betikle tekrarlanabilir görüntüler).~~ ✔ Yeni `command` modülü: her düzenleme yapı ve seçimden bir düzenleme üretiyor; pencere (`Running`) ve `--offscreen` (`Headless`) aynı `Editable` arayüzü üzerinden aynı fonksiyonları çağırıyor. Ekran dışı çizim düzenlemelerin bıraktığı seçimi gösteriyor; `--new` ve `--save-structure` orada da çalışıyor. TiO₂(110)+CO örneği iki yolda da 146 atom, 72 sabit; 3 yeni test (416).
+- *Kararlar (2026-12-08, hepsi önerilen seçenek):* ilan kontrolü her push'ta ve haftada bir koşan ayrı bir CI işi, kırmızı görünse de CI'ın geri kalanını kilitlemiyor; ilan veritabanı yerelde de indirildi. `--offscreen` için ortak düzenleme yolu: her komut satırı düzenlemesi yapı ve seçimden düzenleme üreten tek bir fonksiyona ayrılıyor, pencere ve `--offscreen` aynısını çağırıyor. Elle denemeyi ben bilgisayar kullanımıyla yapıyorum.
+- Bulunanlar düzeltilip testlerle kapanıyor; ardından onay ve Faz 6'nın tasarım soruları.
 
 **Faz 4'ten açık kalan**
 - Gerçek VASP çıktılarıyla deneme ve görsel karşılaştırma (CHGCAR, LOCPOT, ELFCAR, PARCHG; spinli ve kolineer olmayan). 4a–4c sentetik verilerle yapıldı. Dosya kullanıcıdan gelebilir ya da açık bir veri kümesinden indirilebilir (indirme için izin istenir).
 
-**Faz 6 — Bilimsel analiz** (Analysis menüsünde üç pasif öğe bekliyor)
+**Faz 6 — Bilimsel analiz** (sağlamlaştırma turundan sonra; Analysis menüsünde üç pasif öğe bekliyor)
+- *Ertelenenlerden Faz 6'ya alınanlar (2026-12-08):* sınır ya da bağ kuralı değişince seçim ve gizlemelerin korunması; çok büyük sınırlarda donmaya karşı bellek koruması; BVS ile yükseltgenme basamağı tahmini (5c'nin dipol uyarısı için); simetri işleri (arka planda iptal edilebilir arama, O(n²) atama, manyetik moment ile site simetrisi).
 - *Simetri paneli:* uzunluk ve açı toleransı, yeniden arama; standartlaştırma panelden de (5b'de Transform › Reduce'da var); eşdeğer atomların listesi (seçimi 3a'da var). `TooSlow` ve 20.000 atom sınırındaki yapılar için arka planda, iptal edilebilir "yine de ara"; büyük P1 yapıda uzay grubu atamanın O(n²)'si.
 - *Kırınım:* toz XRD (dalga boyu ya da anot, atomik form faktörleri, Lorentz-polarizasyon, çokluk, termal faktör, pseudo-Voigt), nötron (saçılma uzunlukları), yapı faktörü tablosu (hkl, d, 2θ, |F|, I), deneysel desen içe aktarma ve bindirme, kinematik SAED (zon ekseni).
 - *Wulff morfolojisi:* (hkl) ve uzaklık ya da yüzey enerjisi; nokta grubuyla yüz aileleri, yüz etiketleri; 3D'de şeffaf gövde.
@@ -213,33 +228,34 @@ Bütün fazların notlarından toplandı. Köşeli parantezde çıktığı faz, 
 - [5c] Adsorpsiyon yalnız üst yüzde ve tek tek: kaplama (bütün eşdeğer sitelere birden, ½ ML…) ve alt yüz yok; site araması en çok 1.000 yüzey atomunda → Faz 10 (ya da istenirse önce)
 - [5c] Dipol yalnız her sitede yükseltgenme basamağı varsa hesaplanıyor; yoksa pencere bunu söylüyor, yüklerin tahmini (BVS) yok → Faz 6
 - [5c] Heteroyapıda iki taraf da önceden slab olmalı (a–b yüzü alınıyor; bilinçli); film ile alttaş arasında kayma (yanal öteleme) taraması yok → istenirse
-- [5c] Komut satırında düzenlemeler yalnız pencerede uygulanıyor; `--offscreen` dosyayı okunduğu gibi çiziyor (uyarı veriyor; düzenlenmiş yapı `--save-structure` ile kaydedilip çizilebiliyor) → Faz 10
+- ~~[5c] Komut satırında düzenlemeler yalnız pencerede uygulanıyor; `--offscreen` dosyayı okunduğu gibi çiziyor~~ ✔ v0.2 sağlamlaştırma turunda ortak düzenleme yoluyla çözüldü
 - [5b] Spread çok katkıda O(k · hücre) (205.379 Ti arasında 6.161 boşluk ≈ 0,9 s); çok eğik hücrede en yakın görüntü yaklaşık → Faz 10
 - [5b] Kısmi doluluk (SQS, sanal kristal) ve konfigürasyon sayımı yok (bilinçli; ileride istenirse)
 
 **Gösterim ve sahne**
 - [3b] Fazlar arasında bağ aranmıyor → Faz 10 (5c'deki heteroyapı tek yapı ürettiği için orada gerekmiyor)
 - [3b] Atom başına sütunlar (kuvvetler, momentler) yalnız ilk fazdan geliyor → Faz 10
-- [3b] Çok büyük sınırlarda bellek sınırı yok (6M atomda kurulum sürerken pencere "yanıt vermiyor" oldu; Faz 4'te ele alınacaktı, alınmadı) → Faz 10
+- [3b] Çok büyük sınırlarda bellek sınırı yok (6M atomda kurulum sürerken pencere "yanıt vermiyor" oldu; Faz 4'te ele alınacaktı, alınmadı) → Faz 6 (2026-12-08 öncelik sırasıyla öne alındı; önceki hedef Faz 10)
 - [3a] Elipsoit kipinde yalnız U_iso'lu H atomları için küçük, sabit yarıçaplı küre seçeneği → Faz 10
-- [2] Sınır ya da bağ kuralı değişince seçim ve gizlemeler sıfırlanıyor → Faz 10
+- [2] Sınır ya da bağ kuralı değişince seçim ve gizlemeler sıfırlanıyor → Faz 6 (2026-12-08 öncelik sırasıyla öne alındı)
 - [2] Seçim küreleri sayıyor, atomları değil (kullanıcı kararıyla kalıyor); birim hücre çerçevesi yalnız 0–1 hücresinde; RasMol şeması 28 element (bilinçli)
 
 **Dosyalar ve dışa aktarma**
-- [3b] 8K görüntü dışa aktarma 5,3 s (§3.3 hedefi < 3 s; 16K 18,4 s) → Faz 9 (karo render path tracer'la yeniden ele alınırken) ya da Faz 10
+- [3b] 8K görüntü dışa aktarma 5,3 s (§3.3 hedefi < 3 s; 16K 18,4 s) → Faz 9 (karo render path tracer'la yeniden ele alınırken)
 - [4a] Proje ZIP'i ZIP64 kullanmıyor; tek gömülü dosya en çok 4 GiB (≈ 470³ spinli CHGCAR) → Faz 8
 - [1] `.bz2` için `deny.toml`'da `libbz2-rs-sys` lisans istisnası (bilinçli; istenirse `.bz2` çıkarılır)
 - [1] POSCAR kısmi doluluğu yazmayı reddediyor (bilinçli)
 
 **Doğrulanmamış ya da elle denenmemiş**
-- [4a–4c] Gerçek VASP dosyalarıyla deneme ve görsel karşılaştırma (bkz. §0.3)
+- [4a–4c] Gerçek VASP dosyalarıyla deneme ve görsel karşılaştırma (bkz. §0.3) → Faz 7'nin başı (indirme için izin sorulacak)
 - [4a] 268 milyon noktayı aşan ızgarayla uygulamada deneme (böyle bir metin dosyası 5 GB'ı geçiyor)
-- [3a–4c] Yalnız birim testleri, komut satırı ve pencere görüntüleriyle sınananlar: kement ve Select menüleri (3a); Phase penceresi, ADD PHASE…, sekme kısayolları, Save Project iletişim kutuları (3b); Other file…, Save Volumetric Data As, pencere kaydırıcıları (4a); 2D MAP'te profil, yakınlaştırma, kaydırma, dışa aktarma ve *Through 3 atoms* (4b); transfer fonksiyonu düzenleyicisi (4c); Select › Below Height menüsü, Interface sekmesinde Apply ve Slab sekmesinde Same faces / At bottom (5c; komut satırında denendi). 5a, 5b ve 5c'nin geri kalanı elle denendi. → v0.2.0'dan önce ya da Faz 10
+- ~~[3a–5c] Elle denenmemiş arayüz öğeleri (Select menüleri, Phase penceresi, ADD PHASE…, Save Project, Other file…, Save Volumetric Data As, kaydırıcılar, 2D MAP, transfer fonksiyonu, Below Height, Interface Apply, Same faces / At bottom)~~ ✔ v0.2 sağlamlaştırma turunda denendi, bulunan hatalar düzeltildi (§0.3)
+- [3a–4b] Bilgisayar kullanımıyla denenemeyenler: Alt ile kement ve Shift ile seçime ekleme (3a), 2D haritada sağ ya da orta tuşla kaydırma ve Copy profile'ın panoya yazdığı (4b). Kullanıcı denerse kapanır → istenirse, yoksa Faz 10
 
 **Altyapı**
 - [0] criterion benchmark'ları var (`core`: bonds, demo_scene; `io`: formats) ama CI'da gerileme izlenmiyor; CI yalnız ekran dışı kısa bir benchmark koşuyor → Faz 10
 - [2] GPU testleri pikselleri denetliyor, `docs/images/` görüntüleri otomatik karşılaştırılmıyor → Faz 10
-- [1] cargo-deny'ın güvenlik ilanı (advisories) kontrolü ne yerelde ne CI'da çalışıyor → Faz 10
+- ~~[1] cargo-deny'ın güvenlik ilanı (advisories) kontrolü ne yerelde ne CI'da çalışıyor~~ ✔ v0.2 sağlamlaştırma turunda ayrı iş akışı olarak eklendi
 
 ---
 
@@ -1252,5 +1268,5 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
    - 5b'den küçük işler 5c'ye mi (Reduce önizleme kutusu, Apply'dan sonra alanların sıfırlanması, standart hücrede sütunların korunması)?
 7. **Yol haritası** (5c onaylanınca soruldu, 2026-12-08):
    - ~~5b'nin GitHub'a gönderilmesi ve v0.2.0'ın zamanı~~ ✔ Kullanıcı "şimdi push ve v0.2.0" dedi; 5b ve 5c gönderildi, v0.2.0 yayımlandı.
-   - Faz sırası: 6 (analiz) mı, 7 (DFT çıktıları ve kuantum kimya) mı önce? Gerçek VASP dosyaları 4'teki açık maddeyi ve 7'yi birlikte açıyor. Kullanıcı yapılanlarla tutarlı bir öneri istedi; öneri sunuldu, karar bekleniyor.
-   - §0.4'teki ertelenenlerden hangileri bir fazın içine alınsın, hangileri Faz 10'a kalsın. Kullanıcı önce bir öncelik sırası istedi; sıra sunuldu, karar bekleniyor.
+   - ~~Faz sırası: 6 mı 7 mi önce?~~ ✔ Faz 6 (2026-12-08). Kullanıcı yapılanlarla tutarlı bir öneri istedi: Faz 6 mevcut verinin üstüne kuruluyor (XRD ve yapı faktörleri yapılardan, Bader Faz 4 ızgaralarından, Wulff 5c'nin yüzey kodundan, BVS Faz 2 parametrelerinden), Analysis menüsündeki pasif öğeleri ve 5c'nin dipol açığını kapatıyor, doğrulaması yerelde yapılabiliyor; Faz 7 dış veriye bağlı ve relaksasyon adımları Faz 8'in zaman çizelgesiyle anlam kazanıyor. Kullanıcı "Evet, böyle" dedi.
+   - ~~Ertelenenlerin yeri~~ ✔ Kullanıcı önce bir öncelik sırası istedi, sunulan sırayı kabul etti (2026-12-08): (1) elle denenmemiş arayüz öğeleri, (2) cargo-deny güvenlik ilanları, (3) `--offscreen` düzenlemeleri → Faz 6'dan önce kısa bir sağlamlaştırma turu; (4) seçim ve gizlemelerin korunması, (5) bellek koruması, (6) BVS ile yükseltgenme basamağı, (7) simetri işleri → Faz 6; (8) gerçek VASP dosyaları → Faz 7'nin başı; (9) ZIP64 → Faz 8; (10) 8K dışa aktarma hızı → Faz 9; (11) adsorpsiyonda kaplama ve heteroyapıda yanal kayma → istenirse, yoksa Faz 10; (12–14) performans cilası, küçük sınırlar ve altyapı → Faz 10.

@@ -1268,7 +1268,7 @@ impl Scene {
     }
 
     /// Site label of an atom, or its element symbol if the site has none.
-    fn atom_label(&self, atom: u32) -> &str {
+    pub fn atom_label(&self, atom: u32) -> &str {
         let atoms = &self.structure.atoms;
         let site = atoms.sites()[atom as usize] as usize;
         match self.structure.sites.get(site) {

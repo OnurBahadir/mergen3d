@@ -162,7 +162,10 @@ impl Fit {
         if max > 0.0 && min < 0.01 * max && quantity != Quantity::Elf {
             // Cores are few and dense: the top end sits below them.
             let hi = quantile(values, 0.9995, false).max(max * 1e-3).max(f32::MIN_POSITIVE * 1e6);
-            let lo = hi * 10f32.powf(-DEFAULT_DECADES);
+            // No lower than the values go: a bulk density spends no
+            // decades of the scale on values it does not have.
+            let decades = hi * 10f32.powf(-DEFAULT_DECADES);
+            let lo = if min > 0.0 && min < hi { decades.max(min) } else { decades };
             return Self {
                 gradient: Gradient::Viridis,
                 logarithmic: true,
@@ -399,6 +402,16 @@ mod tests {
         );
         let elf: Vec<f32> = (0..100).map(|i| i as f32 / 100.0).collect();
         assert!(!Fit::of(&elf, Quantity::Elf).logarithmic);
+    }
+
+    #[test]
+    fn a_bulk_density_s_scale_starts_at_its_lowest_value() {
+        // Between 0.02 and 3.1 as in bulk silicon: no vacuum below.
+        let bulk: Vec<f32> = (0..1000).map(|i| 0.02 * 1.00506f32.powi(i)).collect();
+        let fit = Fit::of(&bulk, Quantity::ChargeDensity);
+        assert!(fit.logarithmic);
+        assert_eq!(fit.range[0], 0.02);
+        assert!(fit.range[1] > 3.0);
     }
 
     #[test]

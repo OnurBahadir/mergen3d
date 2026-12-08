@@ -40,6 +40,9 @@ pub struct MapState {
     profile: Option<[[f64; 2]; 2]>,
     /// Where a drag that draws a profile line started.
     drag_start: Option<[f64; 2]>,
+    /// Whether the profile plot has its room below the map. It changes
+    /// only between drags: the map keeps its size under a line being drawn.
+    plot_shown: bool,
 }
 
 impl fmt::Debug for MapState {
@@ -136,7 +139,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     let unit = samples.quantity.unit();
 
     let full = ui.available_rect_before_wrap();
-    let profile_height = if map.profile.is_some() { PROFILE_HEIGHT } else { 0.0 };
+    let profile_height = if map.plot_shown { PROFILE_HEIGHT } else { 0.0 };
     let map_rect = Rect::from_min_max(
         full.min,
         pos2(full.right() - COLOR_BAR, full.bottom() - profile_height),
@@ -180,9 +183,10 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
         view.center = [0.5 * size[0], 0.5 * size[1]];
     }
     map.center = Some(view.center);
-    // A drag with the left button draws the profile line.
+    // A drag with the left button draws the profile line, from the press.
     if response.drag_started_by(PointerButton::Primary) {
-        map.drag_start = response.interact_pointer_pos().map(|p| view.to_slice(p));
+        let origin = ui.input(|i| i.pointer.press_origin());
+        map.drag_start = origin.or(response.interact_pointer_pos()).map(|p| view.to_slice(p));
     }
     if response.dragged_by(PointerButton::Primary)
         && let (Some(start), Some(p)) = (map.drag_start, response.interact_pointer_pos())
@@ -197,6 +201,9 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     }
     if response.clicked_by(PointerButton::Secondary) {
         map.profile = None;
+    }
+    if map.drag_start.is_none() {
+        map.plot_shown = map.profile.is_some();
     }
 
     let painter = ui.painter_at(map_rect);
@@ -382,6 +389,15 @@ fn nice_step(span: f64, count: f64) -> f64 {
     nice * power
 }
 
+/// A tick's value with as many decimals as its step has (one for 0.2), so
+/// that 3 × 0.2 reads 0.6 and not 0.6000000000000001.
+fn tick_text(value: f64, step: f64) -> String {
+    let decimals = (-step.log10().floor()).clamp(0.0, 12.0) as usize;
+    // Adding 0 turns −0 into 0.
+    let value = (value / step).round() * step + 0.0;
+    format!("{value:.decimals$}")
+}
+
 /// Ticks in Å along the bottom (u) and left (v) of the map.
 fn axes(painter: &egui::Painter, view: &View, size: [f64; 2]) {
     let area = view.area;
@@ -400,7 +416,7 @@ fn axes(painter: &egui::Painter, view: &View, size: [f64; 2]) {
         let step = nice_step(to - from, pixels / if axis == 0 { 70.0 } else { 40.0 });
         let mut value = (from / step).ceil() * step;
         while value <= to + 1e-9 * step {
-            let text = format!("{}", (value / step).round() * step);
+            let text = tick_text(value, step);
             if axis == 0 {
                 let x = view.to_screen([value, 0.0]).x;
                 painter.vline(x, area.bottom()..=area.bottom() + 4.0, tick);
@@ -569,7 +585,7 @@ fn profile_plot(
     };
     let font = FontId::new(9.5, egui::FontFamily::Monospace);
     let tick = Stroke::new(1.0, LINE_STRONG);
-    let step = nice_step(length, f64::from(plot.width()) / 80.0);
+    let d_step = nice_step(length, f64::from(plot.width()) / 80.0);
     let mut d = 0.0;
     while d <= length + 1e-9 {
         let x = to_screen(d, lo).x;
@@ -577,30 +593,35 @@ fn profile_plot(
         painter.text(
             pos2(x, plot.bottom() + 5.0),
             Align2::CENTER_TOP,
-            format!("{}", (d / step).round() * step),
+            tick_text(d, d_step),
             font.clone(),
             TEXT_MUTED,
         );
-        d += step;
+        d += d_step;
     }
-    let step = nice_step(f64::from(hi - lo), 3.0) as f32;
-    let mut v = (lo / step).ceil() * step;
-    while v <= hi {
-        let y = to_screen(0.0, v).y;
+    let step = nice_step(f64::from(hi - lo), 3.0);
+    let mut v = (f64::from(lo) / step).ceil() * step;
+    while v <= f64::from(hi) {
+        let y = to_screen(0.0, v as f32).y;
         painter.hline(plot.left() - 4.0..=plot.left(), y, tick);
+        // Decimals as the step has them, where that stays short.
+        let text = if (1e-3..1e4).contains(&step) { tick_text(v, step) } else { level_text(v) };
         painter.text(
             pos2(plot.left() - 6.0, y),
             Align2::RIGHT_CENTER,
-            level_text(f64::from(v)),
+            text,
             font.clone(),
             TEXT_MUTED,
         );
         v += step;
     }
+    // The distance's name in the corner below the value labels, as on the
+    // map (below the ticks the panel may end), clear of the first tick's.
+    let first = painter.layout_no_wrap(tick_text(0.0, d_step), font.clone(), TEXT_MUTED);
     painter.text(
-        plot.right_bottom() + vec2(0.0, 5.0 + 12.0),
+        plot.left_bottom() + vec2(-0.5 * first.size().x - 5.0, 5.0),
         Align2::RIGHT_TOP,
-        "distance, Å",
+        "d Å",
         font.clone(),
         TEXT_MUTED,
     );
@@ -653,6 +674,16 @@ fn profile_text(samples: &SliceSamples, slice: &Slice, a: [f64; 2], b: [f64; 2])
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticks_have_the_decimals_of_their_step() {
+        let texts: Vec<String> = (0..6).map(|i| tick_text(f64::from(i) * 0.2, 0.2)).collect();
+        assert_eq!(texts, ["0.0", "0.2", "0.4", "0.6", "0.8", "1.0"]);
+        assert_eq!(tick_text(2.4000000000000004, 0.2), "2.4");
+        assert_eq!(tick_text(15.0, 5.0), "15");
+        assert_eq!(tick_text(0.15, 0.05), "0.15");
+        assert_eq!(tick_text(-0.0, 0.5), "0.0");
+    }
 
     #[test]
     fn steps_are_round() {
