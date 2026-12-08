@@ -17,6 +17,7 @@ use mergen3d_core::{Element, Lattice, Structure};
 use mergen3d_symmetry::DEFAULT_SYMPREC;
 use mergen3d_symmetry::standard::{self, StandardCell, StandardOutline};
 
+use super::close::ShowWindow;
 use super::data::{number, short, warn};
 use super::edit::{EditUi, Projector, TableFor};
 use super::surfaces::{self, InterfaceUi, SlabUi};
@@ -247,43 +248,46 @@ pub fn show(ctx: &egui::Context, state: &mut UiState) {
     let mut open = true;
     let selected = state.status.selected;
     let UiState { transform, actions, edit, .. } = state;
-    place(egui::Window::new("Transform"), 150.0).open(&mut open).resizable(false).show(ctx, |ui| {
-        ui.set_width(WIDTH);
-        let Some(structure) = transform.structure.clone() else {
-            note(ui, "No structure is open.");
-            return;
-        };
-        let tabs = TABS.map(|(_, name)| name);
-        let active = TABS.iter().position(|&(tab, _)| tab == transform.tab).unwrap_or(0);
-        if let Some(i) = widgets::underline_tabs(ui, "transform_tabs", &tabs, active) {
-            transform.tab = TABS[i].0;
-        }
-        ui.add_space(6.0);
-        let t = &mut *transform;
-        match t.tab {
-            Tab::Cell => cell_tab(ui, t, actions, &structure),
-            Tab::Strain => strain_tab(ui, t, actions, &structure),
-            Tab::Doping => doping_tab(ui, t, actions, edit, &structure, selected),
-            Tab::Slab => {
-                surfaces::slab_tab(
+    place(egui::Window::new("Transform"), 150.0).open(&mut open).resizable(false).show_closable(
+        ctx,
+        |ui| {
+            ui.set_width(WIDTH);
+            let Some(structure) = transform.structure.clone() else {
+                note(ui, "No structure is open.");
+                return;
+            };
+            let tabs = TABS.map(|(_, name)| name);
+            let active = TABS.iter().position(|&(tab, _)| tab == transform.tab).unwrap_or(0);
+            if let Some(i) = widgets::underline_tabs(ui, "transform_tabs", &tabs, active) {
+                transform.tab = TABS[i].0;
+            }
+            ui.add_space(6.0);
+            let t = &mut *transform;
+            match t.tab {
+                Tab::Cell => cell_tab(ui, t, actions, &structure),
+                Tab::Strain => strain_tab(ui, t, actions, &structure),
+                Tab::Doping => doping_tab(ui, t, actions, edit, &structure, selected),
+                Tab::Slab => {
+                    surfaces::slab_tab(
+                        ui,
+                        &mut t.slab,
+                        &mut t.new_tab,
+                        &mut t.outline,
+                        actions,
+                        &structure,
+                    );
+                }
+                Tab::Interface => surfaces::interface_tab(
                     ui,
-                    &mut t.slab,
+                    &mut t.interface,
                     &mut t.new_tab,
                     &mut t.outline,
                     actions,
                     &structure,
-                );
+                ),
             }
-            Tab::Interface => surfaces::interface_tab(
-                ui,
-                &mut t.interface,
-                &mut t.new_tab,
-                &mut t.outline,
-                actions,
-                &structure,
-            ),
-        }
-    });
+        },
+    );
     state.transform.open &= open;
     if !state.transform.open {
         state.transform.outline = None;

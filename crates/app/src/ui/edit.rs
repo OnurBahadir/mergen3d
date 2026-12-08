@@ -13,6 +13,7 @@ use mergen3d_core::Element;
 use mergen3d_render::OrbitCamera;
 
 use super::adsorb::{self, AdsorbUi};
+use super::close::ShowWindow;
 use super::icons::Icon;
 use super::theme::{ACCENT, CHROME, LINE, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets::{self, Segment};
@@ -1209,7 +1210,7 @@ pub fn table_window(ctx: &egui::Context, state: &mut UiState) {
         .resizable(false)
         .collapsible(false)
         .default_pos(egui::pos2(420.0, 160.0))
-        .show(ctx, |ui| {
+        .show_closable(ctx, |ui| {
             let cell = 30.0;
             let gap = 2.0;
             let (rect, _) = ui.allocate_exact_size(

@@ -8,6 +8,7 @@ use mergen3d_core::display::{Boundary, Completion, DisplayOptions};
 use mergen3d_core::{BondRule, BondRules, ColorScheme, Element, default_pair};
 use mergen3d_render::{Lighting, ViewPreset};
 
+use super::close::ShowWindow;
 use super::theme::{ACCENT, TEXT, TEXT_DISABLED, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets::{self, Segment};
 use super::{
@@ -72,7 +73,7 @@ fn export_window(ctx: &egui::Context, state: &mut UiState) {
     }
     let mut open = state.windows.export;
     let busy = state.export_progress.is_some();
-    place(egui::Window::new("Export Image"), 165.0).open(&mut open).resizable(false).show(
+    place(egui::Window::new("Export Image"), 165.0).open(&mut open).resizable(false).show_closable(
         ctx,
         |ui| {
             let aspect = state.view_aspect();
@@ -193,17 +194,19 @@ pub(super) fn place(window: egui::Window<'_>, offset: f32) -> egui::Window<'_> {
 fn error_dialog(ctx: &egui::Context, state: &mut UiState) {
     let Some((title, message)) = &state.error else { return };
     let mut dismissed = false;
+    let mut open = true;
     egui::Window::new(title.as_str())
+        .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(ctx, |ui| {
+        .show_closable(ctx, |ui| {
             ui.set_max_width(460.0);
             ui.label(RichText::new(message.as_str()).color(TEXT));
             ui.add_space(8.0);
             dismissed = ui.button("OK").clicked();
         });
-    if dismissed {
+    if dismissed || !open {
         state.error = None;
     }
 }
@@ -227,22 +230,25 @@ pub(super) fn lighting_segments(ui: &mut Ui, state: &mut UiState) {
 
 fn properties(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.properties;
-    place(egui::Window::new("Properties"), 0.0).open(&mut open).resizable(false).show(ctx, |ui| {
-        let tabs = [PropertiesTab::General, PropertiesTab::Atoms, PropertiesTab::Bonds];
-        let active = tabs.iter().position(|&t| t == state.windows.properties_tab);
-        let labels = ["General", "Atoms", "Bonds"];
-        if let Some(i) =
-            widgets::underline_tabs(ui, "properties_tabs", &labels, active.unwrap_or(0))
-        {
-            state.windows.properties_tab = tabs[i];
-        }
-        ui.add_space(4.0);
-        match state.windows.properties_tab {
-            PropertiesTab::General => general_tab(ui, state),
-            PropertiesTab::Atoms => atoms_tab(ui, state),
-            PropertiesTab::Bonds => bond_style_tab(ui, state),
-        }
-    });
+    place(egui::Window::new("Properties"), 0.0).open(&mut open).resizable(false).show_closable(
+        ctx,
+        |ui| {
+            let tabs = [PropertiesTab::General, PropertiesTab::Atoms, PropertiesTab::Bonds];
+            let active = tabs.iter().position(|&t| t == state.windows.properties_tab);
+            let labels = ["General", "Atoms", "Bonds"];
+            if let Some(i) =
+                widgets::underline_tabs(ui, "properties_tabs", &labels, active.unwrap_or(0))
+            {
+                state.windows.properties_tab = tabs[i];
+            }
+            ui.add_space(4.0);
+            match state.windows.properties_tab {
+                PropertiesTab::General => general_tab(ui, state),
+                PropertiesTab::Atoms => atoms_tab(ui, state),
+                PropertiesTab::Bonds => bond_style_tab(ui, state),
+            }
+        },
+    );
     state.windows.properties = open;
 }
 
@@ -433,81 +439,88 @@ fn estimated_spheres(atoms: usize, boundary: &Boundary) -> f64 {
 
 fn boundary(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.boundary;
-    place(egui::Window::new("Boundary"), 30.0).open(&mut open).resizable(false).show(ctx, |ui| {
-        if !state.built.periodic {
-            note(ui, "Without a unit cell every atom is shown once.");
-            return;
-        }
-        heading(ui, "Range of fractional coordinates");
-        let draft = &mut state.display_draft;
-        Grid::new("boundary_range").num_columns(3).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-            ui.label("");
-            ui.label(caps("from", 9.5, TEXT_MUTED));
-            ui.label(caps("to", 9.5, TEXT_MUTED));
-            ui.end_row();
-            for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
-                ui.label(RichText::new(name).font(mono(12.0)).italics().color(TEXT_MUTED));
-                let b = &mut draft.boundary;
-                let range = -MAX_RANGE..=MAX_RANGE;
-                widgets::number_field(ui, &mut b.min[axis], range.clone(), 0.01, 3, 72.0);
-                widgets::number_field(ui, &mut b.max[axis], range, 0.01, 3, 72.0);
-                b.max[axis] = b.max[axis].clamp(b.min[axis], b.min[axis] + MAX_RANGE);
+    place(egui::Window::new("Boundary"), 30.0).open(&mut open).resizable(false).show_closable(
+        ctx,
+        |ui| {
+            if !state.built.periodic {
+                note(ui, "Without a unit cell every atom is shown once.");
+                return;
+            }
+            heading(ui, "Range of fractional coordinates");
+            let draft = &mut state.display_draft;
+            Grid::new("boundary_range").num_columns(3).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+                ui.label("");
+                ui.label(caps("from", 9.5, TEXT_MUTED));
+                ui.label(caps("to", 9.5, TEXT_MUTED));
                 ui.end_row();
+                for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
+                    ui.label(RichText::new(name).font(mono(12.0)).italics().color(TEXT_MUTED));
+                    let b = &mut draft.boundary;
+                    let range = -MAX_RANGE..=MAX_RANGE;
+                    widgets::number_field(ui, &mut b.min[axis], range.clone(), 0.01, 3, 72.0);
+                    widgets::number_field(ui, &mut b.max[axis], range, 0.01, 3, 72.0);
+                    b.max[axis] = b.max[axis].clamp(b.min[axis], b.min[axis] + MAX_RANGE);
+                    ui.end_row();
+                }
+            });
+            ui.add_space(2.0);
+            let presets: [(&str, f64, f64); 4] = [
+                ("1×1×1", 0.0, 1.0),
+                ("2×2×2", 0.0, 2.0),
+                ("3×3×3", 0.0, 3.0),
+                ("−1 → 2", -1.0, 2.0),
+            ];
+            let current = presets
+                .iter()
+                .position(|&(_, lo, hi)| draft.boundary == Boundary { min: [lo; 3], max: [hi; 3] });
+            let segments = presets.map(|(label, ..)| Segment::new(label));
+            let responses = widgets::segmented(ui, "boundary_presets", &segments, current, 0.0);
+            for (response, (_, lo, hi)) in responses.into_iter().zip(presets) {
+                if response.clicked() {
+                    draft.boundary = Boundary { min: [lo; 3], max: [hi; 3] };
+                }
             }
-        });
-        ui.add_space(2.0);
-        let presets: [(&str, f64, f64); 4] =
-            [("1×1×1", 0.0, 1.0), ("2×2×2", 0.0, 2.0), ("3×3×3", 0.0, 3.0), ("−1 → 2", -1.0, 2.0)];
-        let current = presets
-            .iter()
-            .position(|&(_, lo, hi)| draft.boundary == Boundary { min: [lo; 3], max: [hi; 3] });
-        let segments = presets.map(|(label, ..)| Segment::new(label));
-        let responses = widgets::segmented(ui, "boundary_presets", &segments, current, 0.0);
-        for (response, (_, lo, hi)) in responses.into_iter().zip(presets) {
-            if response.clicked() {
-                draft.boundary = Boundary { min: [lo; 3], max: [hi; 3] };
+
+            heading(ui, "Beyond the boundary");
+            let choices = [
+                (Completion::None, "Nothing", "Only atoms inside the range"),
+                (
+                    Completion::Neighbours,
+                    "Bonded neighbours",
+                    "Atoms bonded to an atom inside: complete coordination shells",
+                ),
+                (
+                    Completion::Molecules,
+                    "Whole molecules",
+                    "The rest of every molecule reaching inside; frameworks are not grown",
+                ),
+            ];
+            for (completion, label, tip) in choices {
+                ui.radio_value(&mut draft.completion, completion, label).on_hover_text(tip);
             }
-        }
 
-        heading(ui, "Beyond the boundary");
-        let choices = [
-            (Completion::None, "Nothing", "Only atoms inside the range"),
-            (
-                Completion::Neighbours,
-                "Bonded neighbours",
-                "Atoms bonded to an atom inside: complete coordination shells",
-            ),
-            (
-                Completion::Molecules,
-                "Whole molecules",
-                "The rest of every molecule reaching inside; frameworks are not grown",
-            ),
-        ];
-        for (completion, label, tip) in choices {
-            ui.radio_value(&mut draft.completion, completion, label).on_hover_text(tip);
-        }
-
-        let estimate = estimated_spheres(state.built.atoms, &draft.boundary);
-        let allowed = estimate <= MAX_DRAWN;
-        ui.add_space(4.0);
-        if allowed {
-            note(ui, format!("≈ {} atoms inside", group_thousands(estimate as usize)));
-        } else {
-            ui.label(
-                RichText::new(format!(
-                    "≈ {} atoms: more than the {} that can be drawn",
-                    group_thousands(estimate as usize),
-                    group_thousands(MAX_DRAWN as usize)
-                ))
-                .font(mono(10.5))
-                .color(WARN),
-            );
-        }
-        let changed = state.display_draft != state.built.options;
-        if apply_row(ui, state, changed, allowed) {
-            state.display_draft = DisplayOptions::default();
-        }
-    });
+            let estimate = estimated_spheres(state.built.atoms, &draft.boundary);
+            let allowed = estimate <= MAX_DRAWN;
+            ui.add_space(4.0);
+            if allowed {
+                note(ui, format!("≈ {} atoms inside", group_thousands(estimate as usize)));
+            } else {
+                ui.label(
+                    RichText::new(format!(
+                        "≈ {} atoms: more than the {} that can be drawn",
+                        group_thousands(estimate as usize),
+                        group_thousands(MAX_DRAWN as usize)
+                    ))
+                    .font(mono(10.5))
+                    .color(WARN),
+                );
+            }
+            let changed = state.display_draft != state.built.options;
+            if apply_row(ui, state, changed, allowed) {
+                state.display_draft = DisplayOptions::default();
+            }
+        },
+    );
     state.windows.boundary = open;
 }
 
@@ -538,7 +551,7 @@ fn phase_window(ctx: &egui::Context, state: &mut UiState) {
         other => &mut other.insert((k, row.options)).1,
     };
     let window = egui::Window::new(format!("Phase {}", k + 1)).id(egui::Id::unique("phase_window"));
-    place(window, 60.0).open(&mut open).resizable(false).show(ctx, |ui| {
+    place(window, 60.0).open(&mut open).resizable(false).show_closable(ctx, |ui| {
         ui.label(RichText::new(row.name.as_str()).color(TEXT_STRONG));
         note(ui, format!("{} atoms", group_thousands(row.atoms)));
         changed |= widgets::check(ui, &mut row.settings.visible, "Visible", true).changed();
@@ -693,65 +706,73 @@ fn stats_text(stats: &[PairStats], a: Element, b: Element) -> String {
 
 fn bonds(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.bonds;
-    place(egui::Window::new("Bonds"), 60.0).open(&mut open).resizable(false).show(ctx, |ui| {
-        let built = &state.built;
-        let draft = &mut state.bond_draft;
-        let from_file = built.file_bonds && draft.from_file;
-        if built.file_bonds {
-            widgets::check(ui, &mut draft.from_file, "Use the bonds listed in the file", true)
-                .on_hover_text("MOL/SDF bond blocks and PDB CONECT records");
-        }
-        heading(ui, "Element pairs");
-        let ionic = built.ionic;
-        let elements = &built.elements;
-        let rules = &mut draft.rules;
-        ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            ui.add_enabled_ui(!from_file, |ui| {
-                Grid::new("bond_pairs").num_columns(7).spacing(vec2(10.0, 4.0)).show(ui, |ui| {
-                    for title in ["", "Pair", "Rule", "Min Å", "Max Å", "Bonds  length Å", ""] {
-                        ui.label(caps(title, 9.5, TEXT_MUTED));
-                    }
-                    ui.end_row();
-                    for (i, &a) in elements.iter().enumerate() {
-                        for &b in &elements[i..] {
-                            pair_row(ui, rules, a, b, ionic, &built.stats);
+    place(egui::Window::new("Bonds"), 60.0).open(&mut open).resizable(false).show_closable(
+        ctx,
+        |ui| {
+            let built = &state.built;
+            let draft = &mut state.bond_draft;
+            let from_file = built.file_bonds && draft.from_file;
+            if built.file_bonds {
+                widgets::check(ui, &mut draft.from_file, "Use the bonds listed in the file", true)
+                    .on_hover_text("MOL/SDF bond blocks and PDB CONECT records");
+            }
+            heading(ui, "Element pairs");
+            let ionic = built.ionic;
+            let elements = &built.elements;
+            let rules = &mut draft.rules;
+            ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                ui.add_enabled_ui(!from_file, |ui| {
+                    Grid::new("bond_pairs").num_columns(7).spacing(vec2(10.0, 4.0)).show(
+                        ui,
+                        |ui| {
+                            for title in
+                                ["", "Pair", "Rule", "Min Å", "Max Å", "Bonds  length Å", ""]
+                            {
+                                ui.label(caps(title, 9.5, TEXT_MUTED));
+                            }
                             ui.end_row();
-                        }
-                    }
+                            for (i, &a) in elements.iter().enumerate() {
+                                for &b in &elements[i..] {
+                                    pair_row(ui, rules, a, b, ionic, &built.stats);
+                                    ui.end_row();
+                                }
+                            }
+                        },
+                    );
                 });
             });
-        });
-        heading(ui, "Pairs without a rule");
-        ui.add_enabled_ui(!from_file, |ui| {
-            widgets::check(
-                ui,
-                &mut rules.covalent_fallback,
-                "Bond when closer than r₁ + r₂ + tolerance",
-                true,
-            )
-            .on_hover_text("Covalent radii (Cordero et al. 2008)");
-            ui.horizontal(|ui| {
-                ui.label("Tolerance");
-                widgets::number_field(ui, &mut rules.tolerance, 0.0..=2.0, 0.005, 2, 64.0);
-                ui.label(RichText::new("Å").color(TEXT_MUTED));
+            heading(ui, "Pairs without a rule");
+            ui.add_enabled_ui(!from_file, |ui| {
+                widgets::check(
+                    ui,
+                    &mut rules.covalent_fallback,
+                    "Bond when closer than r₁ + r₂ + tolerance",
+                    true,
+                )
+                .on_hover_text("Covalent radii (Cordero et al. 2008)");
+                ui.horizontal(|ui| {
+                    ui.label("Tolerance");
+                    widgets::number_field(ui, &mut rules.tolerance, 0.0..=2.0, 0.005, 2, 64.0);
+                    ui.label(RichText::new("Å").color(TEXT_MUTED));
+                });
+                widgets::check(
+                    ui,
+                    &mut rules.ionic_heuristic,
+                    "No metal–metal bonds when anions are present",
+                    true,
+                )
+                .on_hover_text("Keeps the cations of ionic solids (Sr and Ti in SrTiO₃) apart");
             });
-            widgets::check(
-                ui,
-                &mut rules.ionic_heuristic,
-                "No metal–metal bonds when anions are present",
-                true,
-            )
-            .on_hover_text("Keeps the cations of ionic solids (Sr and Ti in SrTiO₃) apart");
-        });
-        note(ui, "Table: bond lengths (Allen et al. 1987); metal–oxygen");
-        note(ui, "from bond valence R₀ − 0.45 to R₀ + 0.85 Å (Brese & O'Keeffe 1991).");
-        let changed = state.bond_draft != state.built.bond_settings;
-        if apply_row(ui, state, changed, true) {
-            state.bond_draft = BondSettings::default();
-        }
-        ui.separator();
-        hydrogen_bonds(ui, state);
-    });
+            note(ui, "Table: bond lengths (Allen et al. 1987); metal–oxygen");
+            note(ui, "from bond valence R₀ − 0.45 to R₀ + 0.85 Å (Brese & O'Keeffe 1991).");
+            let changed = state.bond_draft != state.built.bond_settings;
+            if apply_row(ui, state, changed, true) {
+                state.bond_draft = BondSettings::default();
+            }
+            ui.separator();
+            hydrogen_bonds(ui, state);
+        },
+    );
     state.windows.bonds = open;
 }
 
@@ -796,9 +817,10 @@ fn hydrogen_bonds(ui: &mut Ui, state: &mut UiState) {
 fn planes(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.planes;
     let mut changed = false;
-    place(egui::Window::new("Lattice Planes"), 150.0).open(&mut open).resizable(false).show(
-        ctx,
-        |ui| {
+    place(egui::Window::new("Lattice Planes"), 150.0)
+        .open(&mut open)
+        .resizable(false)
+        .show_closable(ctx, |ui| {
             let Some(lattice) = state.built.lattice else {
                 note(ui, "Molecules have no lattice planes.");
                 return;
@@ -850,8 +872,7 @@ fn planes(ctx: &egui::Context, state: &mut UiState) {
                 }
             });
             note(ui, "Planes are cut to the boundary.");
-        },
-    );
+        });
     state.windows.planes = open;
     if changed {
         state.actions.push(Action::PlanesChanged);
@@ -875,7 +896,7 @@ pub fn level_text(v: f64) -> String {
 fn isosurface_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.isosurfaces;
     let mut changed = false;
-    place(egui::Window::new("Isosurfaces"), 105.0).open(&mut open).resizable(false).show(
+    place(egui::Window::new("Isosurfaces"), 105.0).open(&mut open).resizable(false).show_closable(
         ctx,
         |ui| {
             ui.set_width(390.0);
@@ -1059,7 +1080,7 @@ fn slices_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.slices;
     // Planes or visibility changed: sample again; or only the colors.
     let (mut changed, mut restyled) = (false, false);
-    place(egui::Window::new("Slices"), 120.0).open(&mut open).resizable(false).show(ctx, |ui| {
+    place(egui::Window::new("Slices"), 120.0).open(&mut open).resizable(false).show_closable(ctx, |ui| {
         ui.set_width(410.0);
         let Some(info) = state.volume.clone() else {
             note(ui, "The open file has no volumetric data: open a CHGCAR,");
@@ -1396,129 +1417,135 @@ pub(super) fn gradient_bar(ui: &mut Ui, gradient: Gradient, size: egui::Vec2) {
 fn vector_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.vectors;
     let mut changed = false;
-    place(egui::Window::new("Vectors"), 120.0).open(&mut open).resizable(false).show(ctx, |ui| {
-        ui.set_width(330.0);
-        changed |= widgets::check(ui, &mut state.vectors.show, "Show vectors", true).changed();
-        heading(ui, "Source");
-        let manual = VectorSource {
-            name: MANUAL.to_owned(),
-            atoms: state.manual_vectors.len(),
-            longest: state.manual_vectors.values().map(|v| v.length()).fold(0.0, f64::max),
-        };
-        let sources: Vec<VectorSource> =
-            state.built.vector_columns.iter().cloned().chain([manual]).collect();
-        for source in &sources {
-            let unit = vectors::unit(&source.name);
-            let facts = format!(
-                "{} atoms · {:.3}{}{unit}",
-                group_thousands(source.atoms),
-                source.longest,
-                if unit.is_empty() { "" } else { " " }
-            );
-            let selected = state.vectors.source == source.name;
-            let name = vectors::source_name(&source.name);
-            if widgets::radio_row(ui, selected, &name, &facts, true).clicked() && !selected {
-                state.vectors = VectorStyle::for_source(&source.name, source.longest);
-                changed = true;
-            }
-        }
-        if state.built.vector_columns.is_empty() {
-            note(ui, "The file gives no per-atom vectors.");
-        }
-
-        heading(ui, "Arrows");
-        let current = sources.iter().find(|s| s.name == state.vectors.source);
-        let longest = current.map_or(0.0, |s| s.longest);
-        let unit = vectors::unit(&state.vectors.source);
-        let style = &mut state.vectors;
-        Grid::new("vector_style").num_columns(3).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-            ui.label(RichText::new("Length").color(TEXT));
-            let speed = (style.scale * 0.01).max(1e-4);
-            changed |= widgets::number_field(ui, &mut style.scale, 1e-4..=1e4, speed, 3, 72.0)
-                .on_hover_text("Arrow length in Å per unit of the vector")
-                .changed();
-            ui.horizontal(|ui| {
-                let per = if unit.is_empty() { "unit" } else { unit };
-                ui.label(RichText::new(format!("Å per {per}")).color(TEXT_MUTED));
-                let tip = "The longest vector 1.5 Å long, or 3 Å if centered";
-                if ui.small_button("Auto").on_hover_text(tip).clicked() {
-                    style.scale = vectors::auto_scale(longest, style.anchor);
+    place(egui::Window::new("Vectors"), 120.0).open(&mut open).resizable(false).show_closable(
+        ctx,
+        |ui| {
+            ui.set_width(330.0);
+            changed |= widgets::check(ui, &mut state.vectors.show, "Show vectors", true).changed();
+            heading(ui, "Source");
+            let manual = VectorSource {
+                name: MANUAL.to_owned(),
+                atoms: state.manual_vectors.len(),
+                longest: state.manual_vectors.values().map(|v| v.length()).fold(0.0, f64::max),
+            };
+            let sources: Vec<VectorSource> =
+                state.built.vector_columns.iter().cloned().chain([manual]).collect();
+            for source in &sources {
+                let unit = vectors::unit(&source.name);
+                let facts = format!(
+                    "{} atoms · {:.3}{}{unit}",
+                    group_thousands(source.atoms),
+                    source.longest,
+                    if unit.is_empty() { "" } else { " " }
+                );
+                let selected = state.vectors.source == source.name;
+                let name = vectors::source_name(&source.name);
+                if widgets::radio_row(ui, selected, &name, &facts, true).clicked() && !selected {
+                    state.vectors = VectorStyle::for_source(&source.name, source.longest);
                     changed = true;
+                }
+            }
+            if state.built.vector_columns.is_empty() {
+                note(ui, "The file gives no per-atom vectors.");
+            }
+
+            heading(ui, "Arrows");
+            let current = sources.iter().find(|s| s.name == state.vectors.source);
+            let longest = current.map_or(0.0, |s| s.longest);
+            let unit = vectors::unit(&state.vectors.source);
+            let style = &mut state.vectors;
+            Grid::new("vector_style").num_columns(3).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+                ui.label(RichText::new("Length").color(TEXT));
+                let speed = (style.scale * 0.01).max(1e-4);
+                changed |= widgets::number_field(ui, &mut style.scale, 1e-4..=1e4, speed, 3, 72.0)
+                    .on_hover_text("Arrow length in Å per unit of the vector")
+                    .changed();
+                ui.horizontal(|ui| {
+                    let per = if unit.is_empty() { "unit" } else { unit };
+                    ui.label(RichText::new(format!("Å per {per}")).color(TEXT_MUTED));
+                    let tip = "The longest vector 1.5 Å long, or 3 Å if centered";
+                    if ui.small_button("Auto").on_hover_text(tip).clicked() {
+                        style.scale = vectors::auto_scale(longest, style.anchor);
+                        changed = true;
+                    }
+                });
+                ui.end_row();
+                ui.label(RichText::new("Radius").color(TEXT));
+                changed |= widgets::number_field(ui, &mut style.radius, 0.01..=1.0, 0.002, 3, 72.0)
+                    .changed();
+                ui.label(RichText::new("Å").color(TEXT_MUTED));
+                ui.end_row();
+                ui.label(RichText::new("Color").color(TEXT));
+                changed |= ui.color_edit_button_srgb(&mut style.color).changed();
+                ui.label("");
+                ui.end_row();
+                ui.label(RichText::new("On atom").color(TEXT));
+                let anchors = [Anchor::Tail, Anchor::Center];
+                let selected = anchors.iter().position(|&a| a == style.anchor);
+                let segments = [Segment::new("TAIL"), Segment::new("MIDDLE")];
+                let tips = ["The arrow starts at the atom", "The atom is at the arrow's middle"];
+                let responses = widgets::segmented(ui, "vector_anchor", &segments, selected, 0.0);
+                for ((response, anchor), tip) in responses.into_iter().zip(anchors).zip(tips) {
+                    if response.on_hover_text(tip).clicked() && style.anchor != anchor {
+                        style.anchor = anchor;
+                        changed = true;
+                    }
+                }
+                ui.end_row();
+            });
+
+            heading(ui, "Set by hand");
+            let lattice = state.built.lattice;
+            if lattice.is_none() {
+                state.vector_along_axes = false;
+            }
+            ui.horizontal(|ui| {
+                for value in &mut state.vector_input {
+                    widgets::number_field(ui, value, -1e3..=1e3, 0.01, 3, 64.0);
+                }
+                let frames =
+                    [Segment::new("XYZ"), Segment { label: "ABC", enabled: lattice.is_some() }];
+                let selected = Some(usize::from(state.vector_along_axes));
+                let tips = ["Cartesian x, y, z", "Along unit vectors parallel to a, b, c"];
+                let responses = widgets::segmented(ui, "vector_frame", &frames, selected, 0.0);
+                for (i, (response, tip)) in responses.into_iter().zip(tips).enumerate() {
+                    if response.on_hover_text(tip).clicked() {
+                        state.vector_along_axes = i == 1;
+                    }
                 }
             });
-            ui.end_row();
-            ui.label(RichText::new("Radius").color(TEXT));
-            changed |=
-                widgets::number_field(ui, &mut style.radius, 0.01..=1.0, 0.002, 3, 72.0).changed();
-            ui.label(RichText::new("Å").color(TEXT_MUTED));
-            ui.end_row();
-            ui.label(RichText::new("Color").color(TEXT));
-            changed |= ui.color_edit_button_srgb(&mut style.color).changed();
-            ui.label("");
-            ui.end_row();
-            ui.label(RichText::new("On atom").color(TEXT));
-            let anchors = [Anchor::Tail, Anchor::Center];
-            let selected = anchors.iter().position(|&a| a == style.anchor);
-            let segments = [Segment::new("TAIL"), Segment::new("MIDDLE")];
-            let tips = ["The arrow starts at the atom", "The atom is at the arrow's middle"];
-            let responses = widgets::segmented(ui, "vector_anchor", &segments, selected, 0.0);
-            for ((response, anchor), tip) in responses.into_iter().zip(anchors).zip(tips) {
-                if response.on_hover_text(tip).clicked() && style.anchor != anchor {
-                    style.anchor = anchor;
-                    changed = true;
+            let selected = state.status.selected;
+            ui.horizontal(|ui| {
+                let set = ui.add_enabled(
+                    selected > 0,
+                    egui::Button::new(format!("Set on {} selected", group_thousands(selected))),
+                );
+                if set.on_disabled_hover_text("Select atoms first").clicked() {
+                    let input = glam::DVec3::from_array(state.vector_input);
+                    let cartesian = match lattice {
+                        Some(lattice) if state.vector_along_axes => {
+                            vectors::crystal_axes(&lattice) * input
+                        }
+                        _ => input,
+                    };
+                    state.actions.push(Action::SetVectors(cartesian));
                 }
-            }
-            ui.end_row();
-        });
-
-        heading(ui, "Set by hand");
-        let lattice = state.built.lattice;
-        if lattice.is_none() {
-            state.vector_along_axes = false;
-        }
-        ui.horizontal(|ui| {
-            for value in &mut state.vector_input {
-                widgets::number_field(ui, value, -1e3..=1e3, 0.01, 3, 64.0);
-            }
-            let frames =
-                [Segment::new("XYZ"), Segment { label: "ABC", enabled: lattice.is_some() }];
-            let selected = Some(usize::from(state.vector_along_axes));
-            let tips = ["Cartesian x, y, z", "Along unit vectors parallel to a, b, c"];
-            let responses = widgets::segmented(ui, "vector_frame", &frames, selected, 0.0);
-            for (i, (response, tip)) in responses.into_iter().zip(tips).enumerate() {
-                if response.on_hover_text(tip).clicked() {
-                    state.vector_along_axes = i == 1;
+                let any = !state.manual_vectors.is_empty();
+                if ui
+                    .add_enabled(any && selected > 0, egui::Button::new("Clear selected"))
+                    .clicked()
+                {
+                    state.actions.push(Action::ClearVectors { all: false });
                 }
-            }
-        });
-        let selected = state.status.selected;
-        ui.horizontal(|ui| {
-            let set = ui.add_enabled(
-                selected > 0,
-                egui::Button::new(format!("Set on {} selected", group_thousands(selected))),
-            );
-            if set.on_disabled_hover_text("Select atoms first").clicked() {
-                let input = glam::DVec3::from_array(state.vector_input);
-                let cartesian = match lattice {
-                    Some(lattice) if state.vector_along_axes => {
-                        vectors::crystal_axes(&lattice) * input
-                    }
-                    _ => input,
-                };
-                state.actions.push(Action::SetVectors(cartesian));
-            }
-            let any = !state.manual_vectors.is_empty();
-            if ui.add_enabled(any && selected > 0, egui::Button::new("Clear selected")).clicked() {
-                state.actions.push(Action::ClearVectors { all: false });
-            }
-            if ui.add_enabled(any, egui::Button::new("Clear all")).clicked() {
-                state.actions.push(Action::ClearVectors { all: true });
-            }
-        });
-        note(ui, "Every image of a selected atom gets the vector.");
-        ui.add_space(4.0);
-        note(ui, format!("{} arrows drawn", group_thousands(state.vectors_drawn)));
-    });
+                if ui.add_enabled(any, egui::Button::new("Clear all")).clicked() {
+                    state.actions.push(Action::ClearVectors { all: true });
+                }
+            });
+            note(ui, "Every image of a selected atom gets the vector.");
+            ui.add_space(4.0);
+            note(ui, format!("{} arrows drawn", group_thousands(state.vectors_drawn)));
+        },
+    );
     state.windows.vectors = open;
     if changed {
         state.actions.push(Action::VectorsChanged);
@@ -1528,7 +1555,7 @@ fn vector_window(ctx: &egui::Context, state: &mut UiState) {
 fn measurements(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.measurements;
     let mut changed = false;
-    place(egui::Window::new("Measurements"), 135.0).open(&mut open).resizable(false).show(
+    place(egui::Window::new("Measurements"), 135.0).open(&mut open).resizable(false).show_closable(
         ctx,
         |ui| {
             changed |= widgets::check(ui, &mut state.show_measurements, "Show in the view", true)
@@ -1635,61 +1662,65 @@ fn pair_row(
 fn polyhedra(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.polyhedra;
     let mut changed = false;
-    place(egui::Window::new("Polyhedra"), 75.0).open(&mut open).resizable(false).show(ctx, |ui| {
-        changed |= widgets::check(ui, &mut state.show_polyhedra, "Show polyhedra", true).changed();
-        heading(ui, "Centers");
-        let coordination = &state.built.coordination;
-        if coordination.is_empty() {
-            note(ui, "No atom has bonded ligands: find bonds first.");
-        }
-        let style = &mut state.polyhedra;
-        Grid::new("polyhedra_centers").num_columns(4).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
-            for title in ["", "El", "CN", "Atoms"] {
-                ui.label(caps(title, 9.5, TEXT_MUTED));
+    place(egui::Window::new("Polyhedra"), 75.0).open(&mut open).resizable(false).show_closable(
+        ctx,
+        |ui| {
+            changed |=
+                widgets::check(ui, &mut state.show_polyhedra, "Show polyhedra", true).changed();
+            heading(ui, "Centers");
+            let coordination = &state.built.coordination;
+            if coordination.is_empty() {
+                note(ui, "No atom has bonded ligands: find bonds first.");
             }
-            ui.end_row();
-            for c in coordination {
-                let mut on = style.centers.contains(&c.element);
-                if widgets::check(ui, &mut on, "", true).changed() {
-                    if on {
-                        style.centers.insert(c.element);
-                    } else {
-                        style.centers.remove(&c.element);
-                    }
-                    changed = true;
+            let style = &mut state.polyhedra;
+            Grid::new("polyhedra_centers").num_columns(4).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+                for title in ["", "El", "CN", "Atoms"] {
+                    ui.label(caps(title, 9.5, TEXT_MUTED));
                 }
-                let color = if on { TEXT_STRONG } else { TEXT };
-                ui.label(RichText::new(c.element.symbol()).font(mono(12.0)).color(color));
-                ui.label(RichText::new(c.median.to_string()).font(mono(11.0)).color(TEXT))
-                    .on_hover_text("Median number of ligands");
-                ui.label(
-                    RichText::new(group_thousands(c.atoms)).font(mono(11.0)).color(TEXT_MUTED),
-                );
                 ui.end_row();
+                for c in coordination {
+                    let mut on = style.centers.contains(&c.element);
+                    if widgets::check(ui, &mut on, "", true).changed() {
+                        if on {
+                            style.centers.insert(c.element);
+                        } else {
+                            style.centers.remove(&c.element);
+                        }
+                        changed = true;
+                    }
+                    let color = if on { TEXT_STRONG } else { TEXT };
+                    ui.label(RichText::new(c.element.symbol()).font(mono(12.0)).color(color));
+                    ui.label(RichText::new(c.median.to_string()).font(mono(11.0)).color(TEXT))
+                        .on_hover_text("Median number of ligands");
+                    ui.label(
+                        RichText::new(group_thousands(c.atoms)).font(mono(11.0)).color(TEXT_MUTED),
+                    );
+                    ui.end_row();
+                }
+            });
+            if state.built.ionic {
+                note(ui, "Ligands: anions (N, O, S, Se, Te, halogens)");
+                note(ui, "bonded to the center.");
+            } else {
+                note(ui, "Ligands: every atom bonded to the center.");
             }
-        });
-        if state.built.ionic {
-            note(ui, "Ligands: anions (N, O, S, Se, Te, halogens)");
-            note(ui, "bonded to the center.");
-        } else {
-            note(ui, "Ligands: every atom bonded to the center.");
-        }
-        heading(ui, "Faces");
-        let response = ui.add(Slider::new(&mut style.opacity, 0.0..=1.0).text("opacity"));
-        // Large scenes rebuild their mesh once the slider is let go.
-        changed |= response.drag_stopped() || (response.changed() && !response.dragged());
-        changed |= widgets::check(ui, &mut style.edges, "Edges", true).changed();
-        ui.add_space(4.0);
-        note(ui, format!("{} polyhedra drawn", group_thousands(state.polyhedra_drawn)));
-        ui.add_space(4.0);
-        if ui.button("Defaults").clicked() {
-            *style = PolyhedraStyle {
-                centers: default_centers(coordination),
-                ..PolyhedraStyle::default()
-            };
-            changed = true;
-        }
-    });
+            heading(ui, "Faces");
+            let response = ui.add(Slider::new(&mut style.opacity, 0.0..=1.0).text("opacity"));
+            // Large scenes rebuild their mesh once the slider is let go.
+            changed |= response.drag_stopped() || (response.changed() && !response.dragged());
+            changed |= widgets::check(ui, &mut style.edges, "Edges", true).changed();
+            ui.add_space(4.0);
+            note(ui, format!("{} polyhedra drawn", group_thousands(state.polyhedra_drawn)));
+            ui.add_space(4.0);
+            if ui.button("Defaults").clicked() {
+                *style = PolyhedraStyle {
+                    centers: default_centers(coordination),
+                    ..PolyhedraStyle::default()
+                };
+                changed = true;
+            }
+        },
+    );
     state.windows.polyhedra = open;
     if changed {
         state.actions.push(Action::PolyhedraChanged);
@@ -1698,7 +1729,7 @@ fn polyhedra(ctx: &egui::Context, state: &mut UiState) {
 
 fn orientation(ctx: &egui::Context, state: &mut UiState, now: f64) {
     let mut open = state.windows.orientation;
-    place(egui::Window::new("Orientation"), 90.0).open(&mut open).resizable(false).show(
+    place(egui::Window::new("Orientation"), 90.0).open(&mut open).resizable(false).show_closable(
         ctx,
         |ui| {
             ui.label(caps("Projection", 10.0, TEXT_MUTED));
@@ -1767,9 +1798,11 @@ fn orientation(ctx: &egui::Context, state: &mut UiState, now: f64) {
 
 fn about(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.about;
-    egui::Window::new("About MERGEN3D").open(&mut open).resizable(false).collapsible(false).show(
-        ctx,
-        |ui| {
+    egui::Window::new("About MERGEN3D")
+        .open(&mut open)
+        .resizable(false)
+        .collapsible(false)
+        .show_closable(ctx, |ui| {
             ui.label(caps("MERGEN3D", 16.0, TEXT_STRONG).extra_letter_spacing(4.0));
             ui.label("Molecular & Electronic Rendering Graphics Engine");
             ui.label(
@@ -1782,8 +1815,7 @@ fn about(ctx: &egui::Context, state: &mut UiState) {
             ui.label("volumetric data and crystal morphologies.");
             ui.add_space(6.0);
             ui.label(RichText::new("License: MIT OR Apache-2.0").color(TEXT_MUTED));
-        },
-    );
+        });
     state.windows.about = open;
 }
 

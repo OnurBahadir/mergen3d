@@ -37,9 +37,15 @@ pub const ACCENT_TINT: Color32 = Color32::from_rgba_premultiplied(8, 27, 26, 31)
 pub const MEASURE: Color32 = Color32::from_rgb(255, 159, 69);
 pub const WARN: Color32 = Color32::from_rgb(232, 176, 75);
 pub const ERROR: Color32 = Color32::from_rgb(240, 96, 84);
+/// Close button square under the pointer, and while it is pressed.
+pub const CLOSE_HOVER: Color32 = Color32::from_rgb(196, 54, 46);
+pub const CLOSE_PRESSED: Color32 = Color32::from_rgb(150, 40, 34);
 
 /// Default 3D background (sRGB): a shade darker than the panels.
 pub const VIEWPORT_BG: [u8; 3] = [8, 9, 11];
+
+/// Height of the dock tab bars.
+pub const TAB_BAR_HEIGHT: f32 = 30.0;
 
 /// Corner radius of buttons and frames: square, softened by one pixel.
 const RADIUS: u8 = 2;
@@ -119,7 +125,7 @@ pub fn dock_style(style: &egui::Style) -> egui_dock::Style {
     dock.main_surface_border_stroke = Stroke::NONE;
 
     dock.tab_bar.bg_fill = CHROME;
-    dock.tab_bar.height = 30.0;
+    dock.tab_bar.height = TAB_BAR_HEIGHT;
     dock.tab_bar.corner_radius = CornerRadius::ZERO;
     dock.tab_bar.hline_color = LINE;
 
@@ -191,5 +197,13 @@ mod tests {
             }
         }
         assert!(contrast(ACCENT_INK, ACCENT) >= 4.5);
+    }
+
+    #[test]
+    fn the_lit_close_button_stands_out() {
+        for fill in [CLOSE_HOVER, CLOSE_PRESSED] {
+            assert!(contrast(TEXT_STRONG, fill) >= 4.5, "X on {fill:?}");
+            assert!(contrast(fill, PANEL) >= 2.0, "{fill:?} on the window");
+        }
     }
 }

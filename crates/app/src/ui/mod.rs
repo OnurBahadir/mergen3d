@@ -4,6 +4,7 @@
 
 mod adsorb;
 mod atoms;
+mod close;
 mod data;
 mod diffraction;
 mod edit;
@@ -1402,6 +1403,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, dock: &mut DockState<Tab>) {
             .show_leaf_close_all_buttons(false)
             .show_leaf_collapse_buttons(false)
             .show_inside(ui, &mut Viewer { state, active_tabs });
+        close::floating_windows(ui.ctx(), dock);
     });
     windows::show(ui.ctx(), state, now);
     volume_tools::show(ui.ctx(), state);

@@ -5,6 +5,7 @@
 use egui::{Align, Button, Color32, Grid, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use mergen3d_core::Formula;
 
+use super::close::ShowWindow;
 use super::theme::{ACCENT, LINE, LINE_STRONG, RAISED, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets;
 use super::windows::{gradient_bar, heading, level_text, note, place};
@@ -31,7 +32,7 @@ fn warn(ui: &mut Ui, text: impl Into<String>) {
 fn arithmetic_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.arithmetic;
     let window = place(egui::Window::new("Volume Arithmetic"), 140.0);
-    window.open(&mut open).resizable(false).show(ctx, |ui| {
+    window.open(&mut open).resizable(false).show_closable(ctx, |ui| {
         ui.set_width(440.0);
         let Some(info) = state.volume.clone() else {
             note(ui, "The open file has no volumetric data: open a CHGCAR,");
@@ -281,7 +282,7 @@ fn cell(ui: &mut Ui, width: f32, text: RichText, right: bool) {
 fn integrals_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.integrals;
     let window = place(egui::Window::new("Sphere Integrals"), 170.0);
-    window.open(&mut open).resizable(true).default_width(640.0).show(ctx, |ui| {
+    window.open(&mut open).resizable(true).default_width(640.0).show_closable(ctx, |ui| {
         if state.volume.is_none() {
             note(ui, "The open file has no volumetric data: open a CHGCAR,");
             note(ui, "LOCPOT, ELFCAR, cube or XSF file with a grid.");
@@ -512,7 +513,7 @@ fn volume_render_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.volume_render;
     let mut changed = false;
     let window = place(egui::Window::new("Volume Rendering"), 150.0);
-    window.open(&mut open).resizable(false).show(ctx, |ui| {
+    window.open(&mut open).resizable(false).show_closable(ctx, |ui| {
         ui.set_width(440.0);
         let Some(info) = state.volume.clone() else {
             note(ui, "The open file has no volumetric data: open a CHGCAR,");

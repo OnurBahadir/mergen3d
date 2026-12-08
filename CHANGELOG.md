@@ -52,6 +52,15 @@ The first of three parts of Phase 6 (analysis).
   `--measured`, `--zone`, `--voltage`, `--camera-length` and `--g-max` set them up, and the
   panel in the window.
 
+### Close buttons
+- The X of every window lights up under the pointer: a red square behind a white X, darker
+  while pressed.
+- The error window has an X as well as its OK button.
+- Floating windows of dock tabs (a tab dragged out of the main window) have an X at the
+  right end of their tab bar; it puts the tabs back in the main window, beside the tabs
+  they open with, splitting off the bottom panel, the 3D view or the style panel again if
+  every tab of it was dragged out.
+
 ### Development
 - The powder patterns match pymatgen 2026.10.24: 67 reference patterns of 31 structures
   (Si, NaCl, rutile, thermal factors, 26 COD structures of every crystal system) agree to
@@ -60,7 +69,7 @@ The first of three parts of Phase 6 (analysis).
   makes them (`tools/diffraction_reference.py`); the tests do not need pymatgen.
 - The scattering tables are generated from pymatgen's data files (MIT licence, cited in
   the source).
-- 447 tests (29 more than the hardening round).
+- 452 tests (34 more than the hardening round).
 
 ## Unreleased — v0.2 hardening
 

@@ -10,6 +10,7 @@ use mergen3d_core::build;
 use mergen3d_core::{DeclaredSymmetry, Element, Lattice, LatticeParameters, Structure};
 use mergen3d_symmetry::{CrystalSystem, tables};
 
+use super::close::ShowWindow;
 use super::theme::{ACCENT, ACCENT_TINT, HOVER, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets::{self, Segment};
 use super::windows::{heading, note, place};
@@ -331,9 +332,10 @@ fn data_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = true;
     let UiState { data, actions, palette, edit, .. } = state;
     let element = edit.element;
-    place(egui::Window::new("Structure Data"), 120.0).open(&mut open).resizable(false).show(
-        ctx,
-        |ui| {
+    place(egui::Window::new("Structure Data"), 120.0)
+        .open(&mut open)
+        .resizable(false)
+        .show_closable(ctx, |ui| {
             ui.set_width(WIDTH);
             let Some(structure) = data.structure.clone() else {
                 note(ui, "No structure is open.");
@@ -342,8 +344,7 @@ fn data_window(ctx: &egui::Context, state: &mut UiState) {
             cell_section(ui, data, actions, &structure);
             group_section(ui, data, actions, &structure);
             rows_section(ui, data, actions, &structure, palette, element);
-        },
-    );
+        });
     state.data.open &= open;
 }
 
@@ -762,9 +763,10 @@ fn new_window(ctx: &egui::Context, state: &mut UiState) {
     let mut open = true;
     let mut created = None;
     let form = &mut state.data.new;
-    place(egui::Window::new("New Structure"), 100.0).open(&mut open).resizable(false).show(
-        ctx,
-        |ui| {
+    place(egui::Window::new("New Structure"), 100.0)
+        .open(&mut open)
+        .resizable(false)
+        .show_closable(ctx, |ui| {
             ui.set_width(380.0);
             heading(ui, "Name");
             ui.add(TextEdit::singleline(&mut form.name).desired_width(240.0).font(mono(11.5)));
@@ -811,8 +813,7 @@ fn new_window(ctx: &egui::Context, state: &mut UiState) {
                 let name = if name.is_empty() { "untitled" } else { name };
                 created = Some(NewStructure { name: name.to_owned(), crystal });
             }
-        },
-    );
+        });
     if let Some(new) = created {
         state.actions.push(Action::NewStructure(new));
         open = false;
