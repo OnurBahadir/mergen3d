@@ -105,6 +105,14 @@ fn paint(painter: &Painter, rect: Rect, look: Look) {
     painter.line_segment([cross.right_top(), cross.left_bottom()], stroke);
 }
 
+/// A close button in an icon-sized rect, lit up like the window ones; the
+/// click target reaches over the red square.
+pub(super) fn button(ui: &Ui, rect: Rect, id: Id) -> Response {
+    let response = ui.interact(rect.expand(PAD), id, Sense::click());
+    paint(ui.painter(), rect, look(&response));
+    response
+}
+
 /// Floating dock windows (tabs dragged out of the main window) have no title
 /// bar, so their close button sits at the right end of the top tab bar; it
 /// puts the tabs back in the main window.
@@ -128,11 +136,7 @@ pub(super) fn floating_windows(ctx: &Context, dock: &mut DockState<Tab>) {
         let id = Id::unique(("dock_window_close", surface));
         let ui =
             Ui::new(ctx.clone(), id, UiBuilder::new().layer_id(layer).max_rect(rect.expand(PAD)));
-        let response = ui
-            .interact(rect.expand(PAD), id.with("button"), Sense::click())
-            .on_hover_text("Back to the main window");
-        paint(ui.painter(), rect, look(&response));
-        if response.clicked() {
+        if button(&ui, rect, id.with("button")).on_hover_text("Back to the main window").clicked() {
             closed.push(surface);
         }
     }

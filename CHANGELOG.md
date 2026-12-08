@@ -56,6 +56,8 @@ The first of three parts of Phase 6 (analysis).
 - The X of every window lights up under the pointer: a red square behind a white X, darker
   while pressed.
 - The error window has an X as well as its OK button.
+- The edit panel at the lower left of the 3D view has an X too; it leaves edit mode, as Tab
+  and **Edit Data** do.
 - Floating windows of dock tabs (a tab dragged out of the main window) have an X at the
   right end of their tab bar; it puts the tabs back in the main window, beside the tabs
   they open with, splitting off the bottom panel, the 3D view or the style panel again if

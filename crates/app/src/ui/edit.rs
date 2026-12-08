@@ -6,14 +6,14 @@ use std::f32::consts::{PI, TAU};
 
 use egui::{
     Align2, Color32, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui,
-    UiBuilder, pos2, vec2,
+    UiBuilder, Vec2, pos2, vec2,
 };
 use glam::{DVec3, Mat4, Vec3};
 use mergen3d_core::Element;
 use mergen3d_render::OrbitCamera;
 
 use super::adsorb::{self, AdsorbUi};
-use super::close::ShowWindow;
+use super::close::{self, ShowWindow};
 use super::icons::Icon;
 use super::theme::{ACCENT, CHROME, LINE, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets::{self, Segment};
@@ -970,7 +970,8 @@ pub fn panel(ui: &mut Ui, state: &mut UiState, view: Rect) {
     };
     let rect = Rect::from_min_size(view.left_bottom() + vec2(12.0, -34.0 - size.y), size);
     let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
-    egui::Frame::new()
+    let margin = vec2(10.0, 8.0);
+    let frame = egui::Frame::new()
         .fill(CHROME.gamma_multiply(0.92))
         .stroke(Stroke::new(1.0, LINE))
         .inner_margin(egui::Margin::symmetric(10, 8))
@@ -982,6 +983,19 @@ pub fn panel(ui: &mut Ui, state: &mut UiState, view: Rect) {
                 panel_contents(ui, state);
             }
         });
+    // Closing the panel leaves edit mode, as Tab does. The X sits in the
+    // header row, which is one interact height tall.
+    let icon = ui.spacing().icon_width;
+    let header = ui.spacing().interact_size.y;
+    let corner =
+        frame.response.rect.right_top() + vec2(-margin.x - icon / 2.0, margin.y + header / 2.0);
+    let close = Rect::from_center_size(corner, Vec2::splat(icon));
+    if close::button(ui, close, egui::Id::unique("edit_panel_close"))
+        .on_hover_text("Leave edit mode (Tab)")
+        .clicked()
+    {
+        toggle(state);
+    }
 }
 
 fn panel_contents(ui: &mut Ui, state: &mut UiState) {
