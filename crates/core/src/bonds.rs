@@ -278,6 +278,45 @@ pub fn find_bonds(structure: &Structure, rules: &BondRules) -> Vec<FoundBond> {
     bonds
 }
 
+/// Two atoms at most a cutoff apart: atom `b` shifted by `image` lattice
+/// vectors (relative to the positions as given) lies `distance` Å from `a`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pair {
+    pub a: u32,
+    pub b: u32,
+    pub image: [i32; 3],
+    pub distance: f64,
+}
+
+/// Visits every pair of atoms at most `cutoff` Å apart, each once (`a < b`,
+/// or an atom and one of each two opposite images of itself), across the
+/// periodic boundaries of crystals. Atoms at one position (mixed sites) are
+/// no pair; alternative positions of one site are, and callers may skip
+/// them. Runs in parallel: each worker folds pairs into its own accumulator
+/// from `identity`, and `merge` combines the accumulators.
+pub fn fold_pairs<T: Send>(
+    structure: &Structure,
+    cutoff: f64,
+    identity: impl Fn() -> T + Sync + Send,
+    visit: impl Fn(&mut T, Pair) + Sync + Send,
+    merge: impl Fn(T, T) -> T + Sync + Send,
+) -> T {
+    if structure.atoms.is_empty() || !(cutoff > 0.0 && cutoff.is_finite()) {
+        return identity();
+    }
+    let grid = Grid::new(structure, cutoff);
+    let limit = cutoff * cutoff;
+    grid.order
+        .par_chunks(256)
+        .fold(&identity, |mut accumulator, chunk| {
+            for &i in chunk {
+                grid.pairs_from(i as usize, limit, |pair| visit(&mut accumulator, pair));
+            }
+            accumulator
+        })
+        .reduce(&identity, &merge)
+}
+
 /// One axis of the cell list.
 #[derive(Clone, Copy, Debug)]
 struct Axis {
@@ -424,6 +463,40 @@ impl Grid {
     fn linear(&self, b: [i32; 3]) -> usize {
         ((b[0] as usize * self.axes[1].bins as usize) + b[1] as usize) * self.axes[2].bins as usize
             + b[2] as usize
+    }
+
+    /// Pairs of atom `i` with atoms `j > i` and with its own images, at
+    /// most `√limit` apart and not at one position.
+    fn pairs_from(&self, i: usize, limit: f64, mut visit: impl FnMut(Pair)) {
+        let [ax, ay, az] = self.axes;
+        let home = self.bins[i];
+        let here = self.cartesian[i];
+        for ox in -ax.reach..=ax.reach {
+            let Some((bx, ix)) = ax.step(home[0], ox) else { continue };
+            for oy in -ay.reach..=ay.reach {
+                let Some((by, iy)) = ay.step(home[1], oy) else { continue };
+                for oz in -az.reach..=az.reach {
+                    let Some((bz, iz)) = az.step(home[2], oz) else { continue };
+                    let image = [ix, iy, iz];
+                    let offset = self.frame * DVec3::new(ix.into(), iy.into(), iz.into());
+                    let bin = self.linear([bx, by, bz]);
+                    let atoms = &self.order[self.start[bin] as usize..self.start[bin + 1] as usize];
+                    for &j in atoms {
+                        let j = j as usize;
+                        if j < i || (j == i && !lexicographically_positive(image)) {
+                            continue;
+                        }
+                        let d2 = (self.cartesian[j] + offset - here).length_squared();
+                        if d2 > limit || d2 < 1e-12 {
+                            continue;
+                        }
+                        let (si, sj) = (self.shifts[i], self.shifts[j]);
+                        let image = [0, 1, 2].map(|k| image[k] - sj[k] + si[k]);
+                        visit(Pair { a: i as u32, b: j as u32, image, distance: d2.sqrt() });
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -711,6 +784,69 @@ mod tests {
             compared += found.len();
         }
         assert!(compared > 100, "only {compared} bonds compared");
+    }
+
+    #[test]
+    fn pairs_within_a_long_cutoff_match_brute_force() {
+        let mut state = 11_u64;
+        let mut compared = 0;
+        for case in 0..6 {
+            let parameters = LatticeParameters {
+                a: 3.0 + 4.0 * lcg(&mut state),
+                b: 3.0 + 4.0 * lcg(&mut state),
+                c: 3.0 + 4.0 * lcg(&mut state),
+                alpha: 70.0 + 40.0 * lcg(&mut state),
+                beta: 70.0 + 40.0 * lcg(&mut state),
+                gamma: 70.0 + 40.0 * lcg(&mut state),
+            };
+            let Ok(lattice) = Lattice::from_parameters(parameters) else { continue };
+            let mut s = Structure::crystal("random", lattice);
+            for _ in 0..(3 + case) {
+                let site = s.element_site(el("O"));
+                let f = DVec3::new(lcg(&mut state), lcg(&mut state), lcg(&mut state)) * 3.0 - 1.0;
+                s.push_atom(lattice.to_cartesian(f), site);
+            }
+            // A cutoff two or three times the cell, as the RDF uses.
+            let cutoff = 9.0;
+            let mut found = fold_pairs(
+                &s,
+                cutoff,
+                Vec::new,
+                |found: &mut Vec<_>, pair: Pair| found.push((pair.a, pair.b, pair.image)),
+                |mut a, b| {
+                    a.extend(b);
+                    a
+                },
+            );
+            found.sort_unstable();
+            let positions = s.atoms.positions();
+            let mut expected = Vec::new();
+            let reach = 9;
+            for i in 0..positions.len() {
+                for j in i..positions.len() {
+                    for x in -reach..=reach {
+                        for y in -reach..=reach {
+                            for z in -reach..=reach {
+                                let image = [x, y, z];
+                                if j == i && !lexicographically_positive(image) {
+                                    continue;
+                                }
+                                let shift =
+                                    lattice.matrix() * DVec3::new(x.into(), y.into(), z.into());
+                                let d = (positions[j] + shift).distance(positions[i]);
+                                if d <= cutoff && d > 1e-6 {
+                                    expected.push((i as u32, j as u32, image));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            expected.sort_unstable();
+            assert_eq!(found, expected, "case {case}: {parameters:?}");
+            compared += found.len();
+        }
+        assert!(compared > 1000, "only {compared} pairs compared");
     }
 
     #[test]

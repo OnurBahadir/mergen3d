@@ -97,6 +97,23 @@ impl Canvas for SvgCanvas {
         );
     }
 
+    fn polygon(&mut self, points: &[[f32; 2]], color: Color) {
+        if points.len() < 3 {
+            return;
+        }
+        let mut list = String::with_capacity(points.len() * 14);
+        for [x, y] in points {
+            let _ = write!(list, "{x:.2},{y:.2} ");
+        }
+        let _ = writeln!(
+            self.body,
+            "<polygon points=\"{}\" fill=\"{}\"{}/>",
+            list.trim_end(),
+            rgb(color),
+            opacity(color, "fill")
+        );
+    }
+
     fn text(&mut self, [x, y]: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color) {
         if text.is_empty() {
             return;

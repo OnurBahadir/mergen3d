@@ -4,7 +4,7 @@
 > (elektron/nükleer yoğunluk, orbitaller) ve kristal morfolojileri için yüksek performanslı 3D görselleştirme ve
 > modelleme programı. Adını Türk mitolojisindeki bilgelik ve akıl tanrısı Mergen'den alır.
 >
-> **Durum (2026-12-08):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu onaylandı ve GitHub'a gönderildi (`f2c1584`, 418 test). **Faz 6a — Kırınım** onaylandı (2026-12-08, 447 test) ve lokalde commit edildi, GitHub'a gönderilmedi; sıradaki **Faz 6b — Yapı analizi ve Wulff**. Faz 6'nın tasarımı 2026-12-08'de kararlaştırıldı (§5 "Faz 6 kararları", §9 madde 8). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-08
+> **Durum (2026-12-09):** Faz 0–5 tamamlandı ve onaylandı (5c ile Faz 5 kapandı; 413 test). v0.2.0 (Faz 4–5) 2026-12-08'de yayımlandı. v0.2 sağlamlaştırma turu onaylandı ve GitHub'a gönderildi (`f2c1584`, 418 test). **Faz 6a — Kırınım** onaylandı (2026-12-08, 447 test) ve lokalde commit edildi (`f14d2db`), GitHub'a gönderilmedi; ardından kapatma tuşları düzeltildi (`28f5ec6`, `f306b10`, 452 test). **Faz 6b — Yapı analizi ve Wulff** onaylandı (2026-12-09, 489 test; §5 "Faz 6b sonuçları") ve lokalde commit edildi, GitHub'a gönderilmedi; sıradaki **Faz 6c — Bader, simetri paneli ve sağlamlık**. Faz 6'nın tasarımı 2026-12-08'de kararlaştırıldı (§5 "Faz 6 kararları", §9 madde 8). Sürümler her fazda değil, kullanıcı istediğinde yayımlanıyor. · **Son güncelleme:** 2026-12-09
 >
 > Genel durum, yapılanlar, yapılacaklar ve ertelenenler §0'da.
 
@@ -12,7 +12,7 @@
 
 ## 0. İlerleme özeti
 
-Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-08 (Faz 6a bitince).
+Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §5'teki faz sonuçlarında. §0.1 genel durumu, §0.2 faz faz yapılanları, §0.3 yapılacakları, §0.4 bütün fazlardan ertelenenleri ve bilinen sınırları tek listede veriyor. Son gözden geçirme: 2026-12-09 (Faz 6b bitince).
 
 ### 0.1 Genel durum
 
@@ -31,13 +31,15 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 | 5b | Hücre işlemleri ve katkılama | 2026-12-07 | `4767734` | 381 | ✔ |
 | 5c | Yüzeyler → **v0.2.0** (etiket ve sürüm) | 2026-12-08 | `1da62f7` | 413 | ✔ |
 | — | v0.2 sağlamlaştırma turu | 2026-12-08 | `f2c1584` | 418 | ✔ |
-| 6a | Kırınım | 2026-12-08 | lokal | 447 | — |
+| 6a | Kırınım | 2026-12-08 | `f14d2db` | 447 | — |
+| — | Kapatma tuşları | 2026-12-08 | `f306b10` | 452 | — |
+| 6b | Yapı analizi ve Wulff | 2026-12-09 | lokal | 489 | — |
 
-- **Kod:** 7 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; ikili `mergen3d`), yaklaşık 68.000 satır Rust ve WGSL. 447 test geçiyor, 11 test `--ignored` ile (zamanlamalar ve referans yardımcıları); clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
+- **Kod:** 7 crate (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; ikili `mergen3d`), yaklaşık 74.000 satır Rust ve WGSL (üretilmiş tablolar dahil). 489 test geçiyor, 12 test `--ignored` ile (zamanlamalar ve referans yardımcıları); clippy (`-D warnings`), rustfmt ve cargo-deny temiz.
 - **CI (GitHub Actions):** rustfmt; Windows (WARP) ve Linux (lavapipe) üzerinde clippy, bütün testler (GPU testleri dahil) ve ekran dışı kısa bir benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (lisans, yasak, kaynak). `f2c1584`'te yeşil (2026-12-08); ayrı `Advisories` işi RustSec ilanlarını her push'ta ve haftada bir denetliyor.
 - **Sürümler:** v0.1.0 (Faz 0–3, 2026-12-06) ve v0.2.0 (Faz 4–5, 2026-12-08) yayımlandı; ikisi de yalnız kaynak ve sürüm notlarıyla (hazır ikili yok). Sürüm ve push kullanıcı isteyince.
-- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c; "Unreleased" altında sağlamlaştırma turu ve 6a), `docs/images/` (README görüntüleri), bu plan.
-- **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Analysis menüsünde *Crystal Shape (Wulff)…* (Faz 6b) ve *Symmetry…* (Faz 6c); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
+- **Belgeler:** README (özellikler, komut satırı, ölçüm tabloları), CHANGELOG (v0.2.0 altında faz faz 4–5c; "Unreleased" altında sağlamlaştırma turu, 6a ve 6b), `docs/images/` (README görüntüleri), bu plan.
+- **Arayüzde arkası henüz olmayan öğeler** (pasif, ipucu hangi fazda geleceğini söylüyor): Utilities menüsünde *Symmetry…* (Faz 6c); *CTRL K* komut paleti (Faz 10); *Render* düğmesi (Faz 9); çok kareli dosyada yalnız ilk kare (Faz 8).
 - **§3.3 performans hedefleri** (referans makine):
 
   | İşlem | Hedef | Ölçülen | |
@@ -156,7 +158,7 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~`--offscreen` komut satırı düzenlemelerini uyguluyor: yeni `command` modülü, pencere (`Running`) ve ekran dışı (`Headless`) aynı `Editable` arayüzüyle aynı fonksiyonları çağırıyor; TiO₂(110)+CO iki yolda da 146 atom, 72 sabit~~ ✔
 - ~~418 test (v0.2.0'dan 5 fazla); CHANGELOG "Unreleased — v0.2 hardening"~~ ✔
 
-**Faz 6a — Kırınım** (onay 2026-12-08; lokalde commit edildi, GitHub'a gönderilmedi)
+**Faz 6a — Kırınım** (onay 2026-12-08; lokalde commit edildi `f14d2db`, GitHub'a gönderilmedi)
 - ~~Yeni `mergen3d-analysis` crate'i: toz XRD (Cu, Mo, Co, Fe, Cr, Ag anotları ya da serbest λ; Kα2 yarı şiddetle kendi LP'siyle), nötron, kısmi doluluk, dosyadaki U_iso/B_iso/U_aniso'dan termal faktör, Laue dönmeleriyle aileler ve çokluk, hegzagonal eksenlerde (h k i l); pseudo-Voigt (sabit ya da Caglioti); kinematik SAED (sıfırıncı Laue bölgesi, göreli λ, kamera sabiti); xy/xye/csv okuyucu~~ ✔
 - ~~Ortak grafik modülü (`plot`): aynı model ekrana, SVG'ye, PDF'e (kendi yazıcımız, base-14 fontlar) ve PNG'ye (kendi kenar yumuşatmalı rasterleştiricimiz, Hack fontu) çiziyor; 2D MAP'in eksen kodu `plot::axis`'e taşındı~~ ✔
 - ~~Alt panelde DIFFRACTION sekmesi (POWDER, TABLE, ELECTRON); Analysis › *Powder Diffraction Pattern…* ve yeni *Electron Diffraction…*; arka plan iş parçacığında hesap, düzenlemeden sonra yeniden; yakınlaştırma, kaydırma, üzerine gelince tepe/nokta, tıklayınca işaret; ölçülen desen bindirme; Plot…, Peaks CSV…, Curve CSV…, CSV…~~ ✔
@@ -164,16 +166,23 @@ Tamamlanan işlerin üstü çizili (~~iş~~ ✔); ölçümler ve ayrıntılar §
 - ~~Bitiş kriteri: 31 yapının 67 referans deseninde 11.384 tepe pymatgen'le 10⁻⁵° ve şiddetin 10⁻⁶'sı içinde eşleşiyor; referanslar repoda, testler pymatgen'siz~~ ✔
 - ~~447 test (sağlamlaştırma turundan 29 fazla); README (Diffraction bölümü, komut satırı, üç görüntü), CHANGELOG~~ ✔
 
+**Kapatma tuşları** (kullanıcının isteği, 2026-12-08; lokalde `28f5ec6` ve `f306b10`)
+- ~~Bütün pencerelerin X'i üzerine gelince kırmızı kare ve beyaz X; hata penceresine X; dışarı sürüklenen dock sekmelerinin yüzen pencerelerine sekmeleri ana pencereye geri koyan X; 3D görünümdeki düzenleme paneline düzenleme kipinden çıkaran X; 452 test~~ ✔
+
+**Faz 6b — Yapı analizi ve Wulff** (2026-12-09; onaylandı, lokalde commit edildi)
+- ~~`mergen3d-analysis`'e `bond_valence` (Brese–O'Keeffe element parametrelerinden çift başına R₀, 4 Å içindeki katyon–anyon çiftleri; pymatgen'in BVAnalyzer'ı gibi yük nötr yükseltgenme tahmini, ICSD istatistikleri, GGA ölçeği 1,015), `rdf` (kısmi ve toplam g(r), dolulukla ağırlık, Gauss yumuşatma, n(r); molekül ve slabda Å başına çift) ve `wulff` (Laue genişletmesi, dual nokta gövdesiyle yarım uzay kesişimi, pymatgen'in ölçüleri, enerji dosyası okuma/yazma); `geometry::Polyhedron`'a bağ açısı varyansı ve ECoN~~ ✔
+- ~~Grafik modeline dolu çokgen (`Mark::Polygon`, ekran, SVG, PDF, PNG), eksensiz eşit ölçekli çizim, kare dosya boyutu~~ ✔
+- ~~Alt panelde ANALYSIS sekmesi (SITES, RDF, WULFF); Utilities menüsünde *Coordination & Bond Valence…*, *Radial Distribution…* ve artık etkin *Crystal Shape (Wulff)…*; hesaplar arka planda ve yalnız görünen görünüm için; site tablosu (standart hücre Wyckoff katlılığıyla), elle yükseltgenme, GII; RDF yakınlaştırma ve okuma; döndürülen, gölgeli, etiketli Wulff çizimi ve aile tablosu; CSV, SVG, PDF, PNG~~ ✔
+- ~~Komut satırı: `--sites`, `--gga`, `--rdf`, `--rdf-plot`, `--rdf-max`, `--rdf-step`, `--rdf-sigma`, `--rdf-pairs`, `--rdf-n`, `--wulff`, `--wulff-unit`, `--wulff-plot`, `--wulff-table`; `--tab analysis`; pencerede ve `--offscreen`'de, süreleriyle~~ ✔
+- ~~Bitiş kriteri: BVS ve yükseltgenme basamakları 60 COD yapısında pymatgen'le (toplamlar 10⁻⁶ içinde; 48 yapıda 1.250 atomun basamağı aynı, 12 yapıyı ikisi de reddediyor), Wulff ölçüleri 9 kristalde 10⁻⁸ içinde; RDF fcc ve kaya tuzu kabuklarıyla~~ ✔
+- ~~489 test (kapatma tuşlarından 37 fazla); README (Structure analysis bölümü, komut satırı, üç görüntü), CHANGELOG~~ ✔
+
 ### 0.3 Yapılacaklar
 
-**Sıradaki: Faz 6b — Yapı analizi ve Wulff** (aşağıda). 6a onaylandı (2026-12-08; yapılanlar §0.2'de, ayrıntılar §5 "Faz 6a sonuçları"). 6b'nin ayrıntıları başlamadan önce kullanıcıyla konuşulacak.
+**Şu an: sıradaki Faz 6c** (aşağıda); başlamadan önce kararlar sorulacak. Faz 6b onaylandı (yapılanlar §0.2'de, ayrıntılar §5 "Faz 6b sonuçları").
 
 **Faz 4'ten açık kalan**
 - Gerçek VASP çıktılarıyla deneme ve görsel karşılaştırma (CHGCAR, LOCPOT, ELFCAR, PARCHG; spinli ve kolineer olmayan). 4a–4c sentetik verilerle yapıldı. Dosya kullanıcıdan gelebilir ya da açık bir veri kümesinden indirilebilir (indirme için izin istenir).
-
-**Faz 6b — Yapı analizi ve Wulff**
-- *Geometri ve koordinasyon:* koordinasyon sayısı, BVS (Brese & O'Keeffe parametreleri Faz 2'den beri var) ve BVS ile yükseltgenme basamağı tahmini (5c'nin dipol uyarısı için), polihedral distorsiyon tablosu (değerler 3a'dan beri üzerine gelme kartında), ECoN, kısmi RDF (6a'nın grafik modülüyle).
-- *Wulff morfolojisi:* (hkl) ve uzaklık ya da yüzey enerjisi; nokta grubuyla yüz aileleri, yüz etiketleri; 3D'de şeffaf gövde (Analysis › *Crystal Shape (Wulff)…*).
 
 **Faz 6c — Bader, simetri paneli ve sağlamlık**
 - *Bader analizi* (Faz 4c'den taşındı): yük yoğunluğunda atom bölgeleri ve yükleri.
@@ -226,11 +235,17 @@ Bütün fazların notlarından toplandı. Köşeli parantezde çıktığı faz, 
 - [5a] Metin alanı odaktayken Tab düzenleme modunu değiştirmiyor (egui odağı taşıyor; bilinçli)
 - ~~[5b] Standart hücrelerde sütunlar, U_aniso ve etiketler; Reduce önizleme kutusu; Apply'dan sonra alanların sıfırlanması~~ ✔ 5c'de yapıldı
 - [5c] Adsorpsiyon yalnız üst yüzde ve tek tek: kaplama (bütün eşdeğer sitelere birden, ½ ML…) ve alt yüz yok; site araması en çok 1.000 yüzey atomunda → Faz 10 (ya da istenirse önce)
-- [5c] Dipol yalnız her sitede yükseltgenme basamağı varsa hesaplanıyor; yoksa pencere bunu söylüyor, yüklerin tahmini (BVS) yok → Faz 6
+- [5c] Dipol yalnız her sitede yükseltgenme basamağı varsa hesaplanıyor; yoksa pencere bunu söylüyor. BVS ile tahmin 6b'de geldi (ANALYSIS › SITES) ama Slab penceresi henüz kullanmıyor → Faz 6c ya da istenirse
 - [5c] Heteroyapıda iki taraf da önceden slab olmalı (a–b yüzü alınıyor; bilinçli); film ile alttaş arasında kayma (yanal öteleme) taraması yok → istenirse
 - ~~[5c] Komut satırında düzenlemeler yalnız pencerede uygulanıyor; `--offscreen` dosyayı okunduğu gibi çiziyor~~ ✔ v0.2 sağlamlaştırma turunda ortak düzenleme yoluyla çözüldü
 - [5b] Spread çok katkıda O(k · hücre) (205.379 Ti arasında 6.161 boşluk ≈ 0,9 s); çok eğik hücrede en yakın görüntü yaklaşık → Faz 10
 - [5b] Kısmi doluluk (SQS, sanal kristal) ve konfigürasyon sayımı yok (bilinçli; ileride istenirse)
+
+**Analiz**
+- [6b] Gösterilen BVS pymatgen'in çift kuralıyla: elektronegatif listesindeki Si, B, C, P gibi elementler komşu katyonlara da değerlik veriyor (faujasitte Si 4,29; yalnız Si–O ile 4,97). Bilinçli (pymatgen'le eşleşme); istenirse gösterilen toplam yalnız anyon oluşturucu komşulardan yapılır
+- [6b] R₀ yalnız element parametrelerinden, tablolu çift değerleri kullanılmıyor (Si–O 1,700 Å, tabloda 1,624 Å; bilinçli, pymatgen gibi)
+- [6b] Kısmi dolulukların tamsayı yük nötr atamaya izin vermediği yapılarda basamak tahmini yok (faujasit-Na; testte 12 yapı, pymatgen de reddediyor); basamaklar elle verilebiliyor
+- [6b] Wulff yalnız kristalde ve yalnız alt panelde (3D'de nesne yok, kararla); yüzey enerjisi veri tabanı yok; kapanmayan aile kümeleri hata veriyor
 
 **Gösterim ve sahne**
 - [3b] Fazlar arasında bağ aranmıyor → Faz 10 (5c'deki heteroyapı tek yapı ürettiği için orada gerekmiyor)
@@ -1229,6 +1244,64 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
     - Kısa ve geniş panelde ELECTRON deseni küçük bir lekeydi, noktalar ve etiketler üst üste biniyordu: nokta boyutu ve etiketler piksel aralığına göre, varsayılan genişlik panelin en-boy oranına göre.
     - *Plot…* arayüzden denendi: önerilen ad `9007286_powder`, `.pdf` yazılınca PDF kaydedildi, durum satırı yolu verdi, dosya Chromium'un PDF görüntüleyicisinde doğru çizildi. *Peaks CSV…*, *Curve CSV…*, *CSV…* ve ölçülen desen için *Open…* arayüzden denenmedi; aynı okuma ve yazma kodu komut satırından denendi.
 
+- **Faz 6b kararları (2026-12-08, 6a ve kapatma tuşlarından sonra; iki tur soru):**
+  - *Kullanıcının kararları (hepsi önerilen seçenek):*
+    - Wulff şekli alt paneldeki yeni yapı analizi sekmesinde (SITES · RDF · WULFF): fareyle döndürülen, yüzleri aile rengine boyalı vektör çizim, 6a'nın grafik modeliyle SVG/PDF/PNG; yanında yüz alanı oranları ve ağırlıklı γ. 3D görünümde ayrı belge yok.
+    - Yükseltgenme basamakları: dosyada varsa ondan, yoksa BVS'den yük nötrlüğünü koruyarak tahmin (pymatgen'in BVAnalyzer'ı gibi); tabloda element başına elle değiştirilebilir.
+    - BVS parametreleri: Brese–O'Keeffe, pymatgen'in veri dosyaları (MIT); element parametrelerinden her çift için R₀, b = 0,37 Å; tahmin ICSD istatistikleriyle; pymatgen'le karşılaştırılıyor.
+    - Distorsiyon: klasik ölçüler (Baur indeksi, kuadratik uzama, bağ açısı varyansı, ECoN ve ağırlıklı ortalama bağ uzunluğu, hacim, şekil adı); CShM yok.
+    - Koordinasyon bağ kurallarından (3D'deki bağlar ve çokyüzlülerle aynı); ECoN kurallardan bağımsız ölçü olarak yanında.
+    - Wulff yüzey enerjileri: (hkl) ve γ tablosu, Laue simetrisiyle genişletme, J/m² ya da eV/Å², CSV okuma ve yazma; sonuçlar pymatgen'in WulffShape'iyle doğrulanıyor.
+    - RDF: sayı yoğunluğuyla normalize g(r), seçilen çiftler ve toplam; Gauss yumuşatma, r_max (varsayılan 10 Å), adım; isteğe bağlı n(r); molekülde normalize edilmemiş dağılım; CSV, SVG, PDF, PNG.
+  - *Benim kararlarım (uygularken ayrıntılanacak):*
+    - Sekmenin adı ANALYSIS. Analysis menüsü: *Coordination & Bond Valence…* (SITES), *Radial Distribution…* (RDF), *Crystal Shape (Wulff)…* (WULFF).
+    - Hesaplar `mergen3d-analysis`'te: `bond_valence` (pymatgen'in `bvparam_1991.yaml` ve `icsd_bv.yaml` dosyalarından betikle üretilen tablolar, 6a'daki `tables.rs` gibi), `rdf`, `wulff`; bağ açısı varyansı ve ECoN `geometry::Polyhedron`'a.
+    - BVS, bağ kurallarından bağımsız olarak 4 Å içindeki katyon–anyon çiftlerinden (pymatgen gibi; üstel azalma yüzünden kesme önemsiz, kuralın kaçırdığı uzun bağlar da sayılıyor); işaret elektronegatiflikten. Gösterilen BVS standart b = 0,37 Å ile. Yükseltgenme tahmini pymatgen'in kendi ölçeğiyle (b = 0,31 Å; ICSD istatistikleri bu ölçekte çıkarılmış), eşdeğer siteler gruplanarak, en olası yük nötr atama aranarak.
+    - Wulff: her yüz ailesi için γ uzaklığında yarım uzaylar, kesişim konveks gövdeden (dual) bulunuyor; yüzler, kenarlar ve alanlar ondan. Çizim için grafik modeline dolu çokgen (`Mark::Polygon`) ekleniyor (ekran, SVG, PDF, PNG).
+    - Komut satırı: `--sites` (CSV), `--rdf` (CSV), `--rdf-plot`, `--wulff` (h k l γ listesi ya da CSV), `--wulff-plot`, `--wulff-table`; 6a'daki gibi düzenlemelerden sonraki yapıdan.
+
+- **Faz 6b sonuçları (2026-12-09):**
+  - **Analiz** (`mergen3d-analysis`; artık `geometry`'ye de bağlı, testlerde `symmetry` ve `io`):
+    - `bond_valence` ve `bv_tables`: tablolar pymatgen 2026.10.24'ün `bvparam_1991.yaml` ve `icsd_bv.yaml` dosyalarından `tools/bond_valence_tables.py` ile üretildi (başlıkta kaynaklar ve MIT lisansı). R₀ her çift için Brese & O'Keeffe'in element parametrelerinden (r, c), tablolu çift değerleri kullanılmıyor (pymatgen gibi; Si–O 1,700 Å, Ti–O 1,814 Å). Çiftler 4 Å içinde ve pymatgen'in kuralıyla: iki elementten biri O'Keeffe–Brese'in elektronegatif listesinde (H, B, C, Si, N, P, As, Sb, O, S, Se, Te, F, Cl, Br, I), daha elektronegatif olan değerliği eksi alıyor; dolulukla ağırlıklı, aynı sitenin kısmi dolu alternatif konumları birbirini saymıyor. Gösterilen toplamlar b = 0,37 Å; tahmin pymatgen'in ölçeğiyle b = 0,31 Å, GGA'da uzaklıklar × 1,015. Tahmin: eşdeğer siteler gruplanıyor, her grup için ICSD istatistiklerinden olası basamaklar, yük nötr en olası atama aranıyor (BVAnalyzer gibi, kısmi dolulukta da).
+    - `geometry::Polyhedron`: bağ açısı varyansı (Robinson: tetrahedronda 6 açı ve 109,47°, oktahedronda en küçük 12 açı ve 90°, m − 1'e bölünüyor; öbür şekillerde yok) ve ECoN ile ağırlıklı ortalama bağ uzunluğu (Hoppe, yinelemeli; serbest fonksiyon olarak da).
+    - `rdf`: kristalde (üç yönde periyodik) g_ab = V/(N_a N_b) × sıralı çift sayısı / kabuk hacmi, toplam Σ c_a c_b g_ab; doluluk atomları ve çiftleri ağırlıklandırıyor, aynı yerdeki atomlar sayılmıyor. Molekül ve slabda Å başına çift. n(r) yumuşatılmamış sayımdan; Gauss yumuşatma (±4σ) sayımlara uygulanıyor; en çok 200.000 nokta. Elementler katyonlar önce, sonra dosyadaki sırayla. Çiftler için `core::bonds::fold_pairs` (yeni): hücre listesiyle, kesme hücreden uzun olsa da her çift bir kez, paralel.
+    - `wulff`: aileler Laue işlemleriyle (dönmeler ve tersleri) düzlemlere; simetrinin önceki bir satırdan zaten ürettiği aile ilk enerjiyi tutuyor ve işaretleniyor (`duplicate_of`); paralel düzlemlerden ((100) ve (200)) düşük γ'lı olan sınırlıyor. n/γ dual noktalarının konveks gövdesi (`geometry::convex_hull`), her üçgen bir köşe; köşeler kapsamın 10⁻⁷'si içinde birleşiyor. Ölçüler pymatgen gibi: alan oranları, alan ağırlıklı γ, şekil faktörü A/V^(2/3), anizotropi, eşit hacimli kürenin yarıçapı. Kapanmayan şekil hata. Enerji dosyası: boşluk, virgül, noktalı virgül ya da sekme; `#` yorumları; başlıkta "ev" geçerse eV/Å² (1 eV/Å² = 16,02176634 J/m²).
+  - **Uygulama:**
+    - `plot`: `Mark::Polygon` (ekran, SVG `<polygon>`, PDF dolgu, PNG'de süper örneklemeli dolgu), `Plot.axes` (kapalıyken çerçeve ve tik yok, 12 nokta kenar), kare dosya boyutu 520 × 480 nokta (`write_sized`); göstergede çokgen katmanları dolu kare.
+    - `analysis` (model): `AnalysisTab` (görünüm, `Sites`, `RdfView`, `WulffView`); yapı kimliği `Arc` adresi; siteler ve RDF 6a gibi arka plan işinde ve yalnız görünen görünüm için; Wulff eşzamanlı (Ni'de 6 aile, 50 yüz 0,3 ms). Site satırları: komşular 3D'deki bağlardan, iyonik yapıda katyonların yalnız anyonları; aynı yerdeki komşular birleşiyor; dosyadaki basamaklar yalnız her sitede varsa. Wyckoff konumu Symmetry panelinin satırlarından (standart hücre katlılığı, süperhücrede de).
+    - `ui::analysis`: başlıkta segmentli SITES · RDF · WULFF, özet ve dışa aktarma düğmeleri; ayarlar sütunu; site tablosu (yatay kaydırma, tıklayınca seçim, çift tıklayınca 3D'de ortalama); RDF grafiği (okuma, tekerlekle yakınlaştırma, sürükleyerek kaydırma, çift tıklayınca sıfırlama); Wulff çizimi (sürükleyerek döndürme, çift tıklayınca ilk görünüş: c yukarı, a solda öne, b sağda, biraz yukarıdan) ve 300 px'lik sonuç paneli. Yüz etiketleri yalnız izleyiciye 75°'den az dönük ve çizimin %3'ünden büyük yüzlerde.
+    - Utilities menüsü: *Coordination & Bond Valence…*, *Radial Distribution…* (atom varsa) ve artık etkin *Crystal Shape (Wulff)…* (kristalde). Menünün adı 6a'dan beri Utilities; README ve CHANGELOG'daki "Analysis →" düzeltildi (bu plandaki "Analysis menüsü" de o menüdür).
+  - **Komut satırı:** `--sites`, `--gga`, `--rdf`, `--rdf-plot`, `--rdf-max`, `--rdf-step`, `--rdf-sigma`, `--rdf-pairs` (`Ti-O,O-O`), `--rdf-n`, `--wulff` (dosya ya da `h,k,l,γ/…`), `--wulff-unit j|ev`, `--wulff-plot`, `--wulff-table`; `--tab analysis`. Dosyalar düzenlemelerden sonraki yapıdan, pencerede ve `--offscreen`'de (ekran dışı yol 6a'da yalnız kırınımı yazıyordu, analiz de eklendi); süreler yazdırılıyor. Pencerede seçenekler paneli kuruyor ve onu seçeneklerin ilgili olduğu görünümde açıyor (Wulff, sonra RDF, sonra siteler).
+  - **Ölçümler** (referans makine, release):
+
+    | Yapı | Site tablosu | RDF (10 Å) |
+    |---|---|---|
+    | Kalsit (30 atom, 6 kısmi) | < 1 ms | < 1 ms |
+    | Faujasit (832 atom, 10 kısmi) | 2 ms | 3 ms |
+    | Kalsit 4 × 4 × 2 (960 atom) | 2 ms | 7 ms |
+    | SrTiO₃ demo (8.640 atom) | 10 ms | 16 ms |
+    | Kalsit 20 × 20 × 8 (96.000 atom) | 137 ms | 148 ms |
+    | SrTiO₃ 40³ (320.000 atom) | 559 ms | 398 ms |
+
+    Wulff: kalsit 4 aile 0,1 ms, Ni 6 aile (50 yüz) 0,3 ms.
+  - **pymatgen karşılaştırması:**
+    - BVS ve yükseltgenme: korpustan en küçük 60 COD yapısı (≤ 120 atom, anyonlu, pymatgen'in reddettiği aşırı dolu siteler hariç), iki programa aynı atom listesi (`*.cell`) ve pymatgen'in eşdeğer site grupları. Toplamlar (b = 0,31 Å) 10⁻⁶ içinde; 48 yapıda 1.250 atomun basamağı aynı, 12 yapıyı ikisi de reddediyor. Referanslar `crates/analysis/tests/bond_valence`'ta, `tools/bond_valence_reference.py` yeniden üretiyor.
+    - Wulff: 9 kristal (Fm-3m, Im-3m, I4/mmm, P4/nmm, P6₃/mmc, P6/mmm, Pmmm, Cmcm, C2/m), 4–9 aile; hacim, alan, ağırlıklı γ, şekil faktörü, anizotropi, yarıçap ve köşe sayısı 10⁻⁸ bağıl, alan oranları 10⁻⁸ içinde. pymatgen simetriyi örgünün holoedrisiyle uyguluyor; test kristallerinde Laue grubu holoedriye eşit. `tools/wulff_reference.py`.
+  - **Testler:** toplam 489 test geçiyor (kapatma tuşlarında 452), 12 test `--ignored` ile. Yenileri: düzgün şekillerde açı varyansı 0 ve ECoN 6, makaslanmış oktahedronda 400/11, uzun bağların 1'den az sayılması; R₀'ın element parametrelerinden çıkışı, SrTiO₃'te toplamlar ve basamaklar, karışık sitelerde element başına tek basamak, parametresi olmayan elementlerin adı; fcc kabukları (12, 6, 24, 12, 24) ve ilk tepe alanı, uzakta 1'e inen g(r), NaCl kısmileri ve toplamı, karışık Na/K doluluğu, su molekülü, yumuşatmanın alanı koruması, hatalı ayarlar, CSV; uzun kesmede `fold_pairs`'ın kaba kuvvetle eşleşmesi; küp, oktahedron, kesik küp, simetrisiz hegzagonal prizma, yinelenen ve paralel aileler, kapanmayan şekiller, enerji dosyası; pymatgen karşılaştırmaları; PNG çokgen dolgusu; perovskit siteleri, dosya basamaklarının önceliği, site başına satır, süperhücrede standart Wyckoff konumu; RDF grafiğinin eğrileri; lejantın verinin az olduğu köşeye geçmesi ve sığmayınca sütunlara bölünmesi, doğru parçası–dikdörtgen kesişimi; düşük indisli aileler ve Wulff çiziminin ön yüzleri; komut satırı ve görünüm seçimi. clippy (`-D warnings`) ve rustfmt temiz.
+  - **Komut satırı ve pencere görüntüleriyle deneme (2026-12-09):** kalsit, spinel, faujasit, Ni ve SrTiO₃ demo üzerinde dosyalar ve görüntüler; `--window-shot` ile SITES (kalsit) ve WULFF (Ni). Bulunan ve düzeltilenler:
+    - Site tablosunda Wyckoff sütunu harf yerine hücredeki atom sayısını yazıyordu (kalsit 4 × 4 × 2'de "192b"; harfsiz yapıda yalnız sayı): artık Symmetry panelindeki standart hücre konumu ("6b"), harf yoksa boş.
+    - Wulff çiziminde kenardan görünen ince yüzlerin etiketleri komşu yüzlere taşıyordu: etiket yalnız yeterince büyük ve dönük yüzlerde.
+    - İlk bakış +a, −b tarafındandı (açıklama "a ile b arası" diyordu): a solda öne, b sağda.
+    - Sonuç panelinde (hkl) metni "(100   )" gibi içten boşluklu yazılıyordu.
+    - `--offscreen` analiz dosyalarını yazmıyordu; `--tab analysis` reddediliyordu.
+  - **Elle deneme (2026-12-09):** pencerede kalsit üzerinde bilgisayar kullanımıyla: Utilities menüsünün üç yeni öğesi; SITES'ta satır seçimi (ayar sütununda Ca'nın altı bağı) ve çift tıkla 3D görünümün siteye ortalanması; GGA kutusu (tasarım gereği yalnız tahmini etkiliyor, toplamları değil); Ca için elle +3 (turuncu, ΔV −0,58, GII 0,272 → 0,325); RDF'de g(r) ve n(r); WULFF'ta *Low-index* (6 aile, 30 yüz), fareyle döndürme, (001) enerjisini 0,8'e indirince alan oranının %25,7 → %32,2 olması; alt paneli sürükleyerek büyütme. Bulunan ve düzeltilen:
+    - Grafik lejantının zemini yoktu ve hep sağ üstteydi: n(r) eğrileri sağ üste yükseldiği için lejantla üst üste biniyordu; kısa panelde 9 satırlık lejant çizim alanından taşıp eksen etiketlerinin üstüne çıkıyordu. Lejant artık zeminli ve çerçeveli bir kutuda, veri parçalarının (çizgi parçaları, çubuklar, noktalar, etiketler, çokgen kenarları) daha az geçtiği üst köşede (eşitlikte sağda); sığmayınca sütunlara bölünüyor. Ekranda ve dosyalarda aynı; `analysis-rdf.png` ve `analysis-wulff.png` yeniden üretildi (toz deseninde lejant yok, değişmedi).
+    - *Plot…*, *CSV…*, *Energies CSV…*, *Open…* dosya pencereleri arayüzden denenmedi (6a'da aynı pencere kodu denendi); aynı yazma kodu komut satırından denendi.
+  - **Notlar:**
+    - COD 1540775 (MgAl₂O₄, origin 1) dosyasında O konumu u = 0,361; Mg–O 1,55 Å ve Mg'nin BVS'si 6,9 çıkıyor. Okuyucunun değil dosyanın değeri (gerçek spinelde u ≈ 0,387, Mg–O 1,91 Å); pymatgen aynı sonucu veriyor.
+    - pymatgen'in çift kuralı yüzünden alüminosilikatlarda Si komşu Al ve Na'ya da değerlik veriyor: faujasitte Si 4,29, Al 4,16 (yalnız Si–O ve Al–O ile 4,97 ve 3,81). Faujasit-Na'da Na dolulukları (0,97, 0,93, 0,16, 0,18) yük nötr bir tamsayı atamaya izin vermediğinden basamaklar tahmin edilmiyor; elle verilebilir.
+    - 2026-12-09'da `cargo fmt` yazarken oturum kesildi; `analysis/rdf.rs`, `analysis/wulff.rs` ve `bench.rs` NUL baytlarla dolu kaldı. `bench.rs` git'ten geri alındı, öbür ikisi yeniden yazıldı.
+
 ### Faz 7 — DFT çıktıları ve kuantum kimya
 - vasprun.xml, OUTCAR (son yapı, kuvvetler, manyetik momentler), QE, CASTEP, FHI-aims
 - Gaussian, ORCA, Molden; GPU'da MO hesabı; IR/Raman spektrumları
@@ -1319,3 +1392,6 @@ Her faz bir demo, test ve benchmark raporuyla kapanır. Sizin onayınızdan sonr
 8. ~~**Faz 6 — Bilimsel analiz**~~ ✔ Çözüldü (2026-12-08): iki tur soru, bütün cevaplar önerilen seçenek; bkz. §5 "Faz 6 kararları".
    - Alt fazlar ve sıra; grafikler kendi çizimimiz mi egui_plot mu; XRD doğrulaması neye karşı; sonuçların yeri (sekme mi pencere mi).
    - 6a: deneysel desen formatları; grafik dışa aktarma biçimleri; XRD'nin ek fiziği (termal faktör, Kα2, tercihli yönelim, anormal saçılma); pymatgen'in kurulma zamanı.
+9. ~~**Faz 6b — Yapı analizi ve Wulff**~~ ✔ Çözüldü (2026-12-08): iki tur soru, bütün cevaplar önerilen seçenek; bkz. §5 "Faz 6b kararları".
+   - Wulff şeklinin yeri (sekmede vektör çizim mi, 3D belge mi); yükseltgenme basamaklarının kaynağı; BVS parametrelerinin kaynağı (Brese–O'Keeffe mi bvparm2020 mi); CShM.
+   - Koordinasyonun belirlenmesi (bağ kuralları mı, CrystalNN benzeri mi); Wulff yüzey enerjilerinin girişi; RDF'nin biçimi.

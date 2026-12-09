@@ -53,6 +53,8 @@ fn screen_style() -> Style {
         text: color(TEXT_MUTED),
         tick_size: 9.5,
         label_size: 10.0,
+        legend_fill: color(PANEL),
+        legend_edge: color(LINE),
     }
 }
 

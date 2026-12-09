@@ -18,7 +18,9 @@ pub mod surface;
 pub mod symop;
 pub mod volume;
 
-pub use bonds::{BondRule, BondRules, FoundBond, default_pair, explicit_bonds, find_bonds};
+pub use bonds::{
+    BondRule, BondRules, FoundBond, Pair, default_pair, explicit_bonds, find_bonds, fold_pairs,
+};
 pub use element::{ColorScheme, Element};
 pub use formula::{Formula, FormulaError};
 pub use lattice::{Lattice, LatticeError, LatticeParameters};

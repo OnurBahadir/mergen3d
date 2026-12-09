@@ -65,7 +65,7 @@ impl Running {
     }
 
     /// The open file's name without its extension, for file names.
-    fn file_stem(&self) -> String {
+    pub(super) fn file_stem(&self) -> String {
         let stem =
             self.scene.path.as_deref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy());
         let stem = stem.map_or_else(|| self.scene.structure.title.clone(), |s| s.into_owned());

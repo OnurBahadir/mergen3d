@@ -59,6 +59,14 @@ impl Canvas for ScreenCanvas<'_> {
         self.painter().circle_filled(self.at(center), radius, color32(color));
     }
 
+    fn polygon(&mut self, points: &[[f32; 2]], color: Color) {
+        if points.len() < 3 {
+            return;
+        }
+        let points: Vec<Pos2> = points.iter().map(|&p| self.at(p)).collect();
+        self.painter().add(egui::Shape::convex_polygon(points, color32(color), Stroke::NONE));
+    }
+
     fn text(&mut self, anchor: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color) {
         let to = |a: Align| match a {
             Align::Min => egui::Align::Min,

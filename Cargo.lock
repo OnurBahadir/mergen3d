@@ -1676,7 +1676,9 @@ version = "0.2.0"
 dependencies = [
  "glam 0.34.3",
  "mergen3d-core",
+ "mergen3d-geometry",
  "mergen3d-io",
+ "mergen3d-symmetry",
  "rayon",
  "thiserror 2.0.21",
 ]

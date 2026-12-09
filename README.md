@@ -6,8 +6,8 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 6 (analysis) is under way: diffraction (6a) is done; structure analysis
-> and crystal shapes (6b), and Bader charges and a symmetry panel (6c) come next. Latest
+> **Status: Phase 6 (analysis) is under way: diffraction (6a) and structure analysis with
+> crystal shapes (6b) are done; Bader charges and a symmetry panel (6c) come next. Latest
 > release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube
 > and XSF files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
@@ -34,7 +34,9 @@ morphologies. Written in Rust on wgpu and egui.
 > molecules are placed on the top, bridge and hollow sites of a surface. A Diffraction panel
 > computes powder X-ray and neutron patterns and electron diffraction patterns, matching
 > pymatgen's, draws a measured pattern over them, and saves plots as SVG, PDF or PNG and
-> tables as CSV. Structures open in tabs, phases can be drawn over one another, a
+> tables as CSV. An Analysis panel lists each site's neighbours, bond-valence sum, oxidation
+> state and polyhedron distortion, plots partial and total radial distributions, and draws
+> the Wulff shape of a crystal from the surface energies of its faces. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
 > and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -100,8 +102,13 @@ pattern, set by `--diffraction mo` (an anode, or `xray:0.7093`, `neutron:1.54`),
 `--no-alpha2`, `--two-theta 10:120`, `--no-thermal`, `--fwhm 0.05` or
 `--caglioti 0.004,-0.002,0.004`, `--eta 0.3`, `--step 0.02` and `--measured scan.xy`; and
 `--spots spots.csv` and `--saed-plot saed.png` for the electron pattern, set by
-`--zone 1,1,0`, `--voltage 300`, `--camera-length 800` and `--g-max 2`. In the window these
-options also set up the Diffraction panel. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+`--zone 1,1,0`, `--voltage 300`, `--camera-length 800` and `--g-max 2`. Phase 6b adds
+`--sites sites.csv` (with `--gga` for GGA-relaxed structures); `--rdf rdf.csv` and
+`--rdf-plot rdf.svg`, set by `--rdf-max 8`, `--rdf-step 0.01`, `--rdf-sigma 0.05`,
+`--rdf-pairs Ti-O,O-O` and `--rdf-n`; and `--wulff-plot shape.png` and
+`--wulff-table shape.csv` for the crystal shape of `--wulff 1,0,0,1.2/1,1,1,0.9` (or a file
+of `h k l energy` lines) in `--wulff-unit j` or `ev`. In the window these options also set
+up the Diffraction and Analysis panels. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
 
@@ -116,6 +123,10 @@ mergen3d hBN.cif --interface graphene.cif --match-tolerance 0.5 \
   --save-structure hBN-graphene.vasp                            # 27 : 28 cells, -0.09 %
 mergen3d calcite.cif --offscreen 64x64 --two-theta 20:70 \
   --peaks calcite.csv --powder-plot calcite.pdf                 # 20 peaks, Cu Kα1 + Kα2
+mergen3d calcite.cif --offscreen 64x64 --sites sites.csv --rdf-max 6 \
+  --rdf-plot rdf.png                                            # GII 0.27 v.u.
+mergen3d Ni.cif --offscreen 64x64 --wulff 1,0,0,2.21/1,1,0,2.29/1,1,1,1.92 \
+  --wulff-plot Ni.svg --wulff-table Ni.csv                      # 26 faces
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -428,7 +439,7 @@ Symmetry panel says so.
 
 ### Diffraction
 
-**Analysis → Powder Diffraction Pattern…** (or **Electron Diffraction…**) brings the
+**Utilities → Powder Diffraction Pattern…** (or **Electron Diffraction…**) brings the
 **Diffraction** tab of the bottom panel to the front. Its patterns are of the crystal
 shown; they are computed in the background and again after every edit.
 
@@ -474,10 +485,62 @@ tests run without pymatgen.
 
 ![The Diffraction tab with the powder pattern of calcite](docs/images/window-diffraction.png)
 
+### Structure analysis
+
+**Utilities → Coordination & Bond Valence…**, **Radial Distribution…** and **Crystal Shape
+(Wulff)…** bring the **Analysis** tab of the bottom panel to the front, with its **Sites**,
+**RDF** and **Wulff** views. Sites and distributions are computed in the background and
+again after every edit; a Wulff shape follows its table at once.
+
+- **Sites:** one row per site (symmetry-equivalent atoms together): Wyckoff position,
+  coordination number and neighbours, mean, shortest and longest bond, bond-valence sum,
+  oxidation state and their difference, effective coordination number (Hoppe's ECoN) and
+  weighted mean bond length, and of the coordination polyhedron its distortion index,
+  quadratic elongation, bond angle variance, volume and shape. Neighbours are the bonds of
+  the 3D view (in ionic structures, a cation's anions); the bonds of the selected row are
+  listed with their lengths, and a double click centers the 3D view on the site. The global
+  instability index is in the header.
+- **Bond valence and oxidation states:** sums over every pair within 4 Å with Brese and
+  O'Keeffe's parameters (b = 0.37 Å), as pymatgen forms them: pairs of two elements one of
+  which they treat as electronegative (H, B, C, Si, N, P, As, Sb, O, S, Se, Te and the
+  halogens), the more electronegative atom taking the valence as negative. So the Si of an
+  aluminosilicate also gives up a little valence to its Al and Na neighbours. Oxidation states come from the file when
+  every site has one; otherwise they are estimated as pymatgen's BVAnalyzer does: the most
+  likely charge-neutral assignment from the sums, equivalent sites alike, with distances
+  scaled by 1.015 for GGA-relaxed structures if asked. Each element's state can be set by
+  hand.
+- **RDF:** partial g(r) of every element pair, normalized by the number density, and their
+  total, with occupancies as weights; Gaussian smoothing, range and step; running
+  coordination numbers n(r) instead of g(r). Molecules and slabs get pair counts per Å. The
+  pointer reads the curves, the wheel zooms, a drag pans and a double click shows the whole
+  range.
+- **Wulff:** a table of face families (h k l) and surface energies in J/m² or eV/Å²;
+  **Low-index** adds the families with indices up to 1 that symmetry tells apart, and
+  **Open…** reads a file. Families spread over the space group's rotations and the inversion;
+  the shape is their intersection, drawn with each face in its family's color and turned by
+  a drag. Beside it: each family's faces and share of the area, the area-weighted energy,
+  the shape factor, the anisotropy and the radius of the sphere of equal volume. Clicking a
+  family outlines its faces.
+- **Files:** the site table, the distributions and the shape's table save as CSV, the
+  surface energies as a file **Open…** reads back, and the RDF plot and the shape as SVG,
+  PDF or PNG, drawn for paper.
+
+Bond-valence sums and oxidation states match pymatgen's on 60 COD structures: the sums to
+10⁻⁶, and the oxidation states of 48 structures (1,250 atoms) exactly, the other 12 refused
+by both. The Wulff shapes of 9 crystals of five crystal systems match pymatgen's WulffShape
+to 10⁻⁸ in area, volume, area fractions and the measures above. The radial distributions
+are checked against the shells of fcc and rock salt.
+
+| | |
+|---|---|
+| ![Calcite radial distribution](docs/images/analysis-rdf.png) Calcite, partial and total g(r) (`--rdf-plot`) | ![Nickel Wulff shape](docs/images/analysis-wulff.png) Nickel with illustrative surface energies (`--wulff-plot`) |
+
+![The Analysis tab with the Wulff shape of nickel](docs/images/window-analysis.png)
+
 ### Panels and tabs
 
-Next to Output and Log, and the 2D Map and Diffraction tabs described above, the bottom
-panel has three more tabs:
+Next to Output and Log, and the 2D Map, Diffraction and Analysis tabs described above, the
+bottom panel has three more tabs:
 
 - **Atoms:** every atom in one table: site, element, fractional and Cartesian coordinates,
   occupancy, Wyckoff letter, the axes an atom is fixed along (selective dynamics), and up
@@ -693,7 +756,8 @@ crates/
              slice planes and frames, contour lines
   io/        file formats, format detection, compression, ZIP archives (project files)
   analysis/  diffraction: scattering tables, structure factors, powder X-ray and neutron
-             patterns, peak shapes, electron diffraction, measured patterns
+             patterns, peak shapes, electron diffraction, measured patterns; bond valence
+             and oxidation states, radial distributions, Wulff shapes
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
              culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
              slices, volume rendering
@@ -722,7 +786,10 @@ to regenerate that file; [tests/corpus/cod/README.md](tests/corpus/cod/README.md
 The diffraction tests (`crates/analysis/tests/pymatgen.rs`) compare powder patterns with
 pymatgen's, stored in `crates/analysis/tests/pymatgen/*.ref` next to the atoms they were made
 from (`*.cell`). pymatgen is needed only to regenerate them with
-`tools/diffraction_reference.py`; the test file's header shows how.
+`tools/diffraction_reference.py`; the test file's header shows how. In the same way,
+`crates/analysis/tests/bond_valence.rs` and `wulff.rs` compare bond-valence sums, oxidation
+states and Wulff shapes with pymatgen's (`tools/bond_valence_reference.py`,
+`tools/wulff_reference.py`).
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU

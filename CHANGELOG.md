@@ -3,6 +3,83 @@
 Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
 from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 6b: structure analysis and crystal shapes
+
+The second of three parts of Phase 6 (analysis).
+
+### Sites, bond valence and distortion
+- `mergen3d-analysis` computes bond-valence sums over the pairs within 4 Å that pymatgen
+  counts (one of the two elements in O'Keeffe and Brese's electronegative list, the more
+  electronegative atom taking the valence as negative), with R₀ of each pair from Brese and
+  O'Keeffe's element parameters, and estimates
+  oxidation states as pymatgen's BVAnalyzer does: equivalent sites alike, the most likely
+  charge-neutral assignment by the ICSD statistics, distances × 1.015 for GGA-relaxed
+  structures. The tables are generated from pymatgen's data files (MIT licence, cited in
+  the source).
+- Polyhedra measure their bond angle variance (Robinson) and effective coordination number
+  and weighted mean bond length (Hoppe's ECoN), beside the distortion index, quadratic
+  elongation, volume and shape they had.
+
+### Radial distributions
+- Partial g(r) of every element pair, normalized by the number density, and their total
+  weighted by concentrations; occupancies weigh atoms and pairs. Gaussian smoothing, range
+  and step; running coordination numbers n(r), counted before smoothing. Molecules and slabs
+  give pair counts per Å.
+
+### Crystal shapes
+- Wulff shapes from face families and surface energies (J/m² or eV/Å²): families spread over
+  the space group's rotations and the inversion, the shape is the intersection of their
+  half-spaces (a convex hull of the dual points), with its faces, edges and vertices; each
+  family's faces, area and share, the area-weighted energy, shape factor, anisotropy and
+  radius of equal volume, as pymatgen's WulffShape gives them. A family that symmetry
+  already made from an earlier row keeps the earlier energy and is marked; of parallel
+  planes, such as (100) and (200), the one with the lower energy bounds the shape.
+- Surface energies are read from and written to text files: `h k l energy` per line,
+  separated by spaces, commas, semicolons or tabs, with comments and a header naming the
+  unit.
+
+### Plots
+- Filled polygons on the screen and in SVG, PDF and PNG files; plots without axes, drawn at
+  an equal scale, and in square files.
+- Legends sit in a box of their own, in the top corner where fewer data run (so rising
+  running coordination numbers no longer pass under them), and continue in more columns
+  when the plot is too short for one.
+
+### Analysis panel
+- An **Analysis** tab in the bottom panel, opened by **Utilities → Coordination & Bond
+  Valence…**, **Radial Distribution…** or **Crystal Shape (Wulff)…** (no longer greyed out),
+  with **Sites**, **RDF** and **Wulff** views. Sites and distributions are computed in the
+  background and again after an edit, only for the view shown.
+- Sites: one row per site with its Wyckoff position (multiplicity of the standard cell, also
+  in a supercell), coordination, neighbours, bond lengths, bond-valence sum, oxidation state
+  and difference, ECoN and the polyhedron measures; the global instability index; each
+  element's oxidation state can be set; the bonds of the selected row; a double click
+  centers the 3D view on the site; **CSV…**.
+- RDF: range, step and smoothing; g(r) or n(r); the pairs shown; the pointer reads the
+  curves, the wheel zooms, a drag pans; **Plot…** and **CSV…**.
+- Wulff: the families' table (h k l γ, remove, families repeated by symmetry marked),
+  **+ Add**, **Low-index**, **Open…**, **Clear**, labels on or off; the shape turned by a
+  drag, its faces in their family's colors and shaded, labelled where they face the viewer,
+  with the lattice axes; the families' areas, clicking one outlines its faces; the shape's
+  measures; **Plot…**, **Energies CSV…** and **Table CSV…**.
+
+### Command line
+- `--sites`, `--rdf`, `--rdf-plot`, `--wulff-plot` and `--wulff-table` write the files of
+  the structure after the edits, in the window and with `--offscreen`, with their times;
+  `--gga`, `--rdf-max`, `--rdf-step`, `--rdf-sigma`, `--rdf-pairs`, `--rdf-n`, `--wulff`
+  and `--wulff-unit` set them up, and the panel in the window, opened on the view they are
+  about. `--tab analysis` brings the panel to the front.
+
+### Development
+- Bond-valence sums and oxidation states match pymatgen's BVAnalyzer on 60 COD structures:
+  the sums to 10⁻⁶, the oxidation states of 48 structures (1,250 atoms) exactly, the other
+  12 refused by both. Wulff shapes of 9 crystals (cubic to monoclinic) match pymatgen's
+  WulffShape to 10⁻⁸. References, atoms and scripts are in the repository
+  (`crates/analysis/tests/bond_valence`, `crates/analysis/tests/wulff`,
+  `tools/bond_valence_reference.py`, `tools/wulff_reference.py`); the tests do not need
+  pymatgen.
+- 489 tests (37 more than Phase 6a with the close buttons).
+
 ## Unreleased — Phase 6a: diffraction
 
 The first of three parts of Phase 6 (analysis).
@@ -32,7 +109,7 @@ The first of three parts of Phase 6 (analysis).
   fonts) and PNG (an anti-aliased rasterizer with the Hack font) files, alike.
 
 ### Diffraction panel
-- A **Diffraction** tab in the bottom panel, opened by **Analysis → Powder Diffraction
+- A **Diffraction** tab in the bottom panel, opened by **Utilities → Powder Diffraction
   Pattern…** or **Electron Diffraction…**, with **Powder**, **Table** and **Electron**
   views. Patterns are computed in a background thread, one at a time, and again after an
   edit.

@@ -1,0 +1,10 @@
+# pymatgen 2026.10.24: BVAnalyzer(symm_tol=0.1, max_radius=4, distance_scale_factor=1.0).get_valences
+# columns: group sum state (per atom of the cell file)
+0 1.7384800529 2
+0 1.7384800529 2
+2 1.7357335897 2
+2 1.7357335897 2
+4 -1.7384800529 -2
+4 -1.7384800529 -2
+6 -1.7357335897 -2
+6 -1.7357335897 -2

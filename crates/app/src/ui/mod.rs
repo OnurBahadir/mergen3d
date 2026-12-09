@@ -3,6 +3,7 @@
 //! Output, 2D map, Log). The panel arrangement follows VESTA; the styling is our own.
 
 mod adsorb;
+mod analysis;
 mod atoms;
 mod close;
 mod data;
@@ -14,6 +15,7 @@ mod panels;
 mod saved;
 mod surfaces;
 pub mod theme;
+pub use analysis::AnalysisExport;
 pub use diffraction::DiffractionExport;
 mod transform;
 mod viewport;
@@ -84,6 +86,7 @@ pub enum Tab {
     Log,
     Map,
     Diffraction,
+    Analysis,
 }
 
 /// Mouse tools of the left strip, as in VESTA.
@@ -371,6 +374,12 @@ pub enum Action {
     OpenMeasuredPattern,
     /// Ask for a file name, then write the diffraction plot or table.
     ExportDiffraction(DiffractionExport),
+    /// Bring the Analysis panel to the front, showing this view.
+    ShowAnalysis(crate::analysis::View),
+    /// Ask for a file name, then write a table or plot of the Analysis panel.
+    ExportAnalysis(AnalysisExport),
+    /// Ask for a file of face families and surface energies.
+    OpenSurfaceEnergies,
     /// Ask for a file whose volumetric data becomes the next operand of
     /// the Volume Arithmetic window's formula.
     OpenOperandFile,
@@ -784,6 +793,8 @@ pub struct UiState {
     map: map::MapState,
     /// The Diffraction panel: settings, patterns, measured overlay.
     pub diffraction: crate::diffraction::Diffraction,
+    /// The Analysis panel: sites, radial distributions, Wulff shape.
+    pub analysis: crate::analysis::AnalysisTab,
     /// The phases drawn over the first structure, if any, as edited in
     /// the Objects panel and the Phase window.
     pub phases: Vec<PhaseRow>,
@@ -935,6 +946,7 @@ impl UiState {
             slice_hkl: [0, 0, 1],
             map: map::MapState::default(),
             diffraction: crate::diffraction::Diffraction::default(),
+            analysis: crate::analysis::AnalysisTab::default(),
             phase_draft: None,
             labels: LabelMode::Off,
             label_note: None,
@@ -1038,6 +1050,7 @@ impl UiState {
     pub fn scene_rebuilt(&mut self, scene: &Scene) {
         self.info = scene.info.clone();
         self.diffraction.set_structure(scene.structure.clone(), scene.rotations.clone());
+        self.analysis.set_scene(scene);
         self.built = SceneBuild {
             bond_settings: scene.bond_settings.clone(),
             options: scene.options,
@@ -1311,8 +1324,8 @@ fn vector_sources(scene: &Scene) -> Vec<VectorSource> {
     sources
 }
 
-/// The panel `--tab` names: output, atoms, summary, symmetry, log, map or
-/// diffraction.
+/// The panel `--tab` names: output, atoms, summary, symmetry, log, map,
+/// diffraction or analysis.
 pub fn tab_named(name: &str) -> Option<Tab> {
     match name {
         "output" => Some(Tab::Output),
@@ -1322,6 +1335,7 @@ pub fn tab_named(name: &str) -> Option<Tab> {
         "log" => Some(Tab::Log),
         "map" => Some(Tab::Map),
         "diffraction" => Some(Tab::Diffraction),
+        "analysis" => Some(Tab::Analysis),
         _ => None,
     }
 }
@@ -1337,6 +1351,7 @@ pub fn default_dock() -> DockState<Tab> {
         Tab::Symmetry,
         Tab::Map,
         Tab::Diffraction,
+        Tab::Analysis,
         Tab::Log,
     ];
     let [top, _output] = tree.split_below(NodeIndex::root(), 0.72, bottom);
@@ -1516,6 +1531,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Log => "LOG",
             Tab::Map => "2D MAP",
             Tab::Diffraction => "DIFFRACTION",
+            Tab::Analysis => "ANALYSIS",
         };
         // No color: the dock tints active and inactive titles.
         RichText::new(title).font(theme::mono(10.5)).extra_letter_spacing(1.2).into()
@@ -1532,6 +1548,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Log => panels::log(ui, self.state),
             Tab::Map => map::show(ui, self.state),
             Tab::Diffraction => diffraction::show(ui, self.state),
+            Tab::Analysis => analysis::show(ui, self.state),
         }
     }
 
@@ -1559,7 +1576,8 @@ impl egui_dock::TabViewer for Viewer<'_> {
             | Tab::Symmetry
             | Tab::Log
             | Tab::Map
-            | Tab::Diffraction => [false, false],
+            | Tab::Diffraction
+            | Tab::Analysis => [false, false],
         }
     }
 }
@@ -1863,8 +1881,35 @@ fn utilities_items(ui: &mut Ui, state: &mut UiState) {
     {
         state.actions.push(Action::ShowDiffraction(crate::diffraction::View::Electron));
     }
-    ui.add_enabled(false, Button::new("Crystal Shape (Wulff)..."))
-        .on_disabled_hover_text("Wulff shapes arrive in Phase 6b");
+    ui.separator();
+    let atoms = state.analysis.sites.has_atoms();
+    let needs_atoms = "Open a structure";
+    if ui
+        .add_enabled(atoms, Button::new("Coordination & Bond Valence..."))
+        .on_hover_text(
+            "Each site's neighbours, bond-valence sum, oxidation state and polyhedron distortion",
+        )
+        .on_disabled_hover_text(needs_atoms)
+        .clicked()
+    {
+        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Sites));
+    }
+    if ui
+        .add_enabled(atoms, Button::new("Radial Distribution..."))
+        .on_hover_text("Partial and total g(r), and running coordination numbers")
+        .on_disabled_hover_text(needs_atoms)
+        .clicked()
+    {
+        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Rdf));
+    }
+    if ui
+        .add_enabled(crystal, Button::new("Crystal Shape (Wulff)..."))
+        .on_hover_text("The equilibrium shape from surface energies of face families")
+        .on_disabled_hover_text(needs_crystal)
+        .clicked()
+    {
+        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Wulff));
+    }
     ui.add_enabled(false, Button::new("Symmetry..."))
         .on_disabled_hover_text("The symmetry panel with its tolerances arrives in Phase 6c");
 }

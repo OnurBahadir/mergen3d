@@ -1,5 +1,6 @@
 //! MERGEN3D: Molecular & Electronic Rendering Graphics Engine.
 
+mod analysis;
 mod app;
 mod arithmetic;
 mod bench;

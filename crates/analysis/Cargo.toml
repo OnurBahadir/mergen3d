@@ -1,6 +1,6 @@
 [package]
 name = "mergen3d-analysis"
-description = "MERGEN3D scientific analysis: powder X-ray and neutron diffraction, electron diffraction"
+description = "MERGEN3D scientific analysis: powder X-ray and neutron diffraction, electron diffraction, bond valence, radial distributions, Wulff shapes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,12 +10,14 @@ repository.workspace = true
 
 [dependencies]
 mergen3d-core.workspace = true
+mergen3d-geometry.workspace = true
 glam.workspace = true
 rayon.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 mergen3d-io.workspace = true
+mergen3d-symmetry.workspace = true
 
 [lints]
 workspace = true

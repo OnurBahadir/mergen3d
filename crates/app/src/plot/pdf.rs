@@ -159,6 +159,21 @@ impl Canvas for PdfCanvas {
         );
     }
 
+    fn polygon(&mut self, points: &[[f32; 2]], color: Color) {
+        if points.len() < 3 {
+            return;
+        }
+        let _ = writeln!(self.content, "{} rg", components(color));
+        for (i, [x, y]) in points.iter().enumerate() {
+            let op = if i == 0 { "m" } else { "l" };
+            let _ = writeln!(self.content, "{x:.2} {:.2} {op}", self.y(*y));
+        }
+        self.content.push_str(
+            "h f
+",
+        );
+    }
+
     fn text(&mut self, [x, y]: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color) {
         if text.is_empty() {
             return;

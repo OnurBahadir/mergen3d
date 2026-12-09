@@ -1,0 +1,16 @@
+# pymatgen 2026.10.24: BVAnalyzer(symm_tol=0.1, max_radius=4, distance_scale_factor=1.0).get_valences
+# columns: group sum state (per atom of the cell file)
+error Valences cannot be assigned!
+0 -0.3263752572 -
+1 1.9900182868 -
+2 -1.1899303789 -
+2 -1.1899303789 -
+4 0.8514895125 -
+4 0.8514895125 -
+6 -1.2313218669 -
+6 -1.2313218669 -
+8 0.8861944206 -
+9 -1.1584517589 -
+9 -1.1584517589 -
+11 1.4532957672 -
+11 1.4532957672 -

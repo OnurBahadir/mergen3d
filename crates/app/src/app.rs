@@ -1,5 +1,6 @@
 //! Window, GPU surface, egui integration and the per-frame loop.
 
+mod analysis;
 mod diffraction;
 mod editing;
 mod surfaces;
@@ -539,6 +540,7 @@ impl Running {
         }
         running.apply_edit_args(args);
         running.apply_diffraction_args(&args.diffraction);
+        running.apply_analysis_args(&args.analysis);
         // Directions are those of the edited cell (a slab's c is its normal).
         if let Some(direction) = args.view_direction(running.scene.structure.lattice.as_ref()) {
             running.ui.camera.look_along(direction);
@@ -1831,6 +1833,9 @@ impl Running {
             Action::ShowDiffraction(view) => self.show_diffraction(view),
             Action::OpenMeasuredPattern => self.open_measured_pattern(),
             Action::ExportDiffraction(kind) => self.export_diffraction(kind),
+            Action::ShowAnalysis(view) => self.show_analysis(view),
+            Action::ExportAnalysis(kind) => self.export_analysis(kind),
+            Action::OpenSurfaceEnergies => self.open_surface_energies(),
             Action::ShowMap => {
                 if let Some(path) = self.dock.find_tab(&ui::Tab::Map) {
                     let _ = self.dock.set_active_tab(path);

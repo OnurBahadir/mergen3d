@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use mergen3d_analysis::Anode;
 use mergen3d_analysis::profile::{Shape, Width};
+use mergen3d_analysis::wulff::{EnergyUnit, SurfaceEnergy, parse_energies};
+use mergen3d_analysis::{Anode, RdfSettings};
 use mergen3d_core::demo::Cells;
 use mergen3d_core::interface::{InterfaceSpec, MatchOptions, StrainOn};
 use mergen3d_core::surface::{self, SlabSpec, Thickness};
@@ -47,7 +48,7 @@ OPTIONS:
     --background <RRGGBB> 3D view background as a hex color, e.g. ffffff
     --select <LABEL>      Select the atoms of a site label, e.g. Ti1
     --tab <NAME>          Bring a panel to the front: output, atoms, summary, symmetry,
-                          map, diffraction or log
+                          map, diffraction, analysis or log
     --filter <QUERY>      Filter the Atoms table, e.g. 'O z>0.5'
     --phase <FILE[@X,Y,Z][:STYLE]>
                           Draw the first structure of FILE over the first file's, its origin
@@ -146,6 +147,24 @@ OPTIONS:
     --voltage <KV>        Accelerating voltage in kV [default: 200]
     --camera-length <MM>  Camera length in mm [default: 1000]
     --g-max <1/Å>         Reach of the electron diffraction pattern in Å⁻¹ [default: 1.5]
+    --sites <PATH>        Save the site table (neighbours, bond lengths, bond-valence sum,
+                          oxidation state, polyhedron distortion) as CSV
+    --gga                 The structure was relaxed with GGA: estimate oxidation states with
+                          distances × 1.015
+    --rdf <PATH>          Save the radial distributions (total, partials, running
+                          coordination numbers) as CSV
+    --rdf-plot <PATH>     Save the radial distribution plot as SVG, PDF or PNG
+    --rdf-max <Å>         Range of the radial distributions [default: 10]
+    --rdf-step <Å>        Their grid spacing [default: 0.02]
+    --rdf-sigma <Å>       Their Gaussian smoothing, 0 for none [default: 0.05]
+    --rdf-pairs <A-B,...> Partials the plot shows, e.g. Ti-O,O-O [default: all, up to six]
+    --rdf-n               Plot the running coordination numbers n(r) instead of g(r)
+    --wulff <FAMILIES>    Face families and surface energies of the crystal shape: a file
+                          (h k l energy per line) or h,k,l,energy/h,k,l,energy…, e.g.
+                          1,0,0,1.2/1,1,1,0.9
+    --wulff-unit <UNIT>   j (J/m²) or ev (eV/Å²) [default: j, or the file's]
+    --wulff-plot <PATH>   Save the crystal shape as SVG, PDF or PNG
+    --wulff-table <PATH>  Save the families' areas and the shape's measures as CSV
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
@@ -296,6 +315,7 @@ pub struct Args {
     pub integrals: IntegrateArgs,
     pub volume: VolumeArgs,
     pub diffraction: DiffractionArgs,
+    pub analysis: AnalysisArgs,
     /// Start with an empty structure instead of a file: a crystal (a 5 Å
     /// cube in P1) if true, else a molecule.
     pub new: Option<bool>,
@@ -355,6 +375,55 @@ impl DiffractionArgs {
     /// True if an electron diffraction file is asked for.
     pub fn writes_electron(&self) -> bool {
         self.spots.is_some() || self.saed_plot.is_some()
+    }
+}
+
+/// Analysis options: the Analysis panel's settings, and the files written
+/// from the first structure after the edits.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnalysisArgs {
+    pub sites: Option<PathBuf>,
+    pub gga: bool,
+    pub rdf: Option<PathBuf>,
+    pub rdf_plot: Option<PathBuf>,
+    pub rdf_settings: RdfSettings,
+    /// Partials the plot shows; empty for the panel's choice.
+    pub rdf_pairs: Vec<(Element, Element)>,
+    pub rdf_running: bool,
+    pub wulff: Vec<SurfaceEnergy>,
+    /// The unit of `wulff`'s energies.
+    pub wulff_unit: Option<EnergyUnit>,
+    pub wulff_plot: Option<PathBuf>,
+    pub wulff_table: Option<PathBuf>,
+}
+
+impl AnalysisArgs {
+    /// The view the options are about: the shape's, the distributions' or
+    /// the sites', in that order.
+    pub fn view(&self) -> Option<crate::analysis::View> {
+        use crate::analysis::View;
+        if !self.wulff.is_empty() || self.wulff_plot.is_some() || self.wulff_table.is_some() {
+            Some(View::Wulff)
+        } else if self.rdf.is_some()
+            || self.rdf_plot.is_some()
+            || !self.rdf_pairs.is_empty()
+            || self.rdf_running
+            || self.rdf_settings != RdfSettings::default()
+        {
+            Some(View::Rdf)
+        } else if self.sites.is_some() || self.gga {
+            Some(View::Sites)
+        } else {
+            None
+        }
+    }
+
+    pub fn writes(&self) -> bool {
+        self.sites.is_some()
+            || self.rdf.is_some()
+            || self.rdf_plot.is_some()
+            || self.wulff_plot.is_some()
+            || self.wulff_table.is_some()
     }
 }
 
@@ -473,7 +542,8 @@ impl Args {
 }
 
 /// Panels `--tab` brings to the front.
-pub const TABS: [&str; 7] = ["output", "atoms", "summary", "symmetry", "map", "diffraction", "log"];
+pub const TABS: [&str; 8] =
+    ["output", "atoms", "summary", "symmetry", "map", "diffraction", "analysis", "log"];
 
 /// Names `--show` accepts.
 pub const WINDOWS: [&str; 21] = [
@@ -542,6 +612,7 @@ impl Default for Args {
             integrals: IntegrateArgs::default(),
             volume: VolumeArgs::default(),
             diffraction: DiffractionArgs::default(),
+            analysis: AnalysisArgs::default(),
             new: None,
             edit: false,
             edits: Vec::new(),
@@ -1194,6 +1265,58 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 }
                 parsed.diffraction.inputs.saed.g_max = g;
             }
+            "--sites" => parsed.analysis.sites = Some(PathBuf::from(value("--sites")?)),
+            "--gga" => parsed.analysis.gga = true,
+            "--rdf" => parsed.analysis.rdf = Some(PathBuf::from(value("--rdf")?)),
+            "--rdf-plot" => {
+                parsed.analysis.rdf_plot =
+                    Some(parse_plot_path(&value("--rdf-plot")?, "--rdf-plot")?);
+            }
+            "--rdf-max" => {
+                let r: f64 = parse_number(&value("--rdf-max")?, "--rdf-max")?;
+                if !(1.0..=50.0).contains(&r) {
+                    bail!("--rdf-max: the range must be 1 to 50 Å");
+                }
+                parsed.analysis.rdf_settings.r_max = r;
+            }
+            "--rdf-step" => {
+                let step: f64 = parse_number(&value("--rdf-step")?, "--rdf-step")?;
+                if !(0.001..=0.5).contains(&step) {
+                    bail!("--rdf-step: the step must be 0.001 to 0.5 Å");
+                }
+                parsed.analysis.rdf_settings.step = step;
+            }
+            "--rdf-sigma" => {
+                let sigma: f64 = parse_number(&value("--rdf-sigma")?, "--rdf-sigma")?;
+                if !(0.0..=1.0).contains(&sigma) {
+                    bail!("--rdf-sigma: the smoothing must be 0 to 1 Å");
+                }
+                parsed.analysis.rdf_settings.sigma = sigma;
+            }
+            "--rdf-pairs" => parsed.analysis.rdf_pairs = parse_pairs(&value("--rdf-pairs")?)?,
+            "--rdf-n" => parsed.analysis.rdf_running = true,
+            "--wulff" => {
+                let (families, unit) = parse_families(&value("--wulff")?)?;
+                parsed.analysis.wulff = families;
+                if parsed.analysis.wulff_unit.is_none() {
+                    parsed.analysis.wulff_unit = unit;
+                }
+            }
+            "--wulff-unit" => {
+                let text = value("--wulff-unit")?;
+                parsed.analysis.wulff_unit = Some(match text.to_ascii_lowercase().as_str() {
+                    "j" | "j/m2" | "j/m²" => EnergyUnit::JoulesPerSquareMetre,
+                    "ev" | "ev/a2" | "ev/å²" => EnergyUnit::ElectronVoltsPerSquareAngstrom,
+                    _ => bail!("--wulff-unit: `{text}` is not j or ev"),
+                });
+            }
+            "--wulff-plot" => {
+                parsed.analysis.wulff_plot =
+                    Some(parse_plot_path(&value("--wulff-plot")?, "--wulff-plot")?);
+            }
+            "--wulff-table" => {
+                parsed.analysis.wulff_table = Some(PathBuf::from(value("--wulff-table")?));
+            }
             "--measure" => {
                 let text = value("--measure")?;
                 let spheres: Vec<u32> = text
@@ -1329,6 +1452,40 @@ fn parse_beam(text: &str) -> Result<Source> {
         "neutron" | "neutrons" => Ok(Source::Neutron(wavelength)),
         other => bail!("--diffraction: `{other}` is not xray or neutron"),
     }
+}
+
+/// `Ti-O,O-O`: element pairs.
+fn parse_pairs(text: &str) -> Result<Vec<(Element, Element)>> {
+    text.split(',')
+        .map(|pair| {
+            let (a, b) = pair
+                .split_once(['-', '–'])
+                .with_context(|| format!("--rdf-pairs: `{pair}` is not two elements, e.g. Ti-O"))?;
+            let element = |s: &str| {
+                Element::from_symbol(s.trim())
+                    .with_context(|| format!("--rdf-pairs: `{}` is not an element", s.trim()))
+            };
+            Ok((element(a)?, element(b)?))
+        })
+        .collect()
+}
+
+/// Face families from a file, or `h,k,l,energy/h,k,l,energy…`; with the
+/// unit a file's header names.
+fn parse_families(text: &str) -> Result<(Vec<SurfaceEnergy>, Option<EnergyUnit>)> {
+    let path = std::path::Path::new(text);
+    if path.is_file() {
+        let contents = std::fs::read_to_string(path)
+            .with_context(|| format!("--wulff: reading {}", path.display()))?;
+        let (families, unit) =
+            parse_energies(&contents).with_context(|| format!("--wulff: {}", path.display()))?;
+        return Ok((families, Some(unit)));
+    }
+    let lines = text.replace('/', "\n");
+    let (families, _) = parse_energies(&lines).with_context(|| {
+        format!("--wulff: `{text}` is neither a file nor h,k,l,energy/h,k,l,energy…")
+    })?;
+    Ok((families, None))
 }
 
 /// A plot's file: .svg, .pdf or .png.
@@ -1763,6 +1920,66 @@ mod tests {
 
     fn run(args: &[&str]) -> Result<Command> {
         parse(args.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn analysis_options_parse() {
+        let Command::Run(args) = run(&[
+            "--sites",
+            "s.csv",
+            "--gga",
+            "--rdf-max",
+            "12",
+            "--rdf-sigma",
+            "0",
+            "--rdf-pairs",
+            "Ti-O,O–O",
+            "--rdf-n",
+            "--rdf-plot",
+            "r.svg",
+            "--wulff",
+            "1,0,0,1.2/1,1,1,0.9",
+            "--wulff-unit",
+            "eV",
+            "--wulff-plot",
+            "w.png",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let a = &args.analysis;
+        assert!(a.gga && a.rdf_running && a.writes());
+        assert_eq!((a.rdf_settings.r_max, a.rdf_settings.sigma), (12.0, 0.0));
+        let el = |s| Element::from_symbol(s).unwrap();
+        assert_eq!(a.rdf_pairs, [(el("Ti"), el("O")), (el("O"), el("O"))]);
+        assert_eq!(
+            a.wulff,
+            [
+                SurfaceEnergy { hkl: [1, 0, 0], energy: 1.2 },
+                SurfaceEnergy { hkl: [1, 1, 1], energy: 0.9 }
+            ]
+        );
+        assert_eq!(a.wulff_unit, Some(EnergyUnit::ElectronVoltsPerSquareAngstrom));
+        // The panel opens on the view the options are about.
+        use crate::analysis::View;
+        assert_eq!(a.view(), Some(View::Wulff));
+        let view = |args: &[&str]| match run(args).unwrap() {
+            Command::Run(args) => args.analysis.view(),
+            _ => panic!("expected Run"),
+        };
+        assert_eq!(view(&["--rdf-max", "8", "--sites", "s.csv"]), Some(View::Rdf));
+        assert_eq!(view(&["--gga"]), Some(View::Sites));
+        assert_eq!(view(&["--tab", "analysis"]), None);
+        for bad in [
+            &["--rdf-max", "0.5"][..],
+            &["--rdf-pairs", "Ti"],
+            &["--rdf-pairs", "Ti-Xq"],
+            &["--rdf-plot", "r.txt"],
+            &["--wulff", "1,0,0"],
+            &["--wulff-unit", "kcal"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

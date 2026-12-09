@@ -132,6 +132,9 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         scene.rotations.clone(),
         &args.diffraction,
     )?;
+    if args.analysis.writes() {
+        crate::analysis::write_requested(&scene, &args.analysis)?;
+    }
     // Isosurfaces are of the first structure's data, also under phases.
     let mut volume = scene.volume.clone();
     // The field the formulas made last, drawn unless another is asked for.

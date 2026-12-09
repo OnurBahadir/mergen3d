@@ -192,6 +192,52 @@ impl Canvas for PngCanvas {
         }
     }
 
+    fn polygon(&mut self, points: &[[f32; 2]], color: Color) {
+        if points.len() < 3 {
+            return;
+        }
+        let s = self.scale;
+        let points: Vec<[f32; 2]> = points.iter().map(|p| [p[0] * s, p[1] * s]).collect();
+        let (mut min, mut max) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+        for p in &points {
+            for i in 0..2 {
+                min[i] = min[i].min(p[i]);
+                max[i] = max[i].max(p[i]);
+            }
+        }
+        let Some([x0, y0, x1, y1]) = self.span(min, max) else { return };
+        // Coverage from 4 × 4 samples a pixel, inside by the even–odd rule.
+        let inside = |px: f32, py: f32| {
+            let mut odd = false;
+            let mut j = points.len() - 1;
+            for i in 0..points.len() {
+                let (a, b) = (points[i], points[j]);
+                if (a[1] > py) != (b[1] > py)
+                    && px < a[0] + (py - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+                {
+                    odd = !odd;
+                }
+                j = i;
+            }
+            odd
+        };
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let mut hits = 0u32;
+                for sy in 0..4 {
+                    for sx in 0..4 {
+                        let px = x as f32 + (sx as f32 + 0.5) / 4.0;
+                        let py = y as f32 + (sy as f32 + 0.5) / 4.0;
+                        hits += u32::from(inside(px, py));
+                    }
+                }
+                if hits > 0 {
+                    self.blend(x, y, color, hits as f32 / 16.0);
+                }
+            }
+        }
+    }
+
     fn text(&mut self, anchor: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color) {
         if text.is_empty() {
             return;
@@ -265,6 +311,17 @@ mod tests {
         assert!((140..160).any(|x| (10..30).any(|y| dark(x, y))), "the text is drawn");
         let bytes = canvas.finish().unwrap();
         assert_eq!(&bytes[1..4], b"PNG");
+    }
+
+    #[test]
+    fn polygons_fill_their_inside() {
+        let mut canvas = PngCanvas::new([40.0, 40.0], 1.0).unwrap();
+        canvas.polygon(&[[10.0, 10.0], [30.0, 10.0], [10.0, 30.0]], [0, 0, 0, 255]);
+        let ink = |x: usize, y: usize| 1.0 - canvas.pixels[y * canvas.width + x][0];
+        assert!(ink(12, 12) > 0.99);
+        assert!(ink(28, 28) < 0.01, "beyond the hypotenuse");
+        // Pixel 19 straddles the hypotenuse x + y = 40 at row 20.
+        assert!((ink(19, 20) - 0.5).abs() < 0.2);
     }
 
     #[test]

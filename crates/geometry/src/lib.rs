@@ -20,7 +20,7 @@ pub use hbond::{HydrogenBondCriteria, hydrogen_bonds, is_donor_or_acceptor};
 pub use hull::{Hull, HullTriangle, convex_hull};
 pub use isosurface::{CaseTable, IsoMesh, case_table, cells_in_box, isosurface};
 pub use plane::{box_plane, d_spacing, fractional_normal, lattice_plane, plane_normal};
-pub use polyhedron::Polyhedron;
+pub use polyhedron::{Polyhedron, effective_coordination};
 pub use slice::{
     ContourSegment, FractionalPlane, SliceFrame, contour_segments, in_plane_direction,
 };

@@ -524,6 +524,7 @@ pub fn powder_plot(
         y: [TICK_ROW[0] - 3.0, 118.0],
         equal_aspect: false,
         y_ticks: true,
+        axes: true,
         layers,
     }
 }
@@ -607,6 +608,7 @@ pub fn saed_plot(
         y: [-half, half],
         equal_aspect: true,
         y_ticks: true,
+        axes: true,
         layers,
     }
 }

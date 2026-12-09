@@ -56,6 +56,35 @@ impl Polyhedron {
         Some(sum / self.coordination() as f64)
     }
 
+    /// Robinson et al.'s (1971) bond angle variance σ² in degrees²:
+    /// Σ (θᵢ − θ₀)² / (m − 1) over the angles the polyhedron's edges subtend
+    /// at the center, for tetrahedra (all 6, θ₀ = 109.47°) and octahedra (the
+    /// 12 cis angles, the smallest of the 15, θ₀ = 90°); 0 when regular.
+    pub fn bond_angle_variance(&self) -> Option<f64> {
+        let ideal = match self.coordination() {
+            4 if !self.hull.flat => (-1.0f64 / 3.0).acos().to_degrees(),
+            6 if !self.hull.flat => 90.0,
+            _ => return None,
+        };
+        let mut angles = Vec::with_capacity(15);
+        for (i, a) in self.ligands.iter().enumerate() {
+            for b in &self.ligands[i + 1..] {
+                angles.push(a.angle_between(*b).to_degrees());
+            }
+        }
+        angles.sort_by(f64::total_cmp);
+        let edges = if self.coordination() == 4 { 6 } else { 12 };
+        let sum: f64 = angles[..edges].iter().map(|t| (t - ideal).powi(2)).sum();
+        Some(sum / (edges - 1) as f64)
+    }
+
+    /// Hoppe's (1979) effective coordination number and weighted mean bond
+    /// length; see [`effective_coordination`].
+    pub fn effective_coordination(&self) -> Option<(f64, f64)> {
+        let lengths: Vec<f64> = self.ligands.iter().map(|l| l.length()).collect();
+        effective_coordination(&lengths)
+    }
+
     /// A name for the shape by coordination number.
     pub fn shape_name(&self) -> &'static str {
         match (self.coordination(), self.hull.flat) {
@@ -69,6 +98,19 @@ impl Polyhedron {
             _ => "polyhedron",
         }
     }
+}
+
+/// Hoppe's (1979) effective coordination number ECoN = Σ exp(1 − (lᵢ/l_av)⁶)
+/// and the weighted mean bond length l_av = Σ lᵢ wᵢ / Σ wᵢ with
+/// wᵢ = exp(1 − (lᵢ/l_min)⁶), as `(ECoN, l_av)`: long bonds count for less
+/// than one. `None` without bonds.
+pub fn effective_coordination(lengths: &[f64]) -> Option<(f64, f64)> {
+    let shortest = lengths.iter().copied().filter(|l| *l > 0.0).reduce(f64::min)?;
+    let weight = |l: f64, to: f64| (1.0 - (l / to).powi(6)).exp();
+    let total: f64 = lengths.iter().map(|&l| weight(l, shortest)).sum();
+    let mean = lengths.iter().map(|&l| l * weight(l, shortest)).sum::<f64>() / total;
+    let econ = lengths.iter().map(|&l| weight(l, mean)).sum();
+    Some((econ, mean))
 }
 
 #[cfg(test)]
@@ -89,6 +131,29 @@ mod tests {
         assert!((p.mean_bond_length() - 1.95).abs() < 1e-12);
         assert!(p.distortion_index().abs() < 1e-12);
         assert!((p.quadratic_elongation().unwrap() - 1.0).abs() < 1e-12);
+        assert!(p.bond_angle_variance().unwrap().abs() < 1e-12);
+        let (econ, mean) = p.effective_coordination().unwrap();
+        assert!((econ - 6.0).abs() < 1e-12 && (mean - 1.95).abs() < 1e-12);
+    }
+
+    #[test]
+    fn sheared_octahedra_have_angle_variance() {
+        // Tilting one axis by 10° opens two cis angles to 100° and closes
+        // two to 80°: σ² = 4 · 10² / 11.
+        let t = 10f64.to_radians();
+        let z = DVec3::new(t.sin(), 0.0, t.cos()) * 2.0;
+        let ligands = vec![2.0 * DVec3::X, -2.0 * DVec3::X, 2.0 * DVec3::Y, -2.0 * DVec3::Y, z, -z];
+        let p = Polyhedron::new(ligands).unwrap();
+        assert!((p.bond_angle_variance().unwrap() - 400.0 / 11.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn long_bonds_count_for_less_than_one() {
+        // A Jahn–Teller octahedron, four bonds at 1.95 Å and two at 2.40 Å.
+        let (econ, mean) = effective_coordination(&[1.95, 1.95, 1.95, 1.95, 2.4, 2.4]).unwrap();
+        assert!(econ > 4.0 && econ < 5.0, "{econ}");
+        assert!(mean > 1.95 && mean < 2.1, "{mean}");
+        assert_eq!(effective_coordination(&[]), None);
     }
 
     #[test]
@@ -107,6 +172,7 @@ mod tests {
         let p = Polyhedron::new(ligands).unwrap();
         assert_eq!(p.shape_name(), "tetrahedron");
         assert!((p.quadratic_elongation().unwrap() - 1.0).abs() < 1e-12);
+        assert!(p.bond_angle_variance().unwrap().abs() < 1e-9);
     }
 
     #[test]

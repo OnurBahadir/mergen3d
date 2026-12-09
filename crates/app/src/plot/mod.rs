@@ -29,6 +29,8 @@ pub trait Canvas {
     fn line(&mut self, points: &[[f32; 2]], width: f32, color: Color);
     fn fill_rect(&mut self, min: [f32; 2], max: [f32; 2], color: Color);
     fn disc(&mut self, center: [f32; 2], radius: f32, color: Color);
+    /// Fills a simple polygon (convex ones on screen).
+    fn polygon(&mut self, points: &[[f32; 2]], color: Color);
     /// `anchor` sits at `align` of the text's box (x, y).
     fn text(&mut self, anchor: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color);
     /// Width of `text` at `size` points.
@@ -55,6 +57,9 @@ pub enum Mark {
     /// Text centered a few points above data positions; one that would
     /// overlap an earlier label is left out, so put the important first.
     Labels { labels: Vec<([f64; 2], String)>, above: f32 },
+    /// A filled convex polygon, outlined with a width and color if given.
+    /// Without points it is only a legend entry, a filled square.
+    Polygon { points: Vec<[f64; 2]>, outline: Option<(f32, Color)> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +80,9 @@ pub struct Style {
     /// Points.
     pub tick_size: f32,
     pub label_size: f32,
+    /// Behind the legend, and its outline.
+    pub legend_fill: Color,
+    pub legend_edge: Color,
 }
 
 impl Style {
@@ -86,6 +94,8 @@ impl Style {
         text: [20, 20, 20, 255],
         tick_size: 9.0,
         label_size: 10.0,
+        legend_fill: [255, 255, 255, 255],
+        legend_edge: [200, 200, 200, 255],
     };
 }
 
@@ -101,6 +111,9 @@ pub struct Plot {
     pub equal_aspect: bool,
     /// Tick labels on the y axis.
     pub y_ticks: bool,
+    /// Frame, ticks and axis titles; without them the data fill the canvas
+    /// (drawings such as crystal shapes).
+    pub axes: bool,
     pub layers: Vec<Layer>,
 }
 
@@ -150,6 +163,10 @@ pub fn draw(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, size: [f32; 2])
         draw_mark(&layer.mark, layer.color, &frame, style, canvas, &mut taken);
     }
     canvas.unclip();
+    if !plot.axes {
+        legend(plot, style, canvas, &frame);
+        return frame;
+    }
 
     // Frame and ticks over the data.
     let rect =
@@ -186,15 +203,17 @@ pub fn draw(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, size: [f32; 2])
 fn layout(plot: &Plot, style: &Style, canvas: &dyn Canvas, size: [f32; 2]) -> Frame {
     let ts = style.tick_size;
     let mut left = 12.0;
-    if plot.y_ticks {
+    if plot.axes && plot.y_ticks {
         // The widest label of a first guess at the ticks.
         let guess = axis::ticks(plot.y, f64::from(size[1]) / 60.0);
         let widest = guess.iter().map(|(_, t)| canvas.text_width(t, ts)).fold(0.0, f32::max);
         left += widest + 6.0;
     }
-    let top = 10.0 + 1.4 * style.label_size;
-    let bottom = 14.0 + 1.3 * ts + 1.4 * style.label_size;
-    let right = 14.0;
+    let (top, bottom, right) = if plot.axes {
+        (10.0 + 1.4 * style.label_size, 14.0 + 1.3 * ts + 1.4 * style.label_size, 14.0)
+    } else {
+        (12.0, 12.0, 12.0)
+    };
     let mut min = [left, top];
     let mut max = [(size[0] - right).max(left + 10.0), (size[1] - bottom).max(top + 10.0)];
     let (mut x, mut y) = (plot.x, plot.y);
@@ -286,6 +305,18 @@ fn draw_mark(
                 canvas.text([x, bottom], [Align::Center, Align::Max], text, size, color);
             }
         }
+        Mark::Polygon { points, outline } => {
+            if points.len() < 3 {
+                return;
+            }
+            let corners: Vec<[f32; 2]> = points.iter().map(|&p| frame.to_canvas(p)).collect();
+            canvas.polygon(&corners, color);
+            if let Some((width, stroke)) = outline {
+                let mut ring = corners;
+                ring.push(ring[0]);
+                canvas.line(&ring, *width, *stroke);
+            }
+        }
     }
 }
 
@@ -324,6 +355,15 @@ fn thin_line(points: &[[f64; 2]], frame: &Frame) -> Vec<[f32; 2]> {
     out
 }
 
+/// Space between the legend and the data area's edges, and inside its box.
+const LEGEND_MARGIN: f32 = 6.0;
+const LEGEND_PAD: f32 = 6.0;
+/// Between legend columns.
+const LEGEND_GAP: f32 = 12.0;
+
+/// The legend in a box at the top right, or the top left when fewer
+/// data run under it there; entries that do not fit in one column of the
+/// data area's height continue in more.
 fn legend(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, frame: &Frame) {
     let entries: Vec<&Layer> = plot.layers.iter().filter(|l| !l.name.is_empty()).collect();
     if entries.is_empty() {
@@ -332,13 +372,99 @@ fn legend(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, frame: &Frame) {
     let size = style.tick_size;
     let row = 1.5 * size;
     let widest = entries.iter().map(|l| canvas.text_width(&l.name, size)).fold(0.0, f32::max);
-    let x = frame.max[0] - widest - 28.0;
-    let mut y = frame.min[1] + 8.0 + 0.5 * row;
-    for layer in entries {
-        canvas.line(&[[x, y], [x + 16.0, y]], 2.0, layer.color);
+    // Key 16, a gap of 6, the text.
+    let column = widest + 22.0;
+    let room = frame.max[1] - frame.min[1] - 2.0 * (LEGEND_MARGIN + LEGEND_PAD);
+    let rows = ((room / row).floor().max(1.0) as usize).min(entries.len());
+    let columns = entries.len().div_ceil(rows);
+    let rows = entries.len().div_ceil(columns);
+    let w = columns as f32 * column + (columns - 1) as f32 * LEGEND_GAP + 2.0 * LEGEND_PAD;
+    let h = rows as f32 * row + 2.0 * LEGEND_PAD;
+    let top = frame.min[1] + LEGEND_MARGIN;
+    let right = [frame.max[0] - LEGEND_MARGIN - w, top];
+    let left = [frame.min[0] + LEGEND_MARGIN, top];
+    let under = |min: [f32; 2]| crowding(plot, frame, min, [min[0] + w, min[1] + h]);
+    let min = if under(left) < under(right) { left } else { right };
+    let max = [min[0] + w, min[1] + h];
+
+    canvas.fill_rect(min, max, style.legend_fill);
+    let ring = [[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]], min];
+    canvas.line(&ring, 1.0, style.legend_edge);
+    for (i, layer) in entries.iter().enumerate() {
+        let x = min[0] + LEGEND_PAD + (i / rows) as f32 * (column + LEGEND_GAP);
+        let y = min[1] + LEGEND_PAD + ((i % rows) as f32 + 0.5) * row;
+        if matches!(layer.mark, Mark::Polygon { .. }) {
+            canvas.fill_rect([x + 3.0, y - 5.0], [x + 13.0, y + 5.0], layer.color);
+        } else {
+            canvas.line(&[[x, y], [x + 16.0, y]], 2.0, layer.color);
+        }
         canvas.text([x + 22.0, y], [Align::Min, Align::Center], &layer.name, size, style.text);
-        y += row;
     }
+}
+
+/// How many pieces of data (line segments, sticks, discs, labels,
+/// polygon edges) the rectangle `min`..`max` in canvas points covers.
+fn crowding(plot: &Plot, frame: &Frame, min: [f32; 2], max: [f32; 2]) -> usize {
+    let inside = |p: [f32; 2], r: f32| {
+        p[0] >= min[0] - r && p[0] <= max[0] + r && p[1] >= min[1] - r && p[1] <= max[1] + r
+    };
+    let mut count = 0;
+    for layer in &plot.layers {
+        match &layer.mark {
+            Mark::Line { points, .. } => {
+                let points = thin_line(points, frame);
+                count += points.windows(2).filter(|s| crosses(s[0], s[1], min, max)).count();
+            }
+            Mark::Sticks { sticks, .. } => {
+                count += sticks
+                    .iter()
+                    .filter(|&&[x, a, b]| {
+                        crosses(frame.to_canvas([x, a]), frame.to_canvas([x, b]), min, max)
+                    })
+                    .count();
+            }
+            Mark::Discs { discs } => {
+                count += discs.iter().filter(|&&(p, r)| inside(frame.to_canvas(p), r)).count();
+            }
+            Mark::Labels { labels, .. } => {
+                count += labels.iter().filter(|(p, _)| inside(frame.to_canvas(*p), 0.0)).count();
+            }
+            Mark::Polygon { points, .. } => {
+                let corners: Vec<[f32; 2]> = points.iter().map(|&p| frame.to_canvas(p)).collect();
+                count += (0..corners.len())
+                    .filter(|&i| crosses(corners[i], corners[(i + 1) % corners.len()], min, max))
+                    .count();
+            }
+        }
+    }
+    count
+}
+
+/// Whether the segment `a`..`b` meets the rectangle `min`..`max`
+/// (Liang–Barsky clipping).
+fn crosses(a: [f32; 2], b: [f32; 2], min: [f32; 2], max: [f32; 2]) -> bool {
+    let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
+    for k in 0..2 {
+        let d = b[k] - a[k];
+        for (p, q) in [(-d, a[k] - min[k]), (d, max[k] - a[k])] {
+            if p == 0.0 {
+                if q < 0.0 {
+                    return false;
+                }
+            } else {
+                let t = q / p;
+                if p < 0.0 {
+                    t0 = t0.max(t);
+                } else {
+                    t1 = t1.min(t);
+                }
+                if t0 > t1 {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 /// File formats a plot can be written to.
@@ -363,6 +489,8 @@ impl PlotFormat {
 
 /// Points of a written plot, and PNG pixels per point.
 pub const FILE_SIZE: [f32; 2] = [640.0, 400.0];
+/// Points of a written drawing such as a crystal shape.
+pub const SQUARE_FILE_SIZE: [f32; 2] = [520.0, 480.0];
 pub const PNG_SCALE: f32 = 3.0;
 
 /// The plot as the bytes of an SVG, PDF or PNG file.
@@ -389,9 +517,111 @@ pub fn file_bytes(plot: &Plot, format: PlotFormat, size: [f32; 2]) -> Result<Vec
 
 /// Writes the plot to `path`, its format from the extension.
 pub fn write(plot: &Plot, path: &Path) -> Result<()> {
+    write_sized(plot, path, FILE_SIZE)
+}
+
+/// Writes the plot to `path` on `size` points.
+pub fn write_sized(plot: &Plot, path: &Path, size: [f32; 2]) -> Result<()> {
     let Some(format) = PlotFormat::from_path(path) else {
         bail!("{}: plots are written as .svg, .pdf or .png", path.display());
     };
-    let bytes = file_bytes(plot, format, FILE_SIZE)?;
+    let bytes = file_bytes(plot, format, size)?;
     std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Keeps the texts drawn, with their anchors.
+    #[derive(Default)]
+    struct Texts(Vec<([f32; 2], String)>);
+
+    impl Canvas for Texts {
+        fn line(&mut self, _: &[[f32; 2]], _: f32, _: Color) {}
+        fn fill_rect(&mut self, _: [f32; 2], _: [f32; 2], _: Color) {}
+        fn disc(&mut self, _: [f32; 2], _: f32, _: Color) {}
+        fn polygon(&mut self, _: &[[f32; 2]], _: Color) {}
+        fn text(&mut self, anchor: [f32; 2], _: [Align; 2], text: &str, _: f32, _: Color) {
+            self.0.push((anchor, text.to_owned()));
+        }
+        fn text_width(&self, text: &str, size: f32) -> f32 {
+            mono_width(text, size)
+        }
+        fn clip(&mut self, _: [f32; 2], _: [f32; 2]) {}
+        fn unclip(&mut self) {}
+    }
+
+    fn lines(count: usize, rising: bool) -> Plot {
+        let layers = (0..count)
+            .map(|i| {
+                let lift = i as f64 * 0.01;
+                let points = (0..=100)
+                    .map(|k| {
+                        let x = f64::from(k) / 100.0;
+                        [x, if rising { x - lift } else { 1.0 - x - lift }]
+                    })
+                    .collect();
+                Layer {
+                    mark: Mark::Line { points, width: 1.0 },
+                    color: [0, 0, 0, 255],
+                    name: format!("curve {i}"),
+                }
+            })
+            .collect();
+        Plot {
+            x_label: "x".into(),
+            y_label: "y".into(),
+            x: [0.0, 1.0],
+            y: [0.0, 1.0],
+            equal_aspect: false,
+            y_ticks: true,
+            axes: true,
+            layers,
+        }
+    }
+
+    /// Anchors of the legend's texts, and the data area.
+    fn legend_of(plot: &Plot, size: [f32; 2]) -> (Vec<[f32; 2]>, Frame) {
+        let mut canvas = Texts::default();
+        let frame = draw(plot, &Style::PAPER, &mut canvas, size);
+        let anchors = canvas
+            .0
+            .iter()
+            .filter(|(_, text)| text.starts_with("curve"))
+            .map(|(anchor, _)| *anchor)
+            .collect();
+        (anchors, frame)
+    }
+
+    #[test]
+    fn the_legend_goes_where_fewer_data_run() {
+        let size = [400.0, 300.0];
+        let middle = |frame: &Frame| 0.5 * (frame.min[0] + frame.max[0]);
+        // Falling curves leave the top right free, rising ones the top left.
+        let (falling, frame) = legend_of(&lines(3, false), size);
+        assert!(falling.iter().all(|a| a[0] > middle(&frame)), "{falling:?}");
+        let (rising, frame) = legend_of(&lines(3, true), size);
+        assert!(rising.iter().all(|a| a[0] < middle(&frame)), "{rising:?}");
+    }
+
+    #[test]
+    fn a_long_legend_continues_in_columns_inside_the_data_area() {
+        let (anchors, frame) = legend_of(&lines(12, false), [500.0, 140.0]);
+        assert_eq!(anchors.len(), 12);
+        assert!(anchors.iter().all(|a| a[1] > frame.min[1] && a[1] < frame.max[1]), "{anchors:?}");
+        let mut columns: Vec<i32> = anchors.iter().map(|a| a[0].round() as i32).collect();
+        columns.dedup();
+        assert!(columns.len() > 1, "{anchors:?}");
+    }
+
+    #[test]
+    fn segments_meet_rectangles_they_cross() {
+        let (min, max) = ([0.0, 0.0], [10.0, 10.0]);
+        assert!(crosses([-5.0, 5.0], [15.0, 5.0], min, max));
+        assert!(crosses([2.0, 2.0], [3.0, 3.0], min, max));
+        assert!(!crosses([-5.0, -1.0], [15.0, -1.0], min, max));
+        assert!(!crosses([11.0, 0.0], [20.0, 10.0], min, max));
+        assert!(crosses([5.0, -5.0], [5.0, 15.0], min, max));
+    }
 }

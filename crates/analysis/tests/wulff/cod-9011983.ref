@@ -1,0 +1,12 @@
+# pymatgen 2026.10.24: WulffShape(lattice, millers, energies), default symprec
+volume 0.011753643152516455
+area 0.2675701421382913
+weighted_energy 0.1317820036860654
+shape_factor 5.175940976657632
+anisotropy 0.02960372446400325
+effective_radius 0.1410461698573682
+vertices 80
+family 1 1 0 0.824675427371753
+family 1 0 0 0.17244877664995337
+family 2 1 1 0.00287579597829355
+family 3 1 0 0.0
