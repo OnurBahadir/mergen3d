@@ -28,13 +28,15 @@ USAGE:
 ARGS:
     <FILE>                Structure file to open (CIF, POSCAR/CHGCAR/LOCPOT/ELFCAR, XYZ/extXYZ,
                           PDB, MOL/SDF, XSF, cube, optionally .gz/.xz/.bz2/.zst); without it the
-                          demo supercell is shown.
+                          window starts empty.
                           Further files open in tabs of their own; options apply to the first
 
 OPTIONS:
+    --demo                Start with the generated SrTiO3 demo supercell (5 atoms per cell)
+                          instead of an empty window
     --supercell <N|AxBxC> N x N x N cells, or A x B x C cells along a, b and c: a supercell
-                          of the opened structure, or without a file the size of the SrTiO3
-                          demo (5 atoms per cell) [default: 12]
+                          of the opened structure, or without a file the demo at this size
+                          (implies --demo) [default: 12]
     --size <WxH>          Initial window size in logical pixels [default: 1600x900]
     --no-vsync            Present without waiting for vertical sync
     --benchmark <FRAMES>  Render FRAMES frames with a turning camera, print timings, exit
@@ -256,13 +258,15 @@ pub const MAX_SUPERCELL: u32 = 120;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Args {
-    /// A structure file to open instead of the demo.
+    /// A structure file to open.
     pub open: Option<PathBuf>,
     /// Further files, each opened in a tab of its own (the first stays
     /// shown).
     pub more: Vec<PathBuf>,
     /// Demo unit cells along a, b and c.
     pub supercell: Cells,
+    /// Start with the demo supercell instead of an empty window.
+    pub demo: bool,
     pub window_size: (u32, u32),
     pub vsync: bool,
     pub benchmark_frames: Option<u32>,
@@ -576,6 +580,7 @@ impl Default for Args {
             open: None,
             more: Vec::new(),
             supercell: [12; 3],
+            demo: false,
             window_size: (1600, 900),
             vsync: true,
             benchmark_frames: None,
@@ -719,14 +724,17 @@ pub enum Command {
 
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut parsed = Args::default();
+    let mut supercell_given = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
         match arg.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
+            "--demo" => parsed.demo = true,
             "--supercell" => {
                 parsed.supercell = parse_cells(&value("--supercell")?)?;
                 parsed.edits.push(EditArg::Supercell(parsed.supercell));
+                supercell_given = true;
             }
             "--size" => parsed.window_size = parse_size(&value("--size")?)?,
             "--no-vsync" => parsed.vsync = false,
@@ -1357,6 +1365,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
     {
         bail!("--screenshot is only used together with --benchmark or --offscreen");
     }
+    let structure_given = parsed.open.is_some() || parsed.new.is_some();
+    if parsed.demo && structure_given {
+        bail!("--demo is not used together with a file or --new");
+    }
+    // Without a file, --supercell sizes the demo, so it shows it.
+    parsed.demo |= supercell_given && !structure_given;
     if parsed.window_shot.is_some()
         && (parsed.benchmark_frames.is_none() || parsed.offscreen.is_some())
     {
@@ -2516,6 +2530,21 @@ mod tests {
         assert!(parse_cells("2x0x3").is_err());
         assert!(parse_cells("2x4x121").is_err());
         assert!(parse_cells("ax4x3").is_err());
+    }
+
+    #[test]
+    fn the_window_starts_empty_unless_the_demo_is_asked_for() {
+        let demo = |words: &[&str]| match run(words).unwrap() {
+            Command::Run(args) => args.demo,
+            Command::Help => panic!(),
+        };
+        assert!(!demo(&[]));
+        assert!(demo(&["--demo"]));
+        assert!(demo(&["--supercell", "4"]));
+        assert!(!demo(&["a.cif", "--supercell", "2"]));
+        assert!(!demo(&["--new", "crystal", "--supercell", "2"]));
+        assert!(run(&["a.cif", "--demo"]).is_err());
+        assert!(run(&["--new", "molecule", "--demo"]).is_err());
     }
 
     #[test]

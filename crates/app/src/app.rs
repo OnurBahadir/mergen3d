@@ -417,13 +417,14 @@ impl Running {
                     startup_project = Some((opened.rest, path.clone()));
                     (vec![opened.first], None)
                 }
-                Err(error) => (vec![Scene::demo(args.supercell)], Some(error)),
+                Err(error) => (vec![Scene::blank()], Some(error)),
             },
             Some(path) => match Scene::open_all(path) {
                 Ok(scenes) => (scenes, None),
-                Err(error) => (vec![Scene::demo(args.supercell)], Some(error)),
+                Err(error) => (vec![Scene::blank()], Some(error)),
             },
-            None => (vec![Scene::demo(args.supercell)], None),
+            None if args.demo => (vec![Scene::demo(args.supercell)], None),
+            None => (vec![Scene::blank()], None),
         };
         // More structures of the file open in tabs after the first.
         let later = scenes.split_off(1);
@@ -607,9 +608,12 @@ impl Running {
 
     /// The window title: the project, else the structure.
     fn update_title(&self) {
-        let name =
-            self.ui.project_path.as_deref().map_or_else(|| self.scene.info.name.clone(), file_name);
-        self.window.set_title(&format!("{name} — MERGEN3D"));
+        let title = match self.ui.project_path.as_deref() {
+            Some(path) => format!("{} — MERGEN3D", file_name(path)),
+            None if self.scene.info.blank => "MERGEN3D".to_owned(),
+            None => format!("{} — MERGEN3D", self.scene.info.name),
+        };
+        self.window.set_title(&title);
     }
 
     /// Forgets the selection, hidden atoms and hover (sphere indices are
@@ -730,7 +734,8 @@ impl Running {
             JobResult::Opened(Ok(scenes)) => {
                 let count = scenes.len();
                 let atoms: usize = scenes.iter().map(Scene::atom_count).sum();
-                let first = self.active + 1;
+                // The empty start gives its tab to the first structure.
+                let first = if self.scene.info.blank { self.active } else { self.active + 1 };
                 for scene in scenes {
                     self.open_document(scene);
                 }
@@ -2159,6 +2164,16 @@ impl Running {
     /// state; the new tab starts with its view settings.
     fn open_document(&mut self, scene: Scene) {
         self.cancel_preview();
+        // The empty start gives its tab to the first structure.
+        if self.scene.info.blank {
+            self.scene = scene;
+            self.overlay = None;
+            self.history.clear();
+            self.ui.phases.clear();
+            self.ui.first_phase_visible = true;
+            self.show_scene();
+            return;
+        }
         let shown = Document {
             scene: std::mem::replace(&mut self.scene, scene),
             overlay: self.overlay.take(),

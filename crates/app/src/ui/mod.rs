@@ -1910,8 +1910,9 @@ fn utilities_items(ui: &mut Ui, state: &mut UiState) {
     {
         state.actions.push(Action::ShowAnalysis(crate::analysis::View::Wulff));
     }
-    ui.add_enabled(false, Button::new("Symmetry..."))
-        .on_disabled_hover_text("The symmetry panel with its tolerances arrives in Phase 6c");
+    ui.add_enabled(false, Button::new("Symmetry...")).on_disabled_hover_text(
+        "The symmetry panel with its tolerances is planned for a later phase",
+    );
 }
 
 /// Placeholder for the command palette (Phase 10).

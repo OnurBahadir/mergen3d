@@ -100,7 +100,7 @@ pub fn save_png(path: &Path, pixels: &[u8], (width, height): (u32, u32)) -> Resu
         .with_context(|| format!("could not write {}", path.display()))
 }
 
-/// Renders the scene (the file given, else the demo) into an offscreen
+/// Renders the scene (the file given, a new one or the demo) into an offscreen
 /// target and reports GPU throughput.
 pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     let ctx = pollster::block_on(GpuContext::headless())?;
@@ -113,7 +113,8 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         None if args.new.is_some() => {
             Scene::created(crate::command::empty_structure(args.new == Some(true)))
         }
-        None => Scene::demo(args.supercell),
+        None if args.demo => Scene::demo(args.supercell),
+        None => Scene::blank(),
     };
     if let Some(range) = args.boundary {
         crate::app::apply_boundary(&mut scene, range);

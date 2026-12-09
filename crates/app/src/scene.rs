@@ -188,6 +188,9 @@ pub struct SceneInfo {
     pub demo_supercell: Option<Cells>,
     /// Space group, Wyckoff positions and operations.
     pub symmetry: SymmetryInfo,
+    /// The empty start, before any structure: the first one opened or made
+    /// takes its tab.
+    pub blank: bool,
 }
 
 #[derive(Debug)]
@@ -369,6 +372,7 @@ fn scene_info(
             declared_text(structure),
             magnetic_group(structure),
         ),
+        blank: false,
     }
 }
 
@@ -597,6 +601,7 @@ impl Scene {
                 declared_text(&parent),
                 magnetic_group(&parent),
             ),
+            blank: false,
         };
         Self::new(info, structure, None, Vec::new())
     }
@@ -604,6 +609,17 @@ impl Scene {
     /// A scene without atoms, standing in while a real one is moved.
     pub fn empty() -> Self {
         Self::new(SceneInfo::default(), Structure::molecule(""), None, Vec::new())
+    }
+
+    /// What the window shows before any structure is open.
+    pub fn blank() -> Self {
+        let info = SceneInfo {
+            name: "No structure".into(),
+            tooltip: "Open a file (Ctrl+O) or make a new structure (Ctrl+N)".into(),
+            blank: true,
+            ..SceneInfo::default()
+        };
+        Self::new(info, Structure::molecule(""), None, Vec::new())
     }
 
     /// Reads a structure file; of several structures in one file, the first.
@@ -652,7 +668,7 @@ impl Scene {
                 format!("the file holds {total} structures; the first {kept} open")
             } else {
                 format!(
-                    "the file holds {total} frames; showing the first (trajectories arrive in Phase 8)"
+                    "the file holds {total} frames; showing the first (trajectories arrive in Phase 7)"
                 )
             });
         }

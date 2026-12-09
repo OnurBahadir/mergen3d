@@ -1,7 +1,21 @@
 # Changelog
 
-Each release closes a development phase of [PLAN.md](PLAN.md) (in Turkish). Measurements are
-from the reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
+Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
+reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
+
+## Unreleased — Empty start
+
+- The window starts empty, with a "No structure" tab and a note in the 3D view (Ctrl+O
+  opens a file, Ctrl+N makes a new structure); the first file opened or structure made
+  takes that tab. A file that fails to open at start leaves the empty window rather than
+  the demo.
+- The SrTiO3 demo supercell opens with the new `--demo`, with `--supercell` without a file,
+  or with *Show demo* in the left panel; the same goes for `--offscreen` without a file.
+- PLAN.md is in English and follows the new phase order: time series next (Phase 7), then
+  DFT and quantum-chemistry outputs (Phase 8), the path tracer (Phase 9), a release with
+  ready-made binaries and v1.0 (Phase 10). The message for multi-frame files and the
+  Symmetry menu item's tooltip were brought in line.
+- 490 tests (1 more: when the window starts empty and when it shows the demo).
 
 ## Unreleased — Phase 6b: structure analysis and crystal shapes
 

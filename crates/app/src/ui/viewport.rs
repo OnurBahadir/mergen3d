@@ -128,6 +128,9 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     if state.show_rulers {
         draw_rulers(&painter, outer, view, &state.camera);
     }
+    if state.info.blank {
+        draw_start_hint(&painter, view);
+    }
     draw_readouts(&painter, view, state);
     draw_compass(&painter, view, &state.camera, &state.axes);
     edit::draw(&painter, ui, state, view);
@@ -276,6 +279,15 @@ fn draw_rulers(painter: &Painter, outer: Rect, view: Rect, camera: &OrbitCamera)
 }
 
 /// Text readouts in the corners of the view.
+/// The empty start's note in the middle of the view: how to begin.
+fn draw_start_hint(painter: &Painter, view: Rect) {
+    let center = view.center();
+    let title = egui::FontId::proportional(15.0);
+    painter.text(center - vec2(0.0, 12.0), Align2::CENTER_CENTER, "No structure open", title, TEXT);
+    let hint = "Ctrl+O opens a file  ·  Ctrl+N makes a new structure";
+    painter.text(center + vec2(0.0, 12.0), Align2::CENTER_CENTER, hint, mono(11.0), TEXT_MUTED);
+}
+
 fn draw_readouts(painter: &Painter, view: Rect, state: &UiState) {
     let projection = match state.camera.projection {
         Projection::Perspective => "Perspective",

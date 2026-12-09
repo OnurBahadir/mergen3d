@@ -6,9 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 6 (analysis) is under way: diffraction (6a) and structure analysis with
-> crystal shapes (6b) are done; Bader charges and a symmetry panel (6c) come next. Latest
-> release: v0.2.** MERGEN3D
+> **Status: Phase 6 (analysis): diffraction (6a) and structure analysis with crystal shapes
+> (6b) are done; Bader charges and a symmetry panel (6c) are set aside for now. Next:
+> trajectories and vibrations (Phase 7). Latest release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube
 > and XSF files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
@@ -38,8 +38,9 @@ morphologies. Written in Rust on wgpu and egui.
 > state and polyhedron distortion, plots partial and total radial distributions, and draws
 > the Wulff shape of a crystal from the surface energies of its faces. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
-> it shows a generated SrTiO3 supercell. See [PLAN.md](PLAN.md) for the roadmap (in Turkish)
-> and [CHANGELOG.md](CHANGELOG.md) for what each release brought.
+> the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
+> [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
+> [CHANGELOG.md](CHANGELOG.md) for what each release brought.
 
 ![MERGEN3D window: a SrTiO3 supercell with the Ti atoms selected and labelled](docs/images/window.png)
 
@@ -53,14 +54,18 @@ their tooltips name the phase that brings them.
 Requires Rust 1.100+ and a GPU with Vulkan, DirectX 12 or Metal.
 
 ```sh
-cargo run --release -p mergen3d                    # 12x12x12 demo (8,640 atoms)
-cargo run --release -p mergen3d -- --supercell 59  # 1,026,895 atoms
-cargo run --release -p mergen3d -- --supercell 2x4x3  # 2 x 4 x 3 cells along a, b, c
+cargo run --release -p mergen3d                    # an empty window: Ctrl+O opens a file
 cargo run --release -p mergen3d -- quartz.cif      # open a file
+cargo run --release -p mergen3d -- --demo          # 12x12x12 SrTiO3 demo (8,640 atoms)
+cargo run --release -p mergen3d -- --supercell 59  # the demo with 1,026,895 atoms
+cargo run --release -p mergen3d -- --supercell 2x4x3  # 2 x 4 x 3 cells along a, b, c
 ```
 
-The **Demo supercell** section of the left panel rebuilds the demo with its own count along
-each axis; tick **a = b = c** to change all three together.
+The window starts with an empty "No structure" tab; the first file opened (Ctrl+O) or
+structure made (Ctrl+N) takes its place. The demo is a generated SrTiO3 supercell for
+benchmarks and tests: `--demo` opens it, and so does `--supercell` without a file. The
+**Demo supercell** section of the left panel shows it (*Show demo*) or rebuilds it with its
+own count along each axis; tick **a = b = c** to change all three together.
 
 `mergen3d --help` lists every option. Among them: `--lighting realistic|classic|stylized`,
 `--style ball|space|wire|stick`, `--boundary -1:2`, `--colors jmol|rasmol`,
@@ -672,7 +677,7 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 ```sh
 mergen3d --supercell 59 --benchmark 600 --no-vsync          # windowed, with the UI
 mergen3d --supercell 59 --offscreen 2560x1440 --benchmark 600 # no window
-mergen3d --benchmark 60 --show bonds --window-shot window.png  # screenshot of the whole window
+mergen3d --demo --benchmark 60 --show bonds --window-shot window.png  # the whole window
 ```
 
 Phase 2 results on the reference machine (RTX 3050 8 GB, i3-12100F, Vulkan), realistic
@@ -797,6 +802,25 @@ reference, slice colors, contours, volume rendering and blending. They skip when
 unless `MERGEN3D_REQUIRE_GPU=1` is set.
 Use a software adapter with `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
 on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (lavapipe).
+
+## Roadmap
+
+What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
+
+1. **Phase 7, time series:** trajectories streamed from disk (XDATCAR, LAMMPS, multi-frame
+   extended XYZ), a timeline with playback, NEB paths, phonon and vibrational modes, camera
+   keyframes and video export.
+2. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
+   moments and frequencies from VASP (vasprun.xml, OUTCAR), Quantum ESPRESSO, CASTEP,
+   FHI-aims, Gaussian and ORCA; a run opens at its last step and lists every step.
+3. **Phase 9, path tracing:** a progressive path tracer with denoising for paper and cover
+   images.
+4. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
+   Actions for every release.
+5. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
+
+Bader charges, a symmetry panel with adjustable tolerances, molecular orbitals computed on
+the GPU, IR and Raman spectra and a molecule builder are optional and come only on request.
 
 ## License
 
