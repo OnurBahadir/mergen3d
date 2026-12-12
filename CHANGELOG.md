@@ -3,6 +3,50 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 9a: path tracer
+
+The first of two parts of Phase 9 (rendering for papers and covers).
+
+### Path tracing
+- **RENDER** on the toolbar turns the 3D view into a path-traced picture that adds samples
+  while the view is still and starts over when it changes (256 by default, *Stop at*); the
+  window keeps responding. Lines, slices, volume rendering, labels and marks are drawn over
+  it as in the ordinary view.
+- The **Render** window (also **File → Render Image…**) sets the light, the materials, depth
+  of field, the bounces and denoising, and renders an image of *Export Image*'s size and
+  format (PNG, TIFF, EXR; a transparent background too) in tiles.
+- Light: *Studio* (soft key light and fill, turning with the camera), *Sky* with a sun,
+  *Gradient*, or an HDR image of your own (`.hdr`, `.exr`); intensity, turn, and the
+  surroundings shown behind the scene if wanted.
+- Materials for atoms, bonds, polyhedra and lattice planes, isosurfaces and arrows: matte,
+  glossy, metal or glass, each with a roughness; single elements get their own in
+  **Properties › Atoms**.
+- A denoiser of our own smooths the noise along surfaces, guided by color, normal and
+  depth, and keeps edges sharp.
+- Projects keep the render settings (an HDR image by its path).
+
+### Command line
+- `--render` path traces the 3D view in the window, or `--image` with `--offscreen`;
+  `--samples`, `--bounces`, `--environment studio|sky|gradient|FILE`, `--no-denoise`,
+  `--aperture`, `--focus`; `--show render` opens the Render window. Offscreen runs print the
+  hierarchy's size and build time and the samples per second.
+
+### Speed (reference machine)
+- The 8,640-atom demo at 1920×1080 with 256 samples in 13.8 s; at 3840×2160 with 1,024
+  samples in 202 s.
+- The preview of the demo: 40.7 samples per second in a 1211×503 view (12 at 1080p).
+- 975,560 atoms: the hierarchy of 4.5 million shapes in 0.96 s, 11.1 samples per second
+  at 1080p.
+
+### Development
+- A new crate, `mergen3d-pathtracer`: a SAH bounding volume hierarchy built in parallel, a
+  WGSL compute kernel and an à-trous denoiser; rays are traced in software, so it runs on
+  every adapter. No new dependencies.
+- `crates/pathtracer/tests/gpu.rs`: white objects of every material vanish in a white
+  surrounding, shapes cover their outlines, and denoising cuts a 4-sample image's error
+  against a 256-sample one by more than 40 %.
+- 583 tests (17 more than 7c).
+
 ## Unreleased — Phase 7c: vibrational modes
 
 The last of three parts of Phase 7 (time series).

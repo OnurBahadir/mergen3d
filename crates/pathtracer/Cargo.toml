@@ -1,0 +1,28 @@
+[package]
+name = "mergen3d-pathtracer"
+description = "MERGEN3D path tracer: a BVH over atoms, bonds and surfaces, traced in WGSL compute shaders, with a denoiser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+mergen3d-render.workspace = true
+wgpu.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+rayon.workspace = true
+half.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+exr.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+# Same version wgpu 30 uses internally; validates shaders without a GPU.
+naga = { version = "30", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

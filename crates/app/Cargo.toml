@@ -17,6 +17,7 @@ mergen3d-analysis.workspace = true
 mergen3d-core.workspace = true
 mergen3d-geometry.workspace = true
 mergen3d-io.workspace = true
+mergen3d-pathtracer.workspace = true
 mergen3d-render.workspace = true
 mergen3d-symmetry.workspace = true
 rfd.workspace = true

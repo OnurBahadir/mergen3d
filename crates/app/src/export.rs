@@ -8,6 +8,10 @@
 //! tile over black and over white: how much the result changes is how much
 //! background shows through. The image is then written as 8- or 16-bit PNG,
 //! 16-bit TIFF or OpenEXR (linear, half float).
+//!
+//! A path traced image takes the light of each tile from the path tracer:
+//! the tile's samples are traced first, then the view draws its lines,
+//! labels and marks over them as on screen.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -15,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use half::f16;
+use mergen3d_pathtracer::{DENOISE_REACH, PathTracer, TraceSettings, TraceView};
 use mergen3d_render::{
     ACCUMULATED_FRAMES, OrbitCamera, RenderSettings, Renderer, ViewWindow, ViewportTarget,
 };
@@ -24,6 +29,10 @@ use rayon::prelude::*;
 pub const MAX_SIDE: u32 = 16_384;
 /// Largest tile side in pixels, margins excluded.
 const TILE: u32 = 2048;
+/// Tiles of path traced images: the tracer keeps 48 bytes per pixel.
+const TRACE_TILE: u32 = 1024;
+/// Time one dispatch of the path tracer should take while an image renders.
+const TRACE_DISPATCH: f64 = 0.05;
 /// Ambient occlusion reaches at most a quarter of the image height
 /// (`ao.wgsl`); margins are capped here to keep tiles affordable.
 const MAX_MARGIN: u32 = 1024;
@@ -165,15 +174,32 @@ struct Tile {
     height: u32,
 }
 
-/// Splits an image into tiles of at most `TILE` pixels a side, row by row.
-fn tiles(width: u32, height: u32) -> Vec<Tile> {
+/// Splits an image into tiles of at most `side` pixels a side, row by row.
+fn tiles(width: u32, height: u32, side: u32) -> Vec<Tile> {
     let mut tiles = Vec::new();
-    for y in (0..height).step_by(TILE as usize) {
-        for x in (0..width).step_by(TILE as usize) {
-            tiles.push(Tile { x, y, width: TILE.min(width - x), height: TILE.min(height - y) });
+    for y in (0..height).step_by(side as usize) {
+        for x in (0..width).step_by(side as usize) {
+            tiles.push(Tile { x, y, width: side.min(width - x), height: side.min(height - y) });
         }
     }
     tiles
+}
+
+/// How an image is path traced.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TraceJob {
+    /// Samples per pixel.
+    pub samples: u32,
+    pub settings: TraceSettings,
+}
+
+/// A path traced image under way: the job, whether the tile is traced,
+/// and samples per dispatch.
+#[derive(Clone, Copy, Debug)]
+struct Tracing {
+    job: TraceJob,
+    traced: bool,
+    budget: u64,
 }
 
 /// Where the export stands.
@@ -204,6 +230,7 @@ pub struct ExportJob {
     /// The current tile over black, until it is drawn over white.
     over_black: Vec<[f32; 4]>,
     image: Image,
+    tracing: Option<Tracing>,
 }
 
 impl std::fmt::Debug for Image {
@@ -234,7 +261,7 @@ impl ExportJob {
         screen_height: u32,
         target: Option<ViewportTarget>,
     ) -> Result<Self> {
-        let single = tiles(options.width, options.height).len() == 1;
+        let single = tiles(options.width, options.height, TILE).len() == 1;
         let mut job =
             Self::with_margins(PathBuf::new(), options, camera, settings, screen_height, !single)?;
         job.target = target;
@@ -268,14 +295,33 @@ impl ExportJob {
             camera: *camera,
             settings,
             pixel_scale,
-            tiles: tiles(width, height),
+            tiles: tiles(width, height, TILE),
             margin,
             current: 0,
             pass: 0,
             frames: 0,
             target: None,
             over_black: Vec::new(),
+            tracing: None,
         })
+    }
+
+    /// A path traced image: smaller tiles, with room for the denoiser.
+    pub fn path_traced(
+        path: PathBuf,
+        options: ExportOptions,
+        camera: &OrbitCamera,
+        settings: RenderSettings,
+        screen_height: u32,
+        trace: TraceJob,
+    ) -> Result<Self> {
+        let mut job = Self::with_margins(path, options, camera, settings, screen_height, false)?;
+        job.tiles = tiles(options.width, options.height, TRACE_TILE);
+        if trace.settings.denoise && job.tiles.len() > 1 {
+            job.margin = job.margin.max(DENOISE_REACH + 2);
+        }
+        job.tracing = Some(Tracing { job: trace, traced: false, budget: 1 << 20 });
+        Ok(job)
     }
 
     fn passes(&self) -> usize {
@@ -289,12 +335,63 @@ impl ExportJob {
         ((self.current * self.passes() + self.pass) as f32 + tile) / steps
     }
 
+    /// Share done of a path traced image, from the samples of its tile.
+    fn trace_progress(&self, samples: u32) -> f32 {
+        let Some(tracing) = &self.tracing else { return self.progress() };
+        let tile = samples as f32 / tracing.job.samples.max(1) as f32;
+        (self.current as f32 + 0.98 * tile.min(1.0)) / self.tiles.len() as f32
+    }
+
+    /// Traces the current tile a little further; true once it is resolved
+    /// and handed to `renderer`.
+    fn trace_tile(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        renderer: &mut Renderer,
+        tracer: &mut PathTracer,
+    ) -> bool {
+        let Some(tracing) = &mut self.tracing else { return true };
+        if tracing.traced {
+            return true;
+        }
+        let wanted = tracing.job.samples.max(1);
+        if tracer.samples() < wanted {
+            let started = std::time::Instant::now();
+            let left = u64::from(wanted - tracer.samples());
+            let target = self.target.as_ref().map_or(1, |t| {
+                let (w, h) = t.size();
+                u64::from(w) * u64::from(h)
+            });
+            tracer.trace(device, queue, tracing.budget.min(left * target));
+            // Wait, so a frame's time measures the GPU's work.
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let took = started.elapsed().as_secs_f64();
+            let factor = if took < 0.6 * TRACE_DISPATCH {
+                1.5
+            } else if took > 1.6 * TRACE_DISPATCH {
+                0.6
+            } else {
+                1.0
+            };
+            tracing.budget = ((tracing.budget as f64 * factor) as u64).clamp(1 << 14, 1 << 28);
+            if tracer.samples() < wanted {
+                return false;
+            }
+        }
+        tracer.resolve(device, queue, false);
+        renderer.set_path_traced(tracer.output().map(|(_, view)| view.clone()));
+        tracing.traced = true;
+        true
+    }
+
     /// Renders the next frame; after the last one the image is complete.
     pub fn step(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         renderer: &mut Renderer,
+        mut tracer: Option<&mut PathTracer>,
     ) -> Progress {
         let Some(&tile) = self.tiles.get(self.current) else { return Progress::Done };
         let m = self.margin;
@@ -316,7 +413,30 @@ impl ExportJob {
             renderer.set_pixel_scale(self.pixel_scale);
             let image = (self.options.width, self.options.height);
             let (x, y) = (i64::from(tile.x) - i64::from(m), i64::from(tile.y) - i64::from(m));
-            renderer.set_view_window(Some(ViewWindow::tile(image, x, y, size.0, size.1)));
+            let window = ViewWindow::tile(image, x, y, size.0, size.1);
+            renderer.set_view_window(Some(window));
+            // A new tile is traced; the pass over white reuses its light.
+            if let Some(tracing) = self.tracing.as_mut().filter(|_| self.pass == 0) {
+                tracing.traced = false;
+            }
+            if let (Some(tracing), Some(tracer)) = (&self.tracing, tracer.as_deref_mut())
+                && !tracing.traced
+            {
+                let view = TraceView {
+                    camera: self.camera,
+                    width: size.0,
+                    height: size.1,
+                    window: Some(window),
+                };
+                tracer.set_view(device, &view, &tracing.job.settings);
+            }
+        }
+        if let Some(tracer) = tracer
+            && !self.trace_tile(device, queue, renderer, tracer)
+        {
+            // Not drawn yet: the next step comes back here.
+            self.frames = 1;
+            return Progress::Working(self.trace_progress(tracer.samples()));
         }
         let target = self.target.as_ref().expect("made above");
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -371,8 +491,14 @@ impl ExportJob {
         }
     }
 
+    /// Whether the image is path traced.
+    pub fn is_traced(&self) -> bool {
+        self.tracing.is_some()
+    }
+
     /// Puts back how `renderer` draws the view on screen.
     pub fn restore(&self, renderer: &mut Renderer) {
+        renderer.set_path_traced(None);
         renderer.set_view_window(None);
         renderer.set_pixel_scale(1.0);
         renderer.set_label_backdrop(None);
@@ -558,7 +684,7 @@ mod tests {
 
     #[test]
     fn images_split_into_tiles_that_cover_them_once() {
-        let all = tiles(5000, 2100);
+        let all = tiles(5000, 2100, TILE);
         assert_eq!(all.len(), 3 * 2);
         let area: u64 = all.iter().map(|t| u64::from(t.width) * u64::from(t.height)).sum();
         assert_eq!(area, 5000 * 2100);

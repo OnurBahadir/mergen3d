@@ -4,6 +4,7 @@ mod analysis;
 mod diffraction;
 mod editing;
 mod modes;
+mod path_trace;
 mod surfaces;
 mod trajectory;
 mod transform;
@@ -300,6 +301,8 @@ struct Running {
     next_repaint: Option<Instant>,
     /// An image being rendered; the 3D view waits meanwhile.
     export: Option<ExportJob>,
+    /// The path tracer, for the 3D view and images.
+    trace: path_trace::PathTracing,
     /// A finished image being written to its file.
     export_write: Option<mpsc::Receiver<Result<PathBuf>>>,
     /// The volume and field whose grid the GPU holds for isosurfaces.
@@ -421,6 +424,8 @@ impl Running {
         if let Some(background) = args.background {
             ui.background = background;
         }
+        ui.render = args.render_options(&ui.render)?;
+        ui.path_traced = args.render.on;
         // First guess until the UI reports the real 3D view size.
         ui.viewport_px = [size.width * 3 / 4, size.height * 3 / 4];
 
@@ -531,6 +536,7 @@ impl Running {
             bench,
             next_repaint: None,
             export: None,
+            trace: path_trace::PathTracing::default(),
             export_write: None,
             uploaded_volume: None,
             uploaded_render: None,
@@ -1482,6 +1488,7 @@ impl Running {
             || self.export.is_some()
             || self.video.is_some()
             || saving
+            || self.path_tracing_busy()
             || self.renderer.needs_more_frames();
         let pick_at = self.picker.pending().then(|| Instant::now() + PICK_POLL);
         let poll_at = match (pick_at, playback_at) {
@@ -1581,6 +1588,7 @@ impl Running {
                     self.upload_scene();
                 }
                 self.renderer.set_settings(self.ui.render_settings());
+                self.path_trace_view(interval);
                 self.renderer.render(
                     &self.device,
                     &self.queue,
@@ -1660,27 +1668,9 @@ impl Running {
             self.ui.status.message = "Busy: an image or a video is still being made".into();
             return;
         }
+        let Some(path) = self.ask_image_path("Export image") else { return };
         let options = self.ui.export;
         let format = options.format;
-        let stem = self
-            .scene
-            .path
-            .as_deref()
-            .and_then(|p| Path::new(p.file_stem()?).file_stem())
-            .map_or_else(|| self.scene.info.name.clone(), |s| s.to_string_lossy().into_owned());
-        let extensions: &[&str] = if format == export::ImageFormat::Tiff16 {
-            &["tif", "tiff"]
-        } else {
-            &[format.extension()]
-        };
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Export image")
-            .set_file_name(format!("{stem}.{}", format.extension()))
-            .add_filter(format.name(), extensions);
-        if let Some(folder) = self.dialog_folder() {
-            dialog = dialog.set_directory(folder);
-        }
-        let Some(path) = dialog.save_file() else { return };
         let height = self.viewport.size().1;
         let settings = self.ui.render_settings();
         match ExportJob::new(path, options, &self.ui.camera, settings, height) {
@@ -1704,6 +1694,35 @@ impl Running {
         }
     }
 
+    /// Asks where to write the image the Export Image window describes;
+    /// `None` if busy or cancelled.
+    fn ask_image_path(&mut self, title: &str) -> Option<PathBuf> {
+        if self.export.is_some() || self.export_write.is_some() || self.video.is_some() {
+            self.ui.status.message = "Busy: an image or a video is still being made".into();
+            return None;
+        }
+        let format = self.ui.export.format;
+        let stem = self
+            .scene
+            .path
+            .as_deref()
+            .and_then(|p| Path::new(p.file_stem()?).file_stem())
+            .map_or_else(|| self.scene.info.name.clone(), |s| s.to_string_lossy().into_owned());
+        let extensions: &[&str] = if format == export::ImageFormat::Tiff16 {
+            &["tif", "tiff"]
+        } else {
+            &[format.extension()]
+        };
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(title)
+            .set_file_name(format!("{stem}.{}", format.extension()))
+            .add_filter(format.name(), extensions);
+        if let Some(folder) = self.dialog_folder() {
+            dialog = dialog.set_directory(folder);
+        }
+        dialog.save_file()
+    }
+
     /// Stops rendering an image and draws the 3D view as before.
     fn end_export(&mut self) -> Option<ExportJob> {
         let job = self.export.take()?;
@@ -1718,10 +1737,20 @@ impl Running {
     /// Renders the image for a slice of time; once it is complete, writes
     /// it to its file on another thread.
     fn step_export(&mut self) {
+        let traced = self.export.as_ref().is_some_and(ExportJob::is_traced);
+        // A path traced image waits for its scene.
+        if traced && !self.sync_traced_scene() {
+            return;
+        }
         let Some(job) = &mut self.export else { return };
         let started = Instant::now();
-        while let Progress::Working(done) = job.step(&self.device, &self.queue, &mut self.renderer)
-        {
+        loop {
+            let tracer = if traced { self.trace.tracer_mut() } else { None };
+            let Progress::Working(done) =
+                job.step(&self.device, &self.queue, &mut self.renderer, tracer)
+            else {
+                break;
+            };
             self.ui.export_progress = Some(done);
             if started.elapsed() > EXPORT_SLICE {
                 return;
@@ -1899,6 +1928,8 @@ impl Running {
                 self.ui.update_scene_radius(&self.scene);
             }
             Action::StartExport => self.start_export(),
+            Action::StartRender => self.start_render(),
+            Action::OpenEnvironment => self.open_environment(),
             Action::StartVideo => self.start_video(),
             Action::CancelVideo => self.cancel_video(),
             Action::StartSaveTrajectory => self.start_save_trajectory(),

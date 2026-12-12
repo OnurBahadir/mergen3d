@@ -44,6 +44,7 @@ pub fn show(ctx: &egui::Context, state: &mut UiState, now: f64) {
     orientation(ctx, state, now);
     phase_window(ctx, state);
     export_window(ctx, state);
+    super::render::render_window(ctx, state);
     export_progress(ctx, state);
     about(ctx, state);
     super::edit::table_window(ctx, state);
@@ -356,6 +357,7 @@ fn atoms_tab(ui: &mut Ui, state: &mut UiState) {
     if changed {
         state.actions.push(Action::PaletteChanged);
     }
+    super::render::element_materials(ui, state);
     heading(ui, "Displacement ellipsoids");
     let adp = state.built.displacements;
     let ellipsoids = &mut state.ellipsoids;

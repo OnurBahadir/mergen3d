@@ -141,6 +141,7 @@ impl UiState {
             "map_slice": self.map_slice,
             "integrals": self.integrals_json(),
             "volume_render": self.volume_render_json(),
+            "render": self.render.to_json(),
             "camera_track": self.camera_track.to_json(),
             "camera_animation": self.camera_clock.as_ref().map(CameraClock::to_json),
         })
@@ -663,6 +664,7 @@ impl UiState {
         self.apply_slices(&view["slices"], &view["map_slice"], notes);
         self.apply_integrals(&view["integrals"]);
         self.apply_volume_render(&view["volume_render"], notes);
+        self.render.apply_json(&view["render"], notes);
         if view["camera_track"].is_object() {
             self.camera_track = CameraTrack::from_json(&view["camera_track"]);
         }

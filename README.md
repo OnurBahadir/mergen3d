@@ -6,9 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 7 (time series) is built: trajectories and playback (7a), video export
-> with camera keys (7b) and vibrational modes (7c); next come DFT outputs (Phase 8). Latest
-> release: v0.2.** MERGEN3D
+> **Status: Phase 9a, the path tracer, is built; next come illustration styles and SVG/PDF
+> export of the scene (9b). Phase 7 (time series) is complete; Phase 8 (DFT outputs) is set
+> aside for now. Latest release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
@@ -43,7 +43,10 @@ morphologies. Written in Rust on wgpu and egui.
 > or a camera moving smoothly between kept views exports as an AV1 MP4, a GIF or numbered
 > PNG images. Vibrational modes from phonopy's band, mesh and q-point files move in the
 > supercell their wave vector needs, with arrows along the displacements, exactly as
-> phonopy's own modulations. Structures open in tabs, phases can be drawn over one another, a
+> phonopy's own modulations. A path tracer of its own renders the scene on the GPU with soft
+light from a studio, a sky or an HDR photograph, matte, glossy, metal and glass materials,
+depth of field and a denoiser, in the 3D view as samples add up and as images up to 16K.
+Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
 > [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
@@ -132,7 +135,11 @@ of trails behind the selected atoms) and `--lammps-types 1=Sr,2=Ti,3=O`. Phase 7
 `--save-trajectory out.extxyz`, which saves and exits without a window. Phase 7c adds, for
 a phonopy file, `--mode 9:3` (q-point and band, from 1), `--mode-amplitude 0.5` (Å),
 `--mode-phase 90` (degrees), `--mode-frames 30` and `--mode-supercell 2x1x1`; the mode
-plays like a trajectory, so `--video` and `--save-trajectory` take it too. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+plays like a trajectory, so `--video` and `--save-trajectory` take it too. Phase 9a adds
+`--render`, which path traces the 3D view in the window, or `--image` with `--offscreen`;
+`--samples 256`, `--bounces 6`, `--environment studio|sky|gradient|sky.hdr`,
+`--no-denoise`, `--aperture 0.5` (lens radius in Å) and `--focus 40` (Å from the eye).
+Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
 
@@ -157,6 +164,8 @@ mergen3d dump.lammpstrj --lammps-types 1=Sr,2=Ti,3=O --frames 5:50:5 \
   --save-trajectory part.lammpstrj                              # 10 frames
 mergen3d band.yaml --mode 9:3 --mode-amplitude 0.6 --offscreen 800x600 \
   --video mode.mp4 --time-label                                 # NaCl at X, 2x1x2 cells
+mergen3d --demo --offscreen 1920x1080 --image cover.png --render --samples 256 \
+  --environment sky                                             # 13.8 s
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -758,6 +767,40 @@ without seams; lines, rings, labels and outlines grow with the image. A transpar
 background and the DPI stored in the file (300 by default) can be set. The window stays
 responsive and shows the progress.
 
+### Path tracing
+
+**RENDER** on the toolbar (or **File → Render Image…**, or `--render`) turns the 3D view
+into a path-traced picture: light bounces between the atoms, shadows are soft and glossy
+surfaces reflect their surroundings. Samples add up while the view is still, and the
+picture starts over as soon as it changes; the window keeps responding, because the GPU's
+work is split into slices that fit the frame. The view stops at 256 samples (*Stop at*).
+Lines, slices, volume rendering, labels and marks are drawn over the picture as in the
+ordinary view.
+
+The **Render** window sets:
+
+- **Light:** a *Studio* with a soft key light and fill (it turns with the camera), a
+  *Sky* with a sun, a plain *Gradient*, or an *HDR image* of your own (`.hdr`, `.exr`,
+  shrunk to 2048 pixels wide). Intensity, a turn around the vertical for the sky and
+  images, and whether the surroundings show behind the scene instead of the background
+  color.
+- **Materials** of atoms, bonds, polyhedra (and lattice planes), isosurfaces and arrows:
+  *Matte*, *Glossy* (a clear coat over the color), *Metal* or *Glass*, each with a
+  roughness. **Properties › Atoms** gives single elements a material of their own.
+- **Camera and quality:** depth of field with a lens radius in Å and the distance in focus
+  (the camera's target by default), the bounces of a path (6), and *Remove noise*: a
+  filter of our own that smooths the noise along surfaces, guided by their color, normal
+  and depth.
+- **Image:** the size and file of **Export Image** (PNG, TIFF, EXR; a transparent
+  background too) and the samples per pixel. **Render image…** renders it in tiles of
+  1024 pixels with margins, so the denoiser runs across tile edges without seams.
+
+Rays are traced in software in a compute shader, through a bounding volume hierarchy built
+on the CPU in parallel: spheres, ellipsoids, pies, bonds and arrows are hit exactly,
+surfaces as triangles. So it runs on every GPU, a software adapter included. A project keeps
+the render settings: light (the path of an HDR file, not the file), materials, samples,
+bounces, denoising and depth of field.
+
 ### Mouse
 
 | Action | Effect |
@@ -816,6 +859,7 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 | ![Colored isosurface](docs/images/isosurface-colored.png) A charge density isosurface colored by the magnetization (`--color-by magnetization`) | ![Slices](docs/images/slices-3d.png) (1 1 0) and (0 0 1) slices on a logarithmic heat scale under a translucent isosurface (`--slice 1,1,0 --slice 0,0,1:0`) |
 | ![2D map](docs/images/slice-map.png) The (1 1 0) slice as a 2D map with eight contours (`--map-image`) | ![Volume rendering of silicon](docs/images/volume-silicon.png) The charge density of silicon by volume rendering; rays stop at the atoms (`--volume`) |
 | ![Volume rendering](docs/images/volume-rendering.png) A 300³ charge density by volume rendering over 2×2×2 cells, on a logarithmic Viridis scale (`--volume --style wire --boundary 0:2`) | ![TiO2 (110) slab with CO](docs/images/slab-adsorption.png) A rutile (110) slab, 3 × 2 cells, with CO on a top Ti site (`--slab 110 --supercell 3x2x1 --adsorb CO@top:3`, saved and drawn) |
+| ![Path-traced polyhedra](docs/images/path-traced-polyhedra.png) Path traced, 512 samples, studio light (`--style poly --render --samples 512`, 3.8 s) | ![Path-traced depth of field](docs/images/path-traced-focus.png) Path traced under the sky, focused on the nearest edge (`--render --environment sky --aperture 1.2 --focus 37`) |
 
 ## Benchmarks
 
@@ -926,6 +970,20 @@ isosurface. `cargo test --release -p mergen3d-io --test large_grids -- --ignored
 Exporting images of the 8,640-atom demo: 1920x1080 TIFF or EXR in 0.2 s, 7680x4320 PNG in
 5.3 s, 16384x9216 PNG in 18.4 s and EXR in 15.8 s.
 
+Path tracing (Phase 9a), studio light, 6 bounces, denoised; timed with `--offscreen`,
+`--image` and `--render`, and in the window (1211x503 view) from the Render window's
+readout:
+
+| Scene | Task | Time | Target |
+|---|---|---|---|
+| Demo, 8,640 atoms (42,373 shapes) | 1920x1080, 256 samples | 13.8 s (18.5 samples/s at 1080p) | under 30 s |
+| Demo | the preview in the window | 40.7 samples/s (12 at 1080p) | 8 at 1080p |
+| Demo | 3840x2160, 1,024 samples | 202 s | under 10 min |
+| 975,560 atoms (4,548,303 shapes) | the hierarchy | 0.96 s | under 3 s |
+| 975,560 atoms | 1920x1080 | 11.1 samples/s | 2 samples/s |
+| 975,560 atoms | the preview in the window | 29.8 samples/s (8.7 at 1080p) | — |
+| 135 atoms (793 shapes) | 1280x720, 256 samples | 2.0 s (56.7 samples/s at 1080p) | — |
+
 ## Layout
 
 ```
@@ -947,6 +1005,8 @@ crates/
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
              culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
              slices, volume rendering
+  pathtracer/ path tracer: SAH bounding volume hierarchy, compute-shader integrator,
+             materials, environments and HDR images, à-trous denoiser
   app/       the mergen3d binary: window, egui UI, tabs, phases, edit mode and gizmo,
              projects and native structure records, image export, volume arithmetic and
              integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks
@@ -980,7 +1040,11 @@ supercells with phonopy's, from files phonopy wrote (`tools/phonopy_reference.py
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU
-reference, slice colors, contours, volume rendering and blending. They skip when no adapter exists,
+reference, slice colors, contours, volume rendering and blending. `crates/pathtracer/tests/gpu.rs`
+checks the path tracer: white objects of every material vanish in a white surrounding
+(energy is kept), shapes cover their outlines, and denoising cuts a 4-sample image's error
+against a 256-sample one by more than 40 %.
+They skip when no adapter exists,
 unless `MERGEN3D_REQUIRE_GPU=1` is set.
 Use a software adapter with `WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`
 on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (lavapipe).
@@ -989,14 +1053,15 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
-   moments and frequencies from VASP (vasprun.xml, OUTCAR), Quantum ESPRESSO, CASTEP,
-   FHI-aims, Gaussian and ORCA; a run opens at its last step and lists every step.
-2. **Phase 9, path tracing:** a progressive path tracer with denoising for paper and cover
-   images.
-3. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
+1. **Phase 9b, illustration styles:** sketch and illustration looks, and the 3D scene
+   saved as SVG or PDF.
+2. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
    Actions for every release.
-4. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
+3. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
+
+**Phase 8, DFT and quantum-chemistry outputs** (structures, energies, forces, magnetic
+moments and frequencies from VASP, Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA)
+is set aside for now.
 
 Bader charges, a symmetry panel with adjustable tolerances, molecular orbitals computed on
 the GPU, IR and Raman spectra and a molecule builder are optional and come only on request.

@@ -142,6 +142,7 @@ struct SceneBuffers {
     arrows: wgpu::Buffer,
     sphere_count: u32,
     bond_count: u32,
+    pie_words: u32,
     line_count: u32,
     opaque_triangles: u32,
     translucent_triangles: u32,
@@ -259,6 +260,39 @@ pub struct Renderer {
     isosurfaces: Isosurfaces,
     slices: Vec<Slice>,
     volume_rendering: VolumeRendering,
+    /// A path traced image shown in place of the lit surfaces.
+    path_traced: Option<wgpu::TextureView>,
+    /// Bound when there is none.
+    no_trace: wgpu::TextureView,
+    /// Counts changes of what is drawn.
+    scene_version: u64,
+}
+
+/// What the renderer draws, read back from the GPU: spheres as they are
+/// now (moved, hidden), bonds, pies, triangles, arrows and the isosurfaces'
+/// triangles inside their clip boxes.
+#[derive(Clone, Debug, Default)]
+pub struct SceneCopy {
+    pub spheres: Vec<SphereInstance>,
+    pub bonds: Vec<BondInstance>,
+    pub pies: Vec<u32>,
+    pub triangles: Vec<TriangleInstance>,
+    pub arrows: Vec<ArrowInstance>,
+    /// Three vertices per triangle.
+    pub surfaces: Vec<SurfaceVertex>,
+}
+
+impl SceneCopy {
+    pub fn geometry(&self) -> SceneGeometry<'_> {
+        SceneGeometry {
+            spheres: &self.spheres,
+            bonds: &self.bonds,
+            pies: &self.pies,
+            lines: &[],
+            triangles: &self.triangles,
+            arrows: &self.arrows,
+        }
+    }
 }
 
 /// A rectangle of a larger image, as one tile of it is rendered: the
@@ -283,7 +317,7 @@ impl ViewWindow {
     }
 
     /// Maps the window's clip space onto the whole target.
-    fn matrix(&self) -> Mat4 {
+    pub fn matrix(&self) -> Mat4 {
         let [x0, y0, x1, y1] = self.ndc;
         let (sx, sy) = (2.0 / (x1 - x0), 2.0 / (y1 - y0));
         Mat4::from_cols(
@@ -318,6 +352,7 @@ impl Renderer {
             arrows: storage_buffer(device, "arrows", 0),
             sphere_count: 0,
             bond_count: 0,
+            pie_words: 0,
             line_count: 0,
             opaque_triangles: 0,
             translucent_triangles: 0,
@@ -389,7 +424,75 @@ impl Renderer {
                 size_of::<ViewUniform>() as u64,
                 &translucent_targets(),
             ),
+            path_traced: None,
+            no_trace: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("no path traced image"),
+                    size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default()),
+            scene_version: 0,
         }
+    }
+
+    /// Changes whenever what is drawn changes (not marks or settings).
+    pub fn scene_version(&self) -> u64 {
+        self.scene_version
+    }
+
+    /// Reads what is drawn back from the GPU. Waits for it.
+    pub fn read_scene(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> SceneCopy {
+        let b = &self.buffers;
+        let read = |buffer: &wgpu::Buffer, count: u32, size: usize| {
+            read_buffer(device, queue, buffer, u64::from(count) * size as u64)
+        };
+        let triangles = b.opaque_triangles + b.translucent_triangles;
+        SceneCopy {
+            spheres: bytemuck::pod_collect_to_vec(&read(
+                &b.spheres,
+                b.sphere_count,
+                size_of::<SphereInstance>(),
+            )),
+            bonds: bytemuck::pod_collect_to_vec(&read(
+                &b.bonds,
+                b.bond_count,
+                size_of::<BondInstance>(),
+            )),
+            pies: bytemuck::pod_collect_to_vec(&read(&b.pies, b.pie_words, 4)),
+            triangles: bytemuck::pod_collect_to_vec(&read(
+                &b.triangles,
+                triangles,
+                size_of::<TriangleInstance>(),
+            )),
+            arrows: bytemuck::pod_collect_to_vec(&read(
+                &b.arrows,
+                b.arrow_count,
+                size_of::<ArrowInstance>(),
+            )),
+            surfaces: self.isosurfaces.drawn_vertices(device, queue),
+        }
+    }
+
+    /// Shows a path traced image (premultiplied RGBA, tone mapped, the
+    /// target's size) in place of the lit surfaces and the background.
+    /// Lines, slices, volumes, labels and marks are still drawn on top;
+    /// shadows, occlusion, translucent surfaces and temporal smoothing are
+    /// left to the image. `None` goes back to raster lighting.
+    pub fn set_path_traced(&mut self, image: Option<wgpu::TextureView>) {
+        if image.is_some() != self.path_traced.is_some() {
+            self.invalidate();
+        }
+        self.path_traced = image;
+    }
+
+    pub fn is_path_traced(&self) -> bool {
+        self.path_traced.is_some()
     }
 
     /// Renders only `window` of the view from now on (`None`: all of it).
@@ -442,6 +545,8 @@ impl Renderer {
         upload(device, queue, &mut b.pies, "pies", bytemuck::cast_slice(pies));
         b.sphere_count = count_u32(spheres.len());
         b.bond_count = count_u32(bonds.len());
+        b.pie_words = count_u32(pies.len());
+        self.scene_version += 1;
         self.camera_cull.set_counts(device, b.sphere_count, b.bond_count);
         self.light_cull.set_counts(device, b.sphere_count, b.bond_count);
         self.bounds.spheres = extent(spheres.iter().map(|s| Vec3::from_array(s.position)));
@@ -471,6 +576,7 @@ impl Renderer {
         let b = &mut self.buffers;
         upload(device, queue, &mut b.arrows, "arrows", bytemuck::cast_slice(arrows));
         b.arrow_count = count_u32(arrows.len());
+        self.scene_version += 1;
         self.bounds.arrows = arrows
             .iter()
             .map(|a| extent([a.tail, a.tip].map(Vec3::from_array).into_iter()))
@@ -517,6 +623,7 @@ impl Renderer {
         let b = &mut self.buffers;
         upload(device, queue, &mut b.triangles, "triangles", bytemuck::cast_slice(&sorted));
         b.opaque_triangles = count_u32(opaque_count);
+        self.scene_version += 1;
         b.translucent_triangles = count_u32(sorted.len() - opaque_count);
         self.bounds.meshes =
             extent(sorted.iter().flat_map(|t| [t.a, t.b, t.c]).map(Vec3::from_array));
@@ -537,6 +644,7 @@ impl Renderer {
     ) {
         self.isosurfaces.set_volume(device, queue, volume);
         self.bounds.surfaces = None;
+        self.scene_version += 1;
         self.invalidate();
     }
 
@@ -570,6 +678,7 @@ impl Renderer {
         let counts =
             self.isosurfaces.set_surfaces(device, queue, &self.layouts.surface, surfaces, max);
         self.bounds.surfaces = self.isosurfaces.surfaces.iter().map(|s| s.extent).fold(None, union);
+        self.scene_version += 1;
         self.invalidate();
         counts
     }
@@ -683,6 +792,7 @@ impl Renderer {
         }
         let offset = u64::from(first) * size_of::<SphereInstance>() as u64;
         queue.write_buffer(&self.buffers.spheres, offset, bytemuck::cast_slice(spheres));
+        self.scene_version += 1;
         self.invalidate();
     }
 
@@ -697,6 +807,7 @@ impl Renderer {
         }
         queue.write_buffer(&self.buffers.spheres, 0, bytemuck::cast_slice(spheres));
         self.bounds.spheres = extent(spheres.iter().map(|s| Vec3::from_array(s.position)));
+        self.scene_version += 1;
         self.invalidate();
     }
 
@@ -788,7 +899,9 @@ impl Renderer {
     /// True while still frames are being accumulated: keep rendering until
     /// this turns false for the final image quality.
     pub fn needs_more_frames(&self) -> bool {
-        self.settings.antialiasing && self.temporal.still < ACCUMULATED_FRAMES
+        self.settings.antialiasing
+            && self.path_traced.is_none()
+            && self.temporal.still < ACCUMULATED_FRAMES
     }
 
     pub fn sphere_count(&self) -> u32 {
@@ -835,6 +948,7 @@ impl Renderer {
         let view_proj = unjittered * view;
         let s = self.settings;
 
+        let traced = self.path_traced.is_some();
         let t = &mut self.temporal;
         let reset = t.reset || t.size != (width, height) || t.last_view_proj.is_none();
         let moved = !reset && t.last_view_proj != Some(view_proj);
@@ -842,14 +956,14 @@ impl Renderer {
             t.still = 0;
         }
         // While still, each pixel averages its own frames (taa.wgsl).
-        let weight = if !s.antialiasing || reset {
+        let weight = if !s.antialiasing || reset || traced {
             1.0
         } else if moved {
             MOVING_WEIGHT
         } else {
             0.0
         };
-        let (jx, jy) = if s.antialiasing { jitter(t.frame) } else { (0.0, 0.0) };
+        let (jx, jy) = if s.antialiasing && !traced { jitter(t.frame) } else { (0.0, 0.0) };
         let (w, h) = (width as f32, height as f32);
         let proj = Mat4::from_translation(Vec3::new(2.0 * jx / w, 2.0 * jy / h, 0.0)) * unjittered;
         let prev_view_proj = t.last_view_proj.unwrap_or(view_proj);
@@ -872,6 +986,7 @@ impl Renderer {
         let light_view_proj = light_proj * light_view;
         let b = &self.buffers;
         let shadows = s.shadows > 0.0
+            && !traced
             && (s.show_atoms && b.sphere_count > 0
                 || s.show_bonds && !s.bond_lines && b.bond_count > 0
                 || s.show_meshes && b.opaque_triangles > 0
@@ -888,7 +1003,7 @@ impl Renderer {
         // Height of the whole image in pixels: a tile's target is only part.
         let image_height =
             self.window.map_or(height as f32, |w| height as f32 * 2.0 / (w.ndc[3] - w.ndc[1]));
-        let flags = [f32::from(s.show_atoms), pixel_scale, image_height, 0.0];
+        let flags = [f32::from(s.show_atoms), pixel_scale, image_height, f32::from(traced)];
         let marks = &mut self.highlight;
         let marks_changed = marks.dirty;
         if marks_changed {
@@ -920,7 +1035,7 @@ impl Renderer {
             geometry,
             shading: [
                 s.lighting_index(),
-                s.ambient_occlusion,
+                if traced { 0.0 } else { s.ambient_occlusion },
                 if shadows { s.shadows } else { 0.0 },
                 s.outlines,
             ],
@@ -958,8 +1073,8 @@ impl Renderer {
         self.geometry_passes(device, queue, encoder, target);
         self.ao_pass(device, encoder, target);
         self.lighting_pass(device, encoder, target);
-        if s.show_meshes && self.buffers.translucent_triangles > 0
-            || self.has_surfaces(false)
+        if !traced && (s.show_meshes && self.buffers.translucent_triangles > 0)
+            || !traced && self.has_surfaces(false)
             || self.has_slices(false)
             || self.volume_rendering.visible()
         {
@@ -1188,7 +1303,7 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         target: &ViewportTarget,
     ) {
-        let enabled = self.settings.ambient_occlusion > 0.0;
+        let enabled = self.settings.ambient_occlusion > 0.0 && self.path_traced.is_none();
         let mut pass = fullscreen_pass(encoder, "ambient occlusion", &[&target.ao.view], 1.0);
         if enabled {
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1227,6 +1342,7 @@ impl Renderer {
                 entry(7, wgpu::BindingResource::Sampler(&self.shadow_sampler)),
                 entry(8, self.highlight.current.as_entire_binding()),
                 entry(9, self.highlight.shown.as_entire_binding()),
+                entry(10, view(self.path_traced.as_ref().unwrap_or(&self.no_trace))),
             ],
         });
         let mut pass = fullscreen_pass(encoder, "lighting", &[&target.hdr.view], 0.0);
@@ -1280,12 +1396,13 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.camera_bind, &[]);
-            if self.settings.show_meshes && b.translucent_triangles > 0 {
+            let traced = self.path_traced.is_some();
+            if !traced && self.settings.show_meshes && b.translucent_triangles > 0 {
                 pass.set_pipeline(&self.pipelines.mesh_translucent);
                 let first = b.opaque_triangles * 3;
                 pass.draw(first..first + b.translucent_triangles * 3, 0..1);
             }
-            if self.has_surfaces(false) {
+            if !traced && self.has_surfaces(false) {
                 pass.set_pipeline(&self.pipelines.surface_translucent);
                 self.draw_surfaces(&mut pass, false);
             }
@@ -1443,9 +1560,42 @@ fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: size.max(16).next_multiple_of(4),
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
+}
+
+/// The first `size` bytes of a storage buffer, read back. Waits for the GPU.
+fn read_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    size: u64,
+) -> Vec<u8> {
+    if size == 0 {
+        return Vec::new();
+    }
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("scene readback"),
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scene readback") });
+    encoder.copy_buffer_to_buffer(buffer, 0, &readback, 0, size);
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        let _ = tx.send(result);
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("GPU poll failed during readback");
+    rx.recv().expect("map callback dropped").expect("failed to map readback buffer");
+    let bytes = readback.slice(..).get_mapped_range().expect("readback range not mapped").to_vec();
+    readback.unmap();
+    bytes
 }
 
 /// Writes `bytes`, replacing the buffer if it is too small.
@@ -1625,6 +1775,7 @@ impl Layouts {
                     sampler(7, wgpu::SamplerBindingType::Comparison),
                     storage(8),
                     storage(9),
+                    texture(10, float),
                 ],
             ),
             translucency: layout(

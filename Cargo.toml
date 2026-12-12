@@ -15,6 +15,7 @@ mergen3d-analysis = { path = "crates/analysis", version = "0.2.0" }
 mergen3d-core = { path = "crates/core", version = "0.2.0" }
 mergen3d-geometry = { path = "crates/geometry", version = "0.2.0" }
 mergen3d-io = { path = "crates/io", version = "0.2.0" }
+mergen3d-pathtracer = { path = "crates/pathtracer", version = "0.2.0" }
 mergen3d-render = { path = "crates/render", version = "0.2.0" }
 mergen3d-symmetry = { path = "crates/symmetry", version = "0.2.0" }
 

@@ -4,7 +4,7 @@
 > modeling program for crystal structures, molecules, volumetric data (electron and nuclear densities,
 > orbitals) and crystal morphologies. It is named after Mergen, the god of wisdom and reason in Turkic mythology.
 >
-> **Status (2026-12-09):** Phases 0–5 are done and approved (5c closed Phase 5; 413 tests). v0.2.0 (Phases 4–5) was released on 2026-12-08. The v0.2 hardening round was approved and pushed to GitHub (`f2c1584`, 418 tests). **Phase 6a — Diffraction** was approved (2026-12-08, 447 tests, `f14d2db`), followed by the close-button fixes (`28f5ec6`, `f306b10`, 452 tests). **Phase 6b — Structure analysis and Wulff** was approved (2026-12-09, 489 tests, `6be52cb`; §5 "Phase 6b results"). 6a, the close buttons and 6b were pushed to GitHub on 2026-12-09 (no release). **Phase 6c — Bader, symmetry panel and robustness** was decided and then set aside at the user's request (2026-12-09: keep the computation and analysis side from growing; the decisions stay in §5 "Phase 6c decisions"). The phase order was rearranged on 2026-12-09 (§0.3, §9 item 11). **Phase 7 — Time series and animation** was decided on 2026-12-12 (§5 "Phase 7 decisions"); **7a — Trajectories and playback** was approved and committed locally (2026-12-12, 520 tests, `ac04d96`; §5 "Phase 7a results"); **7b — Video and camera keys** was decided the same day (§5 "Phase 7b decisions") and built (538 tests, §5 "Phase 7b results"), then approved and committed locally (2026-12-12, `881fd47`). **7c — Vibrational modes** was decided the same day (§5 "Phase 7c decisions") and built (566 tests, §5 "Phase 7c results"); it waits for approval. With 7c, Phase 7 is complete. Since 2026-12-09 the window starts empty (the demo opens with `--demo` or the Structure panel) and this plan is written in English (`1b69257`, pushed). Releases are made when the user asks, not after every phase. · **Last updated:** 2026-12-12
+> **Status (2026-12-09):** Phases 0–5 are done and approved (5c closed Phase 5; 413 tests). v0.2.0 (Phases 4–5) was released on 2026-12-08. The v0.2 hardening round was approved and pushed to GitHub (`f2c1584`, 418 tests). **Phase 6a — Diffraction** was approved (2026-12-08, 447 tests, `f14d2db`), followed by the close-button fixes (`28f5ec6`, `f306b10`, 452 tests). **Phase 6b — Structure analysis and Wulff** was approved (2026-12-09, 489 tests, `6be52cb`; §5 "Phase 6b results"). 6a, the close buttons and 6b were pushed to GitHub on 2026-12-09 (no release). **Phase 6c — Bader, symmetry panel and robustness** was decided and then set aside at the user's request (2026-12-09: keep the computation and analysis side from growing; the decisions stay in §5 "Phase 6c decisions"). The phase order was rearranged on 2026-12-09 (§0.3, §9 item 11). **Phase 7 — Time series and animation** was decided on 2026-12-12 (§5 "Phase 7 decisions"); **7a — Trajectories and playback** was approved and committed locally (2026-12-12, 520 tests, `ac04d96`; §5 "Phase 7a results"); **7b — Video and camera keys** was decided the same day (§5 "Phase 7b decisions") and built (538 tests, §5 "Phase 7b results"), then approved and committed locally (2026-12-12, `881fd47`). **7c — Vibrational modes** was decided the same day (§5 "Phase 7c decisions") and built (566 tests, §5 "Phase 7c results"), then approved and committed locally (`ed49aae`); with 7c, Phase 7 is complete. 7a, 7b and 7c were pushed to GitHub on 2026-12-12 (no release). **Phase 8 — DFT and quantum-chemistry outputs** was set aside at the user's request the same day, before its questions were answered (§0.3). **Phase 9 — Path tracer** was decided the same day (§5 "Phase 9 decisions"); **9a — the path tracer** was built (583 tests, §5 "Phase 9a results") and waits for approval. Since 2026-12-09 the window starts empty (the demo opens with `--demo` or the Structure panel) and this plan is written in English (`1b69257`, pushed). Releases are made when the user asks, not after every phase. · **Last updated:** 2026-12-12
 >
 > The overall status, what is done, what is next and what was deferred are in §0.
 
@@ -35,9 +35,9 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 | — | Close buttons | 2026-12-08 | `f306b10` | 452 | ✔ |
 | 6b | Structure analysis and Wulff | 2026-12-09 | `6be52cb` | 489 | ✔ |
 | — | Empty start, English plan | 2026-12-09 | `1b69257` | 490 | ✔ |
-| 7a | Trajectories and playback | 2026-12-12 | `ac04d96` | 520 | — |
-| 7b | Video and camera keys | 2026-12-12 | `881fd47` | 538 | — |
-| 7c | Vibrational modes | waiting | — | 566 | — |
+| 7a | Trajectories and playback | 2026-12-12 | `ac04d96` | 520 | ✔ |
+| 7b | Video and camera keys | 2026-12-12 | `881fd47` | 538 | ✔ |
+| 7c | Vibrational modes | 2026-12-12 | `ed49aae` | 566 | ✔ |
 
 - **Code:** 7 crates (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; binary `mergen3d`), about 87,900 lines of Rust and WGSL (generated tables included). All tests pass, 13 more run with `--ignored` (timings and reference helpers); clippy (`-D warnings`), rustfmt and cargo-deny are clean.
 - **CI (GitHub Actions):** rustfmt; on Windows (WARP) and Linux (lavapipe) clippy, all tests (GPU tests included) and a short offscreen benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (licenses, bans, sources). Green on `6be52cb` (2026-12-09); a separate `Advisories` job checks RustSec advisories on every push and once a week.
@@ -184,7 +184,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 **Empty start** (the user's request, 2026-12-09; `1b69257`, pushed)
 - ~~The window opens with no structure: a "No structure" tab and a note in the 3D view (Ctrl+O, Ctrl+N); the first file opened or structure made takes that tab. The demo opens with `--demo`, with `--supercell` without a file, or from the Structure panel's *Show demo*; a file that fails to open at start leaves the empty window; 490 tests (1 more)~~ ✔
 
-**Phase 7a — Trajectories and playback** (2026-12-12; approved, `ac04d96`, not pushed)
+**Phase 7a — Trajectories and playback** (2026-12-12; approved, `ac04d96`, pushed)
 - ~~In `mergen3d-io`: `Trajectory` (header and first frame on opening, a frame index built by one background pass, frames read with positional reads and decoded in parallel), readers for VASP XDATCAR (NPT runs with repeated headers too), LAMMPS dumps (`atom` and `custom`; scaled, unscaled and unwrapped coordinates, image flags, triclinic boxes), multi-frame XYZ/extXYZ and NEB folders (00, 01, …: CONTCAR, else POSCAR); LAMMPS data files read and written as structures; `XdatcarWriter`; ZIP64 in the project ZIP~~ ✔
 - ~~LAMMPS types to elements: the dump's element column, else the masses of a data file next to it, else a dialog in the window; `--lammps-types 1=Ti,2=O`~~ ✔
 - ~~Playback: a worker thread prepares frames ahead (decoding, unwrapping, steps between frames, bonds and drawing) within a memory budget; bonds found for every frame, or the first frame's bonds kept and the atoms only moved (*Keep bonds*); unwrapping from image flags, or counted frame by frame with checkpoints; trails of the selected atoms fading into the background; selection and hidden atoms kept by atom and image~~ ✔
@@ -193,7 +193,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Command line: `--frame`, `--play`, `--fps`, `--repeat`, `--between`, `--dt`, `--unwrap`, `--keep-bonds`, `--trail`, `--lammps-types`; with `--offscreen`, `--play` measures how fast frames are prepared~~ ✔
 - ~~520 tests (30 more than the empty start); README (Trajectories section, command line), CHANGELOG~~ ✔
 
-**Phase 7b — Video and camera keys** (2026-12-12; approved, `881fd47`, not pushed)
+**Phase 7b — Video and camera keys** (2026-12-12; approved, `881fd47`, pushed)
 - ~~Video writers on a thread of their own: AV1 in MP4 (`rav1e`, our own MP4 writer), GIF (`gif`), a PNG sequence, and H.264 through ffmpeg when it is on the path; every frame rendered like an exported image~~ ✔
 - ~~Camera keys on the playback strip (◆ KEY or `K`; diamonds on the slider: click, drag, right click), smooth views between keys, a turntable, *Camera follows the keys*; a camera animation without a trajectory (**View → Camera Animation**) with its own length and fps; each tab keeps its keys~~ ✔
 - ~~*Export Video* (File menu and the strip's VIDEO…): size, frames (first, last, every n-th), format, fps, quality, a corner label, selection marks; a progress window with Stop, which keeps a valid video of the frames made~~ ✔
@@ -202,7 +202,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Command line: `--video` (with `--offscreen`), `--video-codec`, `--video-size`, `--video-fps`, `--video-quality`, `--video-length`, `--frames`, `--turntable`, `--time-label`, `--save-trajectory`~~ ✔
 - ~~538 tests (18 more than 7a); README (Video section, command line, benchmarks), CHANGELOG~~ ✔
 
-**Phase 7c — Vibrational modes** (2026-12-12; built, waiting for approval)
+**Phase 7c — Vibrational modes** (2026-12-12; approved, `ed49aae`, pushed)
 - ~~In `mergen3d-io`: a small YAML reader of our own for phonopy's headers; `Phonons` for `band.yaml`, `mesh.yaml` and `qpoints.yaml` (compressed too, recognized by name or content): the primitive cell with phonopy's masses (Bohr made Å), q-points with path labels, distances or weights, every frequency read on opening, eigenvectors read one q-point at a time; `qpoints.yaml` takes its cell from `phonopy.yaml`, `phonopy_disp.yaml`, `band.yaml` or `mesh.yaml` beside it~~ ✔
 - ~~In `mergen3d-core`: phonopy's modulation (mass-weighted, the phase fixed on the first largest component) in the smallest diagonal supercell commensurate with q (denominators up to 100; the nearest fraction otherwise, with a warning); the amplitude as the largest displacement in Å~~ ✔
 - ~~A mode is a computed trajectory of one period (frames made when asked for, none stored), LOOP and *Keep bonds* by default; the strip reads the phase; the displacement pattern is a per-atom column, drawn as arrows 2.5 Å long that keep their length when the amplitude changes~~ ✔
@@ -212,9 +212,19 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Done when: the frequencies, eigenvectors and q-points read are phonopy's; 13 modulations match phonopy's within 7·10⁻¹⁰ Å (the target was 10⁻⁶): Γ, fcc X, L and W, a third of the way to X, the hexagonal K, M and A points, cubic M and R with imaginary modes, degenerate sets, phases of 37°, 90° and 120°; a 158.5 MB `mesh.yaml` measured~~ ✔
 - ~~566 tests (28 more than 7b); README (Vibrational modes section, command line, benchmarks), CHANGELOG~~ ✔
 
+**Phase 9a — Path tracer** (2026-12-12; built, waiting for approval)
+- ~~A new crate, `mergen3d-pathtracer`: a binned SAH hierarchy built in parallel (16 bins, leaves of up to 8 shapes, 64-byte nodes holding both children's boxes); spheres, ellipsoids, pies, bonds, arrows and triangles; no new dependencies~~ ✔
+- ~~A compute-shader path tracer: next-event estimation of a key light and the environment with multiple importance sampling, Russian roulette, a bounce limit; matte, glossy (a coat over the color), metal and rough glass on GGX; translucent faces as thin sheets~~ ✔
+- ~~Light: Studio and Gradient (turning with the camera), Sky with a sun, and HDR images (`.hdr` by a reader of our own, `.exr`), importance-sampled; intensity, turn, the surroundings behind the scene~~ ✔
+- ~~A denoiser of our own: five à-trous passes guided by albedo, normal and depth, the luminance weight from the variance; exposure and AgX as in the raster view~~ ✔
+- ~~The toolbar's RENDER: a progressive preview in the 3D view, built in the background, traced in slices that keep frames at 26–45 ms; lines, slices, volume rendering, labels and marks drawn on top~~ ✔
+- ~~The Render window (and *File → Render Image…*): light, materials per kind of object, depth of field, bounces, denoising; images in 1024-pixel tiles with margins through *Export Image*'s sizes and formats; per-element materials in Properties › Atoms~~ ✔
+- ~~Projects keep the render settings; command line: `--render`, `--samples`, `--bounces`, `--environment`, `--no-denoise`, `--aperture`, `--focus`, `--show render`~~ ✔
+- ~~Done when: the four time targets are met (13.8 s, 12 samples/s, 0.96 s and 11.1 samples/s, 202 s); energy kept in a white furnace for every material; 583 tests (17 more than 7c); README (Path tracing section, command line, gallery, benchmarks), CHANGELOG~~ ✔
+
 ### 0.3 Next
 
-**Now: Phase 7c — Vibrational modes** is built and waits for approval (§5 "Phase 7c results"); it closes Phase 7. Next comes Phase 8, DFT and quantum-chemistry outputs (its questions are asked before it starts). Phases 7a and 7b were approved and committed locally (`ac04d96`, `881fd47`; §5 "Phase 7a results", "Phase 7b results"); they are not pushed yet. Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
+**Now: Phase 9a — Path tracer, built and waiting for approval** (decided 2026-12-12, §5 "Phase 9 decisions"; built, §5 "Phase 9a results"); next comes 9b. Phase 7 is complete: 7a, 7b and 7c were approved and pushed (`ac04d96`, `881fd47`, `ed49aae`; §5 "Phase 7a results" to "Phase 7c results"). Phase 8 is below, set aside (2026-12-12). Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
 
 **Left open from Phase 4** (closes with Phase 8's corpus of real files)
 - Trying real VASP outputs and comparing them visually (CHGCAR, LOCPOT, ELFCAR, PARCHG; spin-polarized and noncollinear). 4a–4c were built on synthetic data. The files can come from the user or be downloaded from an open data set (permission is asked before downloading).
@@ -228,7 +238,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - Command line: `--bader`, `--bader-reference`, `--valence`, `--symprec`, `--angle-tolerance`, `--tab symmetry`
 - Done when: Bader charges match the `bader` program on synthetic CHGCARs; magnetic and layer groups match spglib; tests, README, CHANGELOG
 
-**Phase order (2026-12-09, the user's decision):** Phase 7 time series → Phase 8 DFT and quantum-chemistry outputs (lean) → Phase 9 path tracer → release step (v0.3 with ready-made binaries) → Phase 10 polish and v1.0. In the old numbering: animation (old Phase 8) became Phase 7; DFT outputs (old Phase 7) were made lean and became Phase 8. MO computation, spectra, the molecule builder and the crystallography readers moved to the optional list; installer packages moved from Phase 10 to the release step. Each phase's decisions are asked before it starts.
+**Phase order (2026-12-09, the user's decision; on 2026-12-12 Phase 8 was set aside and Phase 9 started):** Phase 7 time series → Phase 8 DFT and quantum-chemistry outputs (lean) → Phase 9 path tracer → release step (v0.3 with ready-made binaries) → Phase 10 polish and v1.0. In the old numbering: animation (old Phase 8) became Phase 7; DFT outputs (old Phase 7) were made lean and became Phase 8. MO computation, spectra, the molecule builder and the crystallography readers moved to the optional list; installer packages moved from Phase 10 to the release step. Each phase's decisions are asked before it starts.
 
 **Phase 7 — Time series and animation** (decided 2026-12-12: 7a trajectories, playback, unwrapping, trails, NEB; 7b video and camera keyframes; 7c vibrational modes; all three built)
 - ~~Trajectories streamed from disk: XDATCAR, LAMMPS (data/dump), multi-frame extXYZ; frame index and positional reads (no memory mapping, §3.2); PBC unwrapping, trails~~ ✔ 7a
@@ -238,7 +248,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Trajectories in the project need ZIP64 (see §0.4)~~ ✔ 7a
 - *Done when:* a 1M-atom trajectory with thousands of frames plays smoothly and exports to video — measured on 24 frames of 1M atoms (§5 "Phase 7b results"); 7b was approved with these measurements
 
-**Phase 8 — DFT and quantum-chemistry outputs (lean)**
+**Phase 8 — DFT and quantum-chemistry outputs (lean)** — **set aside for now** (2026-12-12, the user's request: "skip Phase 8 for now, go on to Phase 9"). Its first round of questions was asked and not answered (split, a corpus of real files, validation, how steps are shown); they are asked again if it is taken up. The list below stays as it was.
 - VASP vasprun.xml and OUTCAR, Quantum ESPRESSO (pw.x input and output), CASTEP (.cell/.castep), FHI-aims geometry.in: structure, energy, forces, magnetic moments; QE input, .cell and geometry.in can be written
 - Gaussian (.log/.gjf) and ORCA (.out/.inp): geometry, energy, frequencies (vibrational modes with Phase 7's animation); .gjf and .inp can be written
 - Multi-step outputs open at the last structure and list the steps (energy, largest force); a step can be opened on its own, and the steps play on Phase 7's timeline
@@ -246,11 +256,11 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - Left out (on the optional list): computing MOs and electron densities, IR/Raman spectra, the molecule builder and UFF, Molden, .fchk, mmCIF, SHELX, .vesta
 - *Done when:* every format has tests with real files
 
-**Phase 9 — Path tracer and advanced stylized rendering**
-- BVH (SAH, parallel build), compute-shader path tracer, materials (glass, metal, matte), HDRI, depth of field
-- Progressive viewport preview, tiled final render, OIDN denoiser (the toolbar's *Render*)
-- Illustration and sketch styles; SVG/PDF export of the 3D scene
-- *Done when:* paper- and cover-quality images; time targets are set when the phase starts
+**Phase 9 — Path tracer and advanced stylized rendering** (now; decided 2026-12-12: 9a the path tracer, 9b stylized styles and vector export)
+- ~~9a: BVH (SAH, parallel build), compute-shader path tracer, materials (matte, glossy, metal, glass), environments and HDRI, depth of field~~ ✔ 9a
+- ~~9a: progressive preview in the 3D view (the toolbar's *Render*), a Render window with tiled final renders, a denoiser of our own~~ ✔ 9a
+- 9b: illustration and sketch styles; SVG/PDF export of the 3D scene
+- *Done when:* paper- and cover-quality images; the time targets are in §5 "Phase 9 decisions"
 
 **Release step — v0.3 with ready-made binaries** (moved up from Phase 10)
 - The v0.3 release and tag, with what has been pushed to GitHub by then; the release still happens when the user asks
@@ -266,6 +276,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 
 **Optional (only when asked; per the 2026-12-09 decision to keep the computation and analysis side from growing)**
 - Phase 6c: Bader, symmetry panel (tolerances, magnetic and layer groups), memory guard, keeping selections, BVS for the slab dipole (decisions in §5)
+- Phase 8: DFT and quantum-chemistry outputs (set aside 2026-12-12; the list is above)
 - Computing MOs and electron densities on the GPU (Molden, .fchk), IR/Raman spectra
 - Molecule builder and UFF
 - mmCIF, SHELX .res/.ins, .vesta import
@@ -483,7 +494,7 @@ Planned (each asked about before it is added):
 |---|---|---|
 | Trajectories | `memmap2` | 7 |
 | Video | `rav1e`, `gif` | 7 |
-| Denoiser | `oidn` (Intel Open Image Denoise) | 9 |
+| Denoiser | ~~`oidn` (Intel Open Image Denoise)~~ our own à-trous filter in WGSL (2026-12-12, the user's decision) | 9 |
 | Vector output of the 3D scene | our own SVG and PDF writers (from 6a), `krilla` if needed | 9 |
 
 From the first plan, not needed: `egui_plot` and `krilla` for plots (6a wrote its own `plot` module with SVG, PDF and PNG output), `transform-gizmo-egui` (we drew the gizmo with egui ourselves, 5a), `egui_extras`, `memchr`, `fast-float2` (the parsers are our own), `zstd`/`xz2` (pure-Rust `ruzstd`/`lzma-rust2` were chosen), `serde` (only `serde_json`), `insta`.
@@ -504,7 +515,7 @@ Versions and license compatibility are checked in CI with `cargo-deny`. Only per
 
 ### 4.2 Rendering and visual quality
 - **Real time:** PBR materials, HDRI environment light, GTAO, soft shadows, outlines, depth of field, AgX tone mapping (Blender's default), TAA/SMAA, order-independent transparency (OIT) for transparent isosurfaces and polyhedra
-- **Path tracer:** BVH (analytic spheres and cylinders + triangle meshes), progressive viewport preview, glass/metal/matte materials, OIDN denoiser, tiled high-resolution rendering
+- **Path tracer:** BVH (analytic spheres and cylinders + triangle meshes), progressive viewport preview, glass/metal/matte materials, a denoiser of our own (OIDN until 2026-12-12), tiled high-resolution rendering
 - **Stylized:** toon/cel, outlines only, illustration (Goodsell style), sketch
 
 ### 4.3 Volumetric data
@@ -1502,16 +1513,47 @@ Each phase ends with a demo, tests and a benchmark report. The next phase starts
   - **Measurements** (reference machine, release): phonopy wrote a 40×40×40 mesh of the NaCl model without symmetry, with eigenvectors (64,000 q-points, 158.5 MB) in 3.2 s. MERGEN3D opens it, scene included, in 0.19 s. `--mode 64000:4` (q = (−1/40, −1/40, −1/40), 7.248 THz) takes 40×40×40 cells of 128,000 atoms: shown in 0.25 s (132,921 spheres, 384,000 bonds, 14.7 MB on the GPU); 30 frames are prepared at 185 frames/s (4.2 ms median, *Keep bonds*). NaCl at X, band 3 (3.980 THz, 2×1×2): an 800×600 AV1 video of 30 frames in 2.6 s (85 ms a frame, 23 ms of it rendering, 0.1 MB); `--save-trajectory` wrote the period as extended XYZ with the `mode_displacement` column.
   - **Validation:** phonopy 4.14.0 in a venv under `target\` (not in the repository). `tools/phonopy_reference.py` writes the yaml files of three spring models (rock salt; wurtzite, with degenerate bands and a compressed `band.yaml.xz`; an unstable CsCl with imaginary modes, its band structure without eigenvectors and its `qpoints.yaml` beside a `phonopy.yaml`) and 13 modulated supercells; the tests read the files and compare: 7·10⁻¹⁰ Å at most (the files' 10 decimals).
 
-### Phase 8 — DFT and quantum-chemistry outputs, lean *(Phase 7 until 2026-12-09)*
+### Phase 8 — DFT and quantum-chemistry outputs, lean *(Phase 7 until 2026-12-09)* — set aside on 2026-12-12
 - vasprun.xml, OUTCAR, QE, CASTEP, FHI-aims; Gaussian and ORCA: structure, energy, forces, moments, frequencies; the last structure and a list of steps
 - A corpus of real files (including the open item from Phase 4)
 - **Done when:** every format has tests with real files. (The MO grids of the old done criterion moved to the optional list.)
 
 ### Phase 9 — Path tracer and advanced stylized rendering
 - BVH (SAH, parallel build), compute-shader path tracer, material model, HDRI, depth of field
-- Progressive viewport preview + tiled final render, OIDN denoiser
+- Progressive viewport preview + tiled final render, OIDN denoiser *(our own denoiser since 2026-12-12)*
 - Illustration and sketch styles; SVG/PDF export of the 3D scene
 - **Done when:** paper- and cover-quality images; render time targets are set when the phase starts.
+- **Phase 9 decisions (2026-12-12, two rounds of questions):**
+  - *The user's decisions (all the recommended option):*
+    - Two parts with interim approvals: **9a** the path tracer (BVH, materials, lighting, depth of field, denoising, a progressive preview in the 3D view, a Render window, the command line); **9b** illustration and sketch styles and SVG/PDF export of the 3D scene.
+    - Denoising by a filter of our own on the GPU: an edge-avoiding à-trous wavelet filter guided by albedo, normal and depth, in WGSL. No OIDN: no new dependency, no download, every adapter.
+    - Rays are traced in software: a BVH built on the CPU in parallel (binned SAH, rayon) and traversed in a compute shader. Spheres, ellipsoids, bond cylinders and arrows are intersected analytically, surfaces as triangles. It runs on every adapter, the CI's WARP and lavapipe included, so the GPU tests cover it; hardware ray queries are not used.
+    - Lighting: environments generated in the program (a studio with soft area lights, a sky, a plain gradient); nothing is downloaded. The user can load an HDR environment of their own (`.hdr`, `.exr`).
+    - The toolbar's RENDER turns the 3D view into a progressive path-traced preview: samples add up while the view is still and start over when it changes; the count shows. A Render window sets the size, samples and denoising, renders large images in tiles and saves them as PNG, TIFF or EXR.
+    - Materials by kind of object: atoms, bonds, polyhedra, isosurfaces and the cell each take a preset (matte, glossy, metal, glass) with a roughness; per-element overrides in Properties › Atoms; kept in projects.
+    - Time targets (reference machine): the 8,640-atom demo at 1920×1080 with 256 samples and denoising in under 30 s; the preview at 1080p at 8 samples per second or more (the demo); 1M atoms: the BVH built in under 3 s and 2 samples per second or more at 1080p; a 4K cover image of 1,024 samples in under 10 minutes.
+  - *My decisions (to be detailed while building):*
+    - A new crate, `mergen3d-pathtracer` (§3.1), for the BVH, the primitives and the WGSL kernels; it takes the scene the raster renderer gets (`SceneGeometry`, the settings that size it: atom scale, uniform radius, bond radius) and the isosurfaces' triangles read back from the GPU. No new dependencies.
+    - What is path traced: atoms (with pies and ellipsoids), bonds (two halves in their atoms' colors), arrows, polyhedra and lattice planes (translucent faces as thin transparent sheets), isosurfaces, slices (their colors as a matte surface), the unit cell as thin cylinders. Labels, measurements, selection marks and the compass go on top as in the raster view. Volume rendering is not path traced in 9a (a note says so) → if wanted later.
+    - The integrator: unidirectional path tracing with the environment sampled by importance (next-event estimation), Russian roulette and a bounce limit; GGX microfacet materials (matte: diffuse; glossy: diffuse under a dielectric coat; metal: a conductor; glass: a rough dielectric with refraction); low-discrepancy samples per pixel; the result goes through the raster view's exposure and AgX tone mapping, so the two views agree in brightness.
+    - The background is the scene's background color by default (white pages for papers); the environment can be shown instead, and PNG and EXR can have a transparent background.
+    - Depth of field: a thin lens with an aperture and a focus distance; a click on an atom sets the focus. Orthographic views are path traced too (no depth of field).
+    - The GPU's work is split into slices of a few milliseconds a frame, so the window keeps responding during a preview and a final render; while the view moves, the preview starts over at once.
+    - The Render window: sizes as in *Export Image* (up to 16K), samples, bounces, denoising, environment, depth of field; a progress bar with the time left and Stop, which keeps the image so far.
+    - The command line: `--render out.png` with `--offscreen` (as `--image`), `--samples`, `--bounces`, `--environment studio|sky|gradient|file.hdr`, `--no-denoise`, `--focus`, `--aperture`; it prints the BVH and render times.
+    - Projects keep the render settings: materials, environment (the path of an HDR file, not the file), samples, bounces, denoising, depth of field.
+    - Our own small Radiance `.hdr` reader; `.exr` through the `exr` crate already used for export.
+    - Tests: the BVH against brute force on random rays; intersections of every primitive on the CPU; on the GPU, a white furnace test (a white diffuse sphere in a uniform white environment disappears), the silhouette of a sphere against the raster view's, a glass sphere's refraction, the denoiser on a noisy image of a known clean one; README images of the demo.
+- **Phase 9a results (2026-12-12):**
+  - **The hierarchy** (`bvh`): shapes are referenced as kind and index (sphere, bond, mesh triangle, surface triangle, arrow); a binned SAH (16 bins) splits until 4 shapes, leaves hold up to 8. Nodes of 64 bytes hold both children's boxes, so a ray tests two boxes per node read. Built in parallel with rayon: 42,373 shapes in 16–18 ms, 4,548,303 in 0.96 s. The tree is checked against brute force on random rays.
+  - **The scene** (`scene`): taken from what the raster renderer drew, read back from the GPU (`Renderer::read_scene`, the isosurfaces' clipped triangles included), so hidden atoms, boundaries and clipping are the view's; `Renderer::scene_version` counts changes, and the app builds again on a background thread when it moves. Spheres carry their material slot: the five kinds, then elements with their own material.
+  - **The kernel** (`pathtrace.wgsl`): exact hits for spheres and ellipsoids (from inside too), bond capsules, arrow cylinders and cones, triangles (Möller–Trumbore). One light sample per bounce: the key light's disk or the environment by its table, weighed against the BSDF by the power heuristic; Russian roulette after the third bounce; indirect light clamped at luminance 16 against fireflies. Materials: matte (Lambert), glossy (Lambert under a GGX coat, f0 0.04), metal (GGX, Schlick with the color as F0), glass (Fresnel dielectric, rough through visible normals; solid for spheres and bonds, a thin sheet for triangles and arrows). Faces with an opacity let camera rays through at random and dim shadow rays by 1 − α. Accumulation keeps 48 bytes a pixel (color and coverage, albedo and luminance², normal and depth).
+  - **Light** (`environment`, `hdr`): latitude-longitude maps baked on the CPU and uploaded as half floats with a CDF for sampling; made maps are 512×256. Studio (the raster view's): a bright sky over a dark floor, a fill from the viewer's side and a key light of irradiance 3.3 with a 3° disk, turning with the camera like Gradient; Sky: a sun of irradiance 3.0 over a blue dome, fixed to the scene. HDR images are shrunk to 2048 pixels wide; `.hdr` is read by our own RGBE reader (flat and run-length scanlines, `-Y H +X W`), `.exr` by the `exr` crate.
+  - **Denoising and finish** (`resolve.wgsl`): the color is divided by the albedo, smoothed by five à-trous passes (steps 1 to 16, a reach of 62 pixels) weighted by normal, relative depth, coverage and a luminance difference scaled by the local variance, multiplied back, then exposed and tone-mapped by the raster view's AgX.
+  - **In the app** (`app::path_trace`, `ui::render`): the raster lighting pass shows the traced image where it has shapes and keeps lines and slices; temporal accumulation, ambient occlusion, shadows and the raster's translucent faces are skipped while tracing. The preview adapts its work per frame (2¹⁵ to 2²⁷ samples a dispatch) to keep frames between 26 and 45 ms and shows the count, the rate and the hierarchy. The Render window renders through *Export Image*'s tiles (1024 pixels, margins of 64 when denoising), each traced to the full count and composited like the view.
+  - **Changed while building:** the unit cell and slices keep the raster view's thin lines and colors (they are drawn as flat pixels), so the materials are for atoms, bonds, polyhedra (with lattice planes), isosurfaces and arrows. `--render` is a switch: in the window it turns RENDER on, with `--offscreen` it path traces `--image`. Focus is the camera's target or a distance in Å (no click to focus); orthographic views have no depth of field. The render's progress is *Export Image*'s (percent and Cancel, no time left; Cancel keeps nothing). EXR from a path-traced render is the display-referred image made linear, like *Export Image*'s. The tests compare coverage at known points instead of a silhouette against the raster view, and the white furnace covers glass instead of a refraction picture.
+  - **Tried by hand in the window** (computer use): RENDER through *File → Render Image…* and the window's check, orbiting (the picture starts over and fills again), Sky, metal atoms, oxygen as its own glass material in Properties › Atoms, an HDR image opened from the window and shown behind the scene, depth of field with a wider lens, and a 2422×1006 render in three tiles to PNG (no seam: the step across a tile edge is 5.7 levels against 5.2 beside it). Found and fixed: *Render image…* stayed disabled until *Export Image* had been opened (the size now defaults to twice the view's), the window ran off short screens (it now scrolls), the readback of the scene panicked on unaligned bytes, and an image resolved before a reset could show for a frame (a generation count guards it). The RENDER button itself could not be clicked by the tool (a hidden window covers that corner, as before); `--render` and the window's check were used instead.
+  - **Measurements** (reference machine, release, Studio, 6 bounces, denoised): the demo (8,640 atoms, 42,373 shapes) at 1920×1080 with 256 samples in 13.8 s (38.4 M samples/s; target 30 s); the preview of the demo in the window at 40.7 samples/s in a 1211×503 view, 12 at 1080p (target 8); 975,560 atoms (4,548,303 shapes): the hierarchy in 0.96 s (target 3 s), 11.1 samples/s at 1080p offscreen (target 2) and 29.8 in the window's view; the demo at 3840×2160 with 1,024 samples in 202 s (target 10 min).
 
 ### Release step — v0.3 with ready-made binaries *(moved up from Phase 10)*
 - The v0.3 release; a Windows zip and a Linux package from GitHub Actions; installation in the README

@@ -13,7 +13,7 @@ use mergen3d_render::{
 
 use crate::animation::CameraTrack;
 use crate::cli::{Args, SliceArgs};
-use crate::export::{self, ExportJob, ExportOptions, ImageFormat, Progress};
+use crate::export::{self, ExportJob, ExportOptions, ImageFormat, Progress, TraceJob};
 use crate::isosurfaces::{self, ColorSource, IsosurfaceStyle};
 use crate::measure::{self, MeasureKind, Measurement};
 use crate::palette::Palette;
@@ -24,10 +24,12 @@ use crate::polyhedra::{self, PolyhedraStyle};
 use crate::scene::{AtomStyle, BALL_AND_STICK_BOND, Scene, cell_color, group_thousands};
 use crate::selection::{SphereSet, labelled};
 use crate::slices;
+use crate::ui::render::RenderOptions;
 use crate::ui::timeline::{fs_text, place_text};
 use crate::ui::{BACKGROUND, UiState};
 use crate::vectors::{self, VectorStyle};
 use crate::video::{VideoSettings, VideoWriter, draw_label};
+use mergen3d_pathtracer::{PathTracer, PtScene, SceneInput};
 
 /// Frames rendered before measuring, so pipeline creation and first-use
 /// costs don't skew the numbers.
@@ -513,9 +515,35 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     if let Some((path, options)) = args.image_request((width, height)) {
         let started = Instant::now();
         let settings = *renderer.settings();
-        let mut job = ExportJob::new(path.clone(), options, &camera, settings, height)?;
-        while job.step(&ctx.device, &ctx.queue, &mut renderer) != Progress::Done {}
+        let mut tracer = None;
+        let mut job = if args.render.on {
+            let render = args.render_options(&RenderOptions::default())?;
+            tracer = Some(path_tracer(&ctx, &renderer, &render)?);
+            let trace = TraceJob {
+                samples: render.samples,
+                settings: render.trace_settings(settings.exposure),
+            };
+            ExportJob::path_traced(path.clone(), options, &camera, settings, height, trace)?
+        } else {
+            ExportJob::new(path.clone(), options, &camera, settings, height)?
+        };
+        let traced_from = Instant::now();
+        while job.step(&ctx.device, &ctx.queue, &mut renderer, tracer.as_mut()) != Progress::Done {}
         job.restore(&mut renderer);
+        if let Some(samples) =
+            args.render.on.then(|| args.render_options(&RenderOptions::default()))
+        {
+            let samples = u64::from(samples?.samples);
+            let seconds = traced_from.elapsed().as_secs_f64();
+            let pixel_samples = u64::from(options.width) * u64::from(options.height) * samples;
+            let rate = pixel_samples as f64 / seconds;
+            println!(
+                "  path traced: {samples} samples in {seconds:.1} s, {:.1} M samples/s \
+                 ({:.1} samples/s at 1920 x 1080)",
+                rate / 1e6,
+                rate / (1920.0 * 1080.0)
+            );
+        }
         let image = job.into_image();
         export::write(&image, &path, &options)?;
         println!(
@@ -542,6 +570,36 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         render_video(&ctx, &mut renderer, &mut scene, input, &look, args, path, &settings)?;
     }
     Ok(())
+}
+
+/// A path tracer holding what `renderer` draws, lit and made of what
+/// `render` says.
+fn path_tracer(
+    ctx: &GpuContext,
+    renderer: &Renderer,
+    render: &RenderOptions,
+) -> Result<PathTracer> {
+    let copy = renderer.read_scene(&ctx.device, &ctx.queue);
+    let input = SceneInput {
+        geometry: copy.geometry(),
+        surfaces: &copy.surfaces,
+        settings: *renderer.settings(),
+        sphere_materials: &[],
+    };
+    let scene = PtScene::build(&input);
+    let stats = scene.stats;
+    println!(
+        "  path tracer: {} shapes, {} nodes, depth {}, hierarchy in {:.0} ms",
+        group_thousands(stats.primitives),
+        group_thousands(stats.nodes),
+        stats.depth,
+        stats.build.as_secs_f64() * 1e3
+    );
+    let mut tracer = PathTracer::new(&ctx.device, &ctx.queue);
+    tracer.set_scene(&ctx.device, &scene)?;
+    tracer.set_materials(&ctx.device, &ctx.queue, &render.materials);
+    tracer.set_lighting(&ctx.device, &ctx.queue, &render.lighting);
+    Ok(tracer)
 }
 
 /// How the offscreen scene is drawn, for drawing it again as frames change.
@@ -709,7 +767,7 @@ fn render_video(
         let render = *renderer.settings();
         let mut job =
             ExportJob::video_frame(options, &view, render, input.screen_height, target.take())?;
-        while job.step(&ctx.device, &ctx.queue, renderer) != Progress::Done {}
+        while job.step(&ctx.device, &ctx.queue, renderer, None) != Progress::Done {}
         job.restore(renderer);
         let (image, kept) = job.into_parts();
         drawing += drawn.elapsed();

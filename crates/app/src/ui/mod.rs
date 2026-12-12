@@ -13,6 +13,7 @@ mod icons;
 mod map;
 mod modes;
 mod panels;
+pub mod render;
 mod saved;
 mod surfaces;
 pub mod theme;
@@ -369,6 +370,11 @@ pub enum Action {
     StartExport,
     /// Stop rendering the image.
     CancelExport,
+    /// Ask for a file name, then path trace the image the Export Image
+    /// window describes with the Render window's settings.
+    StartRender,
+    /// Ask for an HDR image of surroundings to light the scene with.
+    OpenEnvironment,
     /// Ask for a file name, then make the video the Export Video window
     /// describes.
     StartVideo,
@@ -611,6 +617,7 @@ struct OpenWindows {
     volume_render: bool,
     measurements: bool,
     export: bool,
+    render: bool,
     video: bool,
     save_trajectory: bool,
     about: bool,
@@ -836,6 +843,11 @@ pub struct UiState {
     export_locked: bool,
     /// Share of the image rendered, while one is.
     pub export_progress: Option<f32>,
+    /// Path traced images: light, materials, quality.
+    pub render: render::RenderOptions,
+    /// The 3D view is path traced (RENDER).
+    pub path_traced: bool,
+    pub render_status: render::RenderStatus,
     /// The video the Export Video window describes.
     pub video: crate::video::VideoSettings,
     /// While a video is made: how far it got.
@@ -1071,6 +1083,9 @@ impl UiState {
             export: ExportOptions { width: 0, height: 0, ..ExportOptions::default() },
             export_locked: true,
             export_progress: None,
+            render: render::RenderOptions::default(),
+            path_traced: false,
+            render_status: render::RenderStatus::default(),
             video: crate::video::VideoSettings::default(),
             video_progress: None,
             trajectory_save: TrajectorySave::default(),
@@ -1293,6 +1308,7 @@ impl UiState {
                 self.open_export();
                 return true;
             }
+            "render" => w.render = true,
             _ => return false,
         }
         true
@@ -1859,6 +1875,13 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
             state.open_export();
         }
         if ui
+            .button("Render Image...")
+            .on_hover_text("A path traced image: light, materials and samples")
+            .clicked()
+        {
+            state.windows.render = true;
+        }
+        if ui
             .button("Export Video...")
             .on_hover_text(
                 "The trajectory's frames, or a camera animation, as an MP4, GIF or PNG sequence",
@@ -2402,8 +2425,14 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            widgets::outline_button(ui, "Render", false, 0.0)
-                .on_hover_text("Path-traced rendering arrives in Phase 9");
+            let response = widgets::outline_toggle(ui, "Render", state.path_traced, 0.0)
+                .on_hover_text("Path trace the 3D view: real shadows, reflections and glass");
+            if response.clicked() {
+                state.path_traced = !state.path_traced;
+                if state.path_traced {
+                    state.windows.render = true;
+                }
+            }
             group_gap(ui);
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

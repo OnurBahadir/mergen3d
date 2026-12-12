@@ -1,6 +1,6 @@
 //! Command-line options.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mergen3d_analysis::profile::{Shape, Width};
@@ -18,10 +18,12 @@ use crate::isosurfaces::Gradient;
 use crate::playback::{FPS_RANGE, MAX_BETWEEN, MAX_TRAIL_LENGTH, PlaybackSettings, Repeat};
 use crate::plot::PlotFormat;
 use crate::scene::AtomStyle;
+use crate::ui::render::RenderOptions;
 use crate::ui::{Amount, LabelMode};
 use crate::video::{
     FPS_RANGE as VIDEO_FPS, MAX_SIDE as VIDEO_MAX_SIDE, VideoFormat, VideoSettings,
 };
+use mergen3d_pathtracer::{EnvImage, Environment};
 
 pub const USAGE: &str = "\
 MERGEN3D - Molecular & Electronic Rendering Graphics Engine
@@ -175,8 +177,8 @@ OPTIONS:
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
-                          (the first --phase), export, elements (the periodic table of
-                          edit mode's Add tool), data (Structure Data), new (New
+                          (the first --phase), export, render, elements (the periodic
+                          table of edit mode's Add tool), data (Structure Data), new (New
                           Structure) or transform (Transform); may be repeated
     --edit                Start in edit mode
     --move <DX,DY,DZ>     Move the selected atoms (--select) by DX,DY,DZ Å; may be repeated
@@ -277,6 +279,14 @@ OPTIONS:
     --image-format <FMT>  png8, png16, tiff16 or exr [default: from the file name]
     --transparent         Give --image a transparent background
     --dpi <N>             Pixels per inch stored in --image [default: 300]
+    --render              Path trace: the 3D view (RENDER on), or --image with --offscreen
+    --samples <N>         Samples per pixel of a path traced --image, 1 to 16384 [default: 256]
+    --bounces <N>         Surfaces a path bounces off, 1 to 32 [default: 6]
+    --environment <E>     Light of path tracing: studio, sky, gradient, or an .hdr/.exr file
+                          of surroundings [default: studio]
+    --no-denoise          Keep the path traced image's noise
+    --aperture <Å>        Depth of field: the lens radius in Å (perspective views)
+    --focus <Å>           Distance in focus from the eye [default: the camera target]
     --video <PATH>        With --offscreen, render the trajectory's frames (or, without one,
                           a turntable) as a video: .mp4 (AV1), .gif or .png (numbered frames)
     --video-codec <C>     av1, or h264 through ffmpeg on the path [default: av1]
@@ -297,6 +307,33 @@ OPTIONS:
 
 /// Most demo cells along one axis: at most 5 * 120^3 = 8.64 M atoms (173 MB on the GPU).
 pub const MAX_SUPERCELL: u32 = 120;
+
+/// Path tracing from the command line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderArgs {
+    pub on: bool,
+    pub samples: Option<u32>,
+    pub bounces: Option<u32>,
+    /// `studio`, `sky`, `gradient` or a file.
+    pub environment: Option<String>,
+    pub denoise: bool,
+    pub aperture: Option<f32>,
+    pub focus: Option<f32>,
+}
+
+impl Default for RenderArgs {
+    fn default() -> Self {
+        Self {
+            on: false,
+            samples: None,
+            bounces: None,
+            environment: None,
+            denoise: true,
+            aperture: None,
+            focus: None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Args {
@@ -355,6 +392,7 @@ pub struct Args {
     pub image_format: Option<ImageFormat>,
     pub transparent: bool,
     pub dpi: f32,
+    pub render: RenderArgs,
     pub isosurfaces: IsoArgs,
     pub slices: SliceArgs,
     pub arithmetic: ArithArgs,
@@ -657,6 +695,38 @@ pub enum ViewDirection {
 impl Args {
     /// The image `--image` asks for, `size` pixels unless `--image-size`
     /// says otherwise.
+    /// The Render window's settings with this command line's changes;
+    /// fails if an environment file can not be read.
+    pub fn render_options(&self, base: &RenderOptions) -> Result<RenderOptions> {
+        let r = &self.render;
+        let mut options = base.clone();
+        if let Some(samples) = r.samples {
+            options.samples = samples;
+        }
+        if let Some(bounces) = r.bounces {
+            options.bounces = bounces;
+        }
+        options.denoise &= r.denoise;
+        if let Some(aperture) = r.aperture {
+            options.depth_of_field = true;
+            options.aperture = aperture;
+        }
+        if r.focus.is_some() {
+            options.focus = r.focus;
+        }
+        if let Some(name) = &r.environment {
+            options.lighting.environment = match Environment::from_key(name) {
+                Some(environment) => environment,
+                None => {
+                    let image = EnvImage::open(Path::new(name))
+                        .with_context(|| format!("--environment `{name}`"))?;
+                    Environment::Image(std::sync::Arc::new(image))
+                }
+            };
+        }
+        Ok(options)
+    }
+
     pub fn image_request(&self, size: (u32, u32)) -> Option<(PathBuf, ExportOptions)> {
         let path = self.image.clone()?;
         let (width, height) = self.image_size.unwrap_or(size);
@@ -693,7 +763,7 @@ pub const TABS: [&str; 9] =
     ["output", "atoms", "summary", "symmetry", "map", "diffraction", "analysis", "modes", "log"];
 
 /// Names `--show` accepts.
-pub const WINDOWS: [&str; 21] = [
+pub const WINDOWS: [&str; 22] = [
     "properties",
     "atoms",
     "bond-style",
@@ -711,6 +781,7 @@ pub const WINDOWS: [&str; 21] = [
     "orientation",
     "phase",
     "export",
+    "render",
     "elements",
     "data",
     "new",
@@ -754,6 +825,7 @@ impl Default for Args {
             image_format: None,
             transparent: false,
             dpi: 300.0,
+            render: RenderArgs::default(),
             isosurfaces: IsoArgs::default(),
             slices: SliceArgs::default(),
             arithmetic: ArithArgs::default(),
@@ -1177,6 +1249,37 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                     bail!("--dpi must be between 1 and 100000");
                 }
                 parsed.dpi = dpi;
+            }
+            "--render" => parsed.render.on = true,
+            "--samples" => {
+                let samples: u32 = parse_number(&value("--samples")?, "--samples")?;
+                if !(1..=RenderOptions::MAX_SAMPLES).contains(&samples) {
+                    bail!("--samples must be between 1 and {}", RenderOptions::MAX_SAMPLES);
+                }
+                parsed.render.samples = Some(samples);
+            }
+            "--bounces" => {
+                let bounces: u32 = parse_number(&value("--bounces")?, "--bounces")?;
+                if !(1..=32).contains(&bounces) {
+                    bail!("--bounces must be between 1 and 32");
+                }
+                parsed.render.bounces = Some(bounces);
+            }
+            "--environment" => parsed.render.environment = Some(value("--environment")?),
+            "--no-denoise" => parsed.render.denoise = false,
+            "--aperture" => {
+                let aperture: f32 = parse_number(&value("--aperture")?, "--aperture")?;
+                if !(aperture > 0.0 && aperture <= 100.0) {
+                    bail!("--aperture is a lens radius in Å, above 0 and at most 100");
+                }
+                parsed.render.aperture = Some(aperture);
+            }
+            "--focus" => {
+                let focus: f32 = parse_number(&value("--focus")?, "--focus")?;
+                if !(focus > 0.0 && focus.is_finite()) {
+                    bail!("--focus is a distance in Å, above 0");
+                }
+                parsed.render.focus = Some(focus);
             }
             "--plane" => parsed.planes.push(parse_plane(&value("--plane")?)?),
             "--hbonds" => parsed.hydrogen_bonds = true,
@@ -2466,6 +2569,51 @@ mod tests {
 
     fn run(args: &[&str]) -> Result<Command> {
         parse(args.iter().map(ToString::to_string))
+    }
+
+    #[test]
+    fn path_tracing_options_parse() {
+        let Command::Run(args) = run(&[
+            "--render",
+            "--samples",
+            "64",
+            "--bounces",
+            "4",
+            "--environment",
+            "sky",
+            "--no-denoise",
+            "--aperture",
+            "0.2",
+            "--focus",
+            "30",
+        ])
+        .unwrap() else {
+            panic!("expected a run")
+        };
+        assert!(args.render.on);
+        let options = args.render_options(&RenderOptions::default()).unwrap();
+        assert_eq!((options.samples, options.bounces), (64, 4));
+        assert_eq!(options.lighting.environment, Environment::Sky);
+        assert!(!options.denoise && options.depth_of_field);
+        assert_eq!((options.aperture, options.focus), (0.2, Some(30.0)));
+        // Unset options keep the window's.
+        let Command::Run(plain) = run(&[]).unwrap() else { panic!("expected a run") };
+        assert_eq!(
+            plain.render_options(&RenderOptions::default()).unwrap(),
+            RenderOptions::default()
+        );
+        for bad in [
+            &["--samples", "0"][..],
+            &["--bounces", "40"],
+            &["--aperture", "-1"],
+            &["--focus", "0"],
+        ] {
+            assert!(run(bad).is_err(), "{bad:?}");
+        }
+        let Command::Run(missing) = run(&["--environment", "no/such.hdr"]).unwrap() else {
+            panic!("expected a run")
+        };
+        assert!(missing.render_options(&RenderOptions::default()).is_err());
     }
 
     #[test]

@@ -17,6 +17,8 @@
 // One bit per sphere: selected now, and as shown in the last frame.
 @group(0) @binding(8) var<storage, read> selection: array<u32>;
 @group(0) @binding(9) var<storage, read> shown_selection: array<u32>;
+// The path traced image (premultiplied), used while v.flags.w is 1.
+@group(0) @binding(10) var traced_tex: texture_2d<f32>;
 
 const BOND_ID: u32 = 0x80000000u;
 const MESH_ID: u32 = 0x40000000u;
@@ -226,6 +228,18 @@ fn fs_lighting(in: ScreenIn) -> @location(0) vec4<f32> {
 fn shade(in: ScreenIn) -> vec3<f32> {
     let px = vec2<i32>(in.pos.xy);
     let depth = textureLoad(depth_tex, px, 0);
+    if v.flags.w > 0.5 {
+        // Lines and slices stay flat; the rest is the traced image over
+        // the background.
+        if depth > 0.0 {
+            let albedo = textureLoad(albedo_tex, px, 0);
+            if albedo.a < 0.5 {
+                return albedo.rgb;
+            }
+        }
+        let traced = textureLoad(traced_tex, px, 0);
+        return traced.rgb + (1.0 - traced.a) * v.background.rgb;
+    }
     if depth <= 0.0 {
         return v.background.rgb;
     }

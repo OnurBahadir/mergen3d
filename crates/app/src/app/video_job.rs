@@ -294,7 +294,7 @@ impl Running {
                 }
                 Stage::Render(frame) => {
                     while let Progress::Working(_) =
-                        frame.step(&self.device, &self.queue, &mut self.renderer)
+                        frame.step(&self.device, &self.queue, &mut self.renderer, None)
                     {
                         if slice.elapsed() > EXPORT_SLICE {
                             return Ok(None);

@@ -36,7 +36,8 @@ struct View {
     // x: 1 if atoms are drawn (bond colors then split between the atom
     // surfaces instead of at the middle); y: scale of sizes given in pixels
     // (1 on screen, more in images rendered larger); z: height in pixels of
-    // the whole image (more than the target's when rendering a tile of it).
+    // the whole image (more than the target's when rendering a tile of it);
+    // w: 1 when a path traced image replaces the lit surfaces.
     flags: vec4<f32>,
     // rgb: selection color, linear; w: width of the selection ring in pixels.
     highlight: vec4<f32>,

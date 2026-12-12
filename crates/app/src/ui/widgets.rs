@@ -253,6 +253,32 @@ pub fn outline_button(ui: &mut Ui, label: &str, enabled: bool, width: f32) -> Re
     response
 }
 
+/// An accent-outlined button that stays tinted while `on` (RENDER).
+pub fn outline_toggle(ui: &mut Ui, label: &str, on: bool, width: f32) -> Response {
+    let text = galley(ui, caps(label, 10.5, if on { TEXT_STRONG } else { ACCENT }));
+    let size = vec2((text.size().x + 24.0).max(width), 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, sense(true));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if on {
+            painter.rect_filled(rect, CornerRadius::same(2), ACCENT.gamma_multiply(0.35));
+        } else if response.hovered() {
+            painter.rect_filled(rect, CornerRadius::same(2), ACCENT_TINT);
+        }
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(2),
+            Stroke::new(1.0, ACCENT),
+            StrokeKind::Inside,
+        );
+        let pos = rect.center() - text.size() / 2.0;
+        let color = if on { TEXT_STRONG } else { ACCENT };
+        painter.galley_with_override_text_color(pos, text, color);
+    }
+    response
+}
+
 /// Underlined tabs inside a panel. Returns the index clicked this frame.
 pub fn underline_tabs(
     ui: &mut Ui,

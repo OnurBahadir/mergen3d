@@ -1838,6 +1838,7 @@ dependencies = [
  "mergen3d-core",
  "mergen3d-geometry",
  "mergen3d-io",
+ "mergen3d-pathtracer",
  "mergen3d-render",
  "mergen3d-symmetry",
  "png",
@@ -1903,6 +1904,23 @@ dependencies = [
  "ruzstd",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mergen3d-pathtracer"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "exr",
+ "glam 0.34.3",
+ "half",
+ "mergen3d-render",
+ "naga",
+ "pollster",
+ "rayon",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
 ]
 
 [[package]]

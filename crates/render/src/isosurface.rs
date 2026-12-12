@@ -272,6 +272,8 @@ pub(crate) struct Surface {
     pub bind: wgpu::BindGroup,
     /// Center and radius of a sphere around it.
     pub extent: Option<(Vec3, f32)>,
+    /// The drawn box in the grid's fractional coordinates.
+    clip: Option<[Vec3; 2]>,
 }
 
 /// Grids and isosurfaces on the GPU.
@@ -459,6 +461,7 @@ impl Isosurfaces {
             surface.vertex_count = count.min(surface.capacity) / 3 * 3;
             surface.opaque = spec.color[3] == 255;
             surface.extent = self.extent(spec);
+            surface.clip = spec.clip;
             triangles.push(surface.vertex_count / 3);
         }
         self.surfaces = surfaces;
@@ -632,7 +635,31 @@ impl Isosurfaces {
         });
         encoder.copy_buffer_to_buffer(&surface.vertices, 0, &readback, 0, size);
         queue.submit([encoder.finish()]);
-        bytemuck::cast_slice(&read_buffer(device, &readback)).to_vec()
+        bytemuck::pod_collect_to_vec(&read_buffer(device, &readback))
+    }
+
+    /// The triangles of all surfaces, read back, without those whose
+    /// middle lies outside their clip box (the view cuts them by pixel).
+    pub fn drawn_vertices(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<SurfaceVertex> {
+        let mut all = Vec::new();
+        for (i, surface) in self.surfaces.iter().enumerate() {
+            let vertices = self.read_vertices(device, queue, i);
+            match surface.clip {
+                None => all.extend(vertices),
+                Some([lo, hi]) => {
+                    let (lo, hi) = (lo - Vec3::splat(1e-5), hi + Vec3::splat(1e-5));
+                    for triangle in vertices.as_chunks::<3>().0 {
+                        let middle =
+                            triangle.iter().map(|v| Vec3::from(v.position)).sum::<Vec3>() / 3.0;
+                        let frac = self.to_frac.transform_point3(middle);
+                        if frac.cmpge(lo).all() && frac.cmple(hi).all() {
+                            all.extend_from_slice(triangle);
+                        }
+                    }
+                }
+            }
+        }
+        all
     }
 
     pub fn gpu_bytes(&self) -> u64 {
@@ -700,6 +727,7 @@ impl Surface {
             opaque: true,
             bind,
             extent: None,
+            clip: None,
         }
     }
 

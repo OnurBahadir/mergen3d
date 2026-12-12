@@ -36,7 +36,7 @@ pub use isosurface::{
     ColorMap, GridValues, IsosurfaceSpec, SurfaceVertex, VOLUME_BUDGET, VolumeFit, VolumeUpload,
 };
 pub use pick::{Pick, Picked, Picker};
-pub use renderer::{ACCUMULATED_FRAMES, Renderer, ViewWindow};
+pub use renderer::{ACCUMULATED_FRAMES, Renderer, SceneCopy, ViewWindow};
 pub use scene::{
     ArrowInstance, BondInstance, LineInstance, PieTable, SceneGeometry, SphereInstance,
     TriangleInstance,
@@ -44,5 +44,6 @@ pub use scene::{
 pub use settings::{Lighting, RenderSettings};
 pub use slice::{MAX_SLICE_CORNERS, SliceSpec, SliceStyle};
 pub use target::{
-    COLOR_FORMAT, DEPTH_FORMAT, DISPLAY_FORMAT, EXPORT_FORMAT, ViewportTarget, read_texture_rgba8,
+    COLOR_FORMAT, DEPTH_FORMAT, DISPLAY_FORMAT, EXPORT_FORMAT, ViewportTarget, read_texture,
+    read_texture_rgba8,
 };

@@ -212,7 +212,7 @@ pub fn read_texture_rgba8(
 
 /// Reads a whole texture of `texel_bytes`-byte texels back to the CPU,
 /// tightly packed.
-fn read_texture(
+pub fn read_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
