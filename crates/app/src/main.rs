@@ -17,6 +17,7 @@ mod palette;
 mod phases;
 mod picking;
 mod planes;
+mod playback;
 mod plot;
 mod polyhedra;
 mod project;

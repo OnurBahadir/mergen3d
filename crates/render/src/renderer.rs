@@ -686,6 +686,20 @@ impl Renderer {
         self.invalidate();
     }
 
+    /// Rewrites all the spheres of the scene, which may have moved (a
+    /// trajectory frame with the same spheres and bonds); the shadow bounds
+    /// follow. Bonds keep joining the same spheres.
+    pub fn move_spheres(&mut self, queue: &wgpu::Queue, spheres: &[SphereInstance]) {
+        let count = (self.buffers.sphere_count as usize).min(spheres.len());
+        let spheres = &spheres[..count];
+        if spheres.is_empty() {
+            return;
+        }
+        queue.write_buffer(&self.buffers.spheres, 0, bytemuck::cast_slice(spheres));
+        self.bounds.spheres = extent(spheres.iter().map(|s| Vec3::from_array(s.position)));
+        self.invalidate();
+    }
+
     /// Marks spheres as selected: bit `i % 32` of `words[i / 32]` is sphere
     /// `i`. Missing words count as zero.
     pub fn set_selection(&mut self, words: &[u32]) {

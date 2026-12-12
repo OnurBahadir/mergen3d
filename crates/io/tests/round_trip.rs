@@ -42,11 +42,18 @@ proptest! {
                 Format::Pdb => 1e-3,
                 Format::Mol => 1e-4,
                 Format::Cif => 1e-4,
-                Format::Poscar | Format::Xyz | Format::Xsf => 1e-8,
+                Format::Poscar | Format::Xyz | Format::Xsf | Format::LammpsData => 1e-8,
                 Format::Cube => unreachable!("not writable alone"),
             };
             for (p, q) in s.atoms.positions().iter().zip(again.atoms.positions()) {
-                prop_assert!(p.distance(*q) < tolerance, "{}: {} vs {}", format, p, q);
+                let moved = match (format, s.lattice, again.lattice) {
+                    // LAMMPS turns the cell to put a along x: compare fractions.
+                    (Format::LammpsData, Some(before), Some(after)) => before
+                        .to_cartesian(before.to_fractional(*p) - after.to_fractional(*q))
+                        .length(),
+                    _ => p.distance(*q),
+                };
+                prop_assert!(moved < tolerance, "{}: {} vs {}", format, p, q);
             }
             prop_assert_eq!(again.lattice.is_some(), format != Format::Mol);
         }

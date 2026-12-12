@@ -27,40 +27,14 @@ pub fn read_with_grids(
 }
 
 /// The structure and the text after its atom positions.
-fn read_parts<'a>(
+pub(crate) fn read_parts<'a>(
     text: &'a str,
     warnings: &mut Vec<String>,
 ) -> Result<(Structure, &'a str), ReadError> {
     let mut lines = Lines::new(text);
     let title = lines.expect("the title line")?.trim().to_owned();
 
-    let scale_line = lines.expect("the scale factor")?;
-    let scales: Vec<f64> = scale_line.split_whitespace().map_while(real).take(3).collect();
-    if scales.is_empty() || scales.len() == 2 {
-        return Err(lines.error("expected one scale factor, or three (x, y, z)"));
-    }
-
-    let mut vectors = [DVec3::ZERO; 3];
-    for (i, vector) in vectors.iter_mut().enumerate() {
-        let line = lines.expect("a lattice vector")?;
-        *vector = three_numbers(line)
-            .ok_or_else(|| lines.error(format!("lattice vector {} needs three numbers", i + 1)))?;
-    }
-    // A negative scale is the cell volume; three scales stretch x, y and z.
-    let stretch = match scales[..] {
-        [s] if s < 0.0 => {
-            let volume = vectors[0].dot(vectors[1].cross(vectors[2])).abs();
-            DVec3::splat((-s / volume).cbrt())
-        }
-        [s] => DVec3::splat(s),
-        [x, y, z] => DVec3::new(x, y, z),
-        _ => unreachable!("checked above"),
-    };
-    for vector in &mut vectors {
-        *vector *= stretch;
-    }
-    let lattice = Lattice::new(vectors[0], vectors[1], vectors[2])
-        .map_err(|e| lines.error(format!("the cell is invalid: {e}")))?;
+    let (lattice, stretch) = read_cell(&mut lines)?;
 
     // VASP 5 has a line of species names before the counts; VASP 4 does not.
     let mut line = lines.expect("the atom counts")?;
@@ -140,6 +114,39 @@ fn read_parts<'a>(
         });
     }
     Ok((structure, rest))
+}
+
+/// The scale line and the three lattice vectors after the title; also how
+/// Cartesian positions are stretched.
+pub(crate) fn read_cell(lines: &mut Lines) -> Result<(Lattice, DVec3), ReadError> {
+    let scale_line = lines.expect("the scale factor")?;
+    let scales: Vec<f64> = scale_line.split_whitespace().map_while(real).take(3).collect();
+    if scales.is_empty() || scales.len() == 2 {
+        return Err(lines.error("expected one scale factor, or three (x, y, z)"));
+    }
+
+    let mut vectors = [DVec3::ZERO; 3];
+    for (i, vector) in vectors.iter_mut().enumerate() {
+        let line = lines.expect("a lattice vector")?;
+        *vector = three_numbers(line)
+            .ok_or_else(|| lines.error(format!("lattice vector {} needs three numbers", i + 1)))?;
+    }
+    // A negative scale is the cell volume; three scales stretch x, y and z.
+    let stretch = match scales[..] {
+        [s] if s < 0.0 => {
+            let volume = vectors[0].dot(vectors[1].cross(vectors[2])).abs();
+            DVec3::splat((-s / volume).cbrt())
+        }
+        [s] => DVec3::splat(s),
+        [x, y, z] => DVec3::new(x, y, z),
+        _ => unreachable!("checked above"),
+    };
+    for vector in &mut vectors {
+        *vector *= stretch;
+    }
+    let lattice = Lattice::new(vectors[0], vectors[1], vectors[2])
+        .map_err(|e| lines.error(format!("the cell is invalid: {e}")))?;
+    Ok((lattice, stretch))
 }
 
 /// Species names from the VASP 5 line, else (VASP 4) from the title or the

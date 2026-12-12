@@ -15,6 +15,7 @@ mod panels;
 mod saved;
 mod surfaces;
 pub mod theme;
+pub mod timeline;
 pub use analysis::AnalysisExport;
 pub use diffraction::DiffractionExport;
 mod transform;
@@ -194,6 +195,12 @@ pub enum Action {
     /// Ask for a file, then open it.
     OpenDialog,
     Open(PathBuf),
+    /// Ask for a folder of NEB images, then open it as a trajectory.
+    OpenNebDialog,
+    /// Open a LAMMPS file again with these elements for atom types 1, 2, …
+    OpenWithTypes(PathBuf, Vec<mergen3d_core::Element>),
+    /// Play, pause, step or seek the open trajectory.
+    Playback(timeline::PlaybackAction),
     /// Ask for a file name, then write the structure there.
     SaveAsDialog,
     /// Save the structure's volumetric data as a CHGCAR, cube or XSF file.
@@ -863,6 +870,10 @@ pub struct UiState {
     pub data: DataUi,
     /// The Transform window: cell, strain and doping.
     pub transform: TransformUi,
+    /// The playback strip, while the shown tab is a trajectory.
+    pub timeline: Option<timeline::Timeline>,
+    /// Elements asked for LAMMPS atom types, while the dialog is open.
+    pub lammps_types: Option<timeline::LammpsTypesDialog>,
 }
 
 impl UiState {
@@ -958,6 +969,8 @@ impl UiState {
             edit: EditUi::default(),
             data: DataUi::default(),
             transform: TransformUi::default(),
+            timeline: None,
+            lammps_types: None,
             export: ExportOptions { width: 0, height: 0, ..ExportOptions::default() },
             export_locked: true,
             export_progress: None,
@@ -1422,6 +1435,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, dock: &mut DockState<Tab>) {
     });
     windows::show(ui.ctx(), state, now);
     volume_tools::show(ui.ctx(), state);
+    timeline::lammps_types_window(ui.ctx(), state);
 }
 
 /// Tool and style shortcuts, ignored while a text field has focus.
@@ -1504,6 +1518,21 @@ fn handle_shortcuts(ctx: &egui::Context, state: &mut UiState, now: f64) {
         }
         if input.consume_key(Modifiers::NONE, Key::Home) {
             state.fit_view(now);
+        }
+        // Playback, while a trajectory is shown.
+        if state.timeline.is_some() {
+            let keys = [
+                (Modifiers::NONE, Key::Space, timeline::PlaybackAction::Toggle),
+                (Modifiers::NONE, Key::ArrowLeft, timeline::PlaybackAction::Step(-1)),
+                (Modifiers::NONE, Key::ArrowRight, timeline::PlaybackAction::Step(1)),
+                (Modifiers::SHIFT, Key::ArrowLeft, timeline::PlaybackAction::Step(-10)),
+                (Modifiers::SHIFT, Key::ArrowRight, timeline::PlaybackAction::Step(10)),
+            ];
+            for (modifiers, key, action) in keys {
+                if input.consume_key(modifiers, key) {
+                    state.actions.push(Action::Playback(action));
+                }
+            }
         }
     });
 }
@@ -1624,6 +1653,16 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         }
         if ui.add(Button::new("Open...").shortcut_text("Ctrl+O")).clicked() {
             state.actions.push(Action::OpenDialog);
+        }
+        if ui
+            .button("Open NEB Folder...")
+            .on_hover_text(
+                "A folder of VASP NEB images 00, 01, … (CONTCAR, else POSCAR in each) \
+                 opened as the frames of one trajectory",
+            )
+            .clicked()
+        {
+            state.actions.push(Action::OpenNebDialog);
         }
         if ui
             .add(Button::new("Save Project").shortcut_text("Ctrl+S"))
@@ -2294,10 +2333,21 @@ fn status_bar(ui: &mut Ui, state: &UiState) {
             Projection::Orthographic => "ORTHO",
         };
         widgets::status_cell(ui, "Proj", projection, false);
-        ui.add_space(12.0);
-        ui.label(RichText::new(state.tool_hint()).size(11.5).color(TEXT_MUTED));
+        // The hint takes what the readouts on the right leave (their width
+        // as measured last time), shortened if need be.
+        let right_id = egui::Id::unique("status_bar_right");
+        let right = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(0.0);
+        let room = ui.available_width() - right - 24.0;
+        if room > 60.0 {
+            ui.add_space(12.0);
+            let size = vec2(room, ui.available_height());
+            ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                let hint = RichText::new(state.tool_hint()).size(11.5).color(TEXT_MUTED);
+                ui.add(egui::Label::new(hint).truncate());
+            });
+        }
 
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let readouts = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             widgets::status_cell(ui, "Atoms", &group_thousands(state.status.atoms), true);
             if state.status.hidden > 0 {
@@ -2319,7 +2369,10 @@ fn status_bar(ui: &mut Ui, state: &UiState) {
             widgets::status_cell(ui, "View", &format!("{w}×{h}"), true);
             let gpu = format!("{} · {:.1} MB", state.status.gpu, state.status.gpu_mb);
             widgets::status_cell(ui, "GPU", &gpu, true);
+            ui.min_rect().width()
         });
+        // No repaint for it: the readouts change with every frame.
+        ui.data_mut(|d| d.insert_temp(right_id, readouts.inner));
     });
 }
 

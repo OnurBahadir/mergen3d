@@ -220,6 +220,7 @@ impl Running {
     /// are selected.
     pub(super) fn show_edited(&mut self, structure: Structure, reselect: &Reselect) {
         let started = Instant::now();
+        self.detach_trajectory("it was edited");
         let before = self.first_scene().atom_count();
         let edited = self.first_scene().edited(structure, false);
         let after = edited.atom_count();

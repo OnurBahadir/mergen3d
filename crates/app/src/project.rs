@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use crate::arithmetic::{self, DerivedField};
 use crate::isosurfaces::VolumeFile;
 use crate::phases::{Phase, PhaseSettings, Placement};
+use crate::playback::PlaybackSettings;
 use crate::record;
 use crate::scene::{self, AtomStyle, BondSettings, Scene};
 
@@ -31,8 +32,8 @@ const FORMAT: &str = "mergen3d-project";
 /// Version of `project.json` this build writes and reads in full: 2 adds
 /// isosurfaces and the file they are colored by; 3 slices, fields made by
 /// formulas (and their files) and volume rendering; 4 structures edited or
-/// built here, as exact records.
-pub const VERSION: u64 = 4;
+/// built here, as exact records; 5 the trajectory a tab plays.
+pub const VERSION: u64 = 5;
 const SETTINGS: &str = "project.json";
 
 /// Whether `path` names a project file.
@@ -66,6 +67,8 @@ impl Source {
     pub fn of(scene: &Scene) -> Self {
         match scene.info.demo_supercell {
             Some(cells) => Source::Demo(cells),
+            // A trajectory's frame: not its file's first structure.
+            None if scene.from_trajectory => Source::Built { name: scene.info.name.clone() },
             None if scene.path.is_none() && scene.bytes.is_none() => {
                 Source::Built { name: scene.info.name.clone() }
             }
@@ -119,6 +122,16 @@ impl ProjectPhase {
     }
 }
 
+/// The trajectory a tab plays: where it is (it is not copied into the
+/// project), the frame shown and how it plays. The frame shown is also kept
+/// as the first phase's record, shown if the trajectory cannot be opened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectTrajectory {
+    pub path: PathBuf,
+    pub frame: usize,
+    pub settings: PlaybackSettings,
+}
+
 /// What a project holds: the phases of a tab, the first being the
 /// structure it opened, and its view settings (see
 /// [`crate::ui::UiState::project_view`]).
@@ -132,6 +145,7 @@ pub struct Project {
     /// are made again on opening.
     pub operand_files: Vec<VolumeFile>,
     pub derived: Vec<DerivedField>,
+    pub trajectory: Option<ProjectTrajectory>,
 }
 
 /// A project as opened: its scenes built, with the saved boundaries and
@@ -152,6 +166,7 @@ pub struct OpenedRest {
     pub operand_files: Vec<VolumeFile>,
     /// Fields to make again over the first scene's data, in order.
     pub derived: Vec<DerivedField>,
+    pub trajectory: Option<ProjectTrajectory>,
     /// What could not be read as saved.
     pub notes: Vec<String>,
 }
@@ -252,6 +267,11 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
             "files": operand_files,
             "fields": arithmetic::recipes_json(&project.derived),
         },
+        "trajectory": project.trajectory.as_ref().map(|t| json!({
+            "path": t.path.display().to_string(),
+            "frame": t.frame,
+            "settings": t.settings.to_json(),
+        })),
     });
     let text = serde_json::to_string_pretty(&settings).context("could not write the settings")?;
     let mut entries: Vec<(&str, &[u8])> = vec![(SETTINGS, text.as_bytes())];
@@ -448,6 +468,12 @@ pub fn open(path: &Path) -> Result<Opened> {
         }
     }
     let derived = arithmetic::read_recipes(&root["arithmetic"]["fields"], &renumbered, &mut notes);
+    let saved = &root["trajectory"];
+    let trajectory = saved["path"].as_str().map(|path| ProjectTrajectory {
+        path: PathBuf::from(path),
+        frame: saved["frame"].as_u64().unwrap_or(0) as usize,
+        settings: PlaybackSettings::from_json(&saved["settings"]),
+    });
     Ok(Opened {
         first: first.scene,
         rest: OpenedRest {
@@ -457,6 +483,7 @@ pub fn open(path: &Path) -> Result<Opened> {
             color_volume,
             operand_files,
             derived,
+            trajectory,
             notes,
         },
     })
@@ -677,6 +704,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            trajectory: None,
         };
         let saved = dir.join("both.mergen");
         assert!(write(&saved, &project).unwrap().is_empty());
@@ -707,6 +735,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            trajectory: None,
         };
         let dir = std::env::temp_dir().join(format!("mergen3d-project2-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -761,6 +790,7 @@ mod tests {
             color_volume: Some(color_volume),
             operand_files: vec![operand],
             derived: vec![recipe.clone()],
+            trajectory: None,
         };
         let path = dir.join("si.mergen");
         assert!(write(&path, &project).unwrap().is_empty());
@@ -796,6 +826,7 @@ mod tests {
             }),
             operand_files: Vec::new(),
             derived: Vec::new(),
+            trajectory: None,
         };
         let notes = write(&path, &gone).unwrap();
         assert_eq!(notes.len(), 2, "{notes:?}");
@@ -872,6 +903,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            trajectory: None,
         };
         let path = dir.join("edited.mergen");
         assert!(write(&path, &project).unwrap().is_empty());
@@ -923,6 +955,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            trajectory: None,
         };
         let notes = write(&path, &project).unwrap();
         assert_eq!(notes.len(), 1, "{notes:?}");

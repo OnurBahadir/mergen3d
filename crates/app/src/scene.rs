@@ -18,7 +18,7 @@ use mergen3d_geometry::{
     HydrogenBondCriteria, cartesian_u, ellipsoid, equivalent_u, generating_op, isotropic_u,
     transform_u,
 };
-use mergen3d_io::{Compression, Format, ReadOutput};
+use mergen3d_io::{Compression, Format, ReadOptions, ReadOutput, Trajectory};
 use mergen3d_render::{
     ArrowInstance, BondInstance, LineInstance, PieTable, RenderSettings, SceneGeometry,
     SphereInstance, TriangleInstance,
@@ -243,6 +243,9 @@ pub struct Scene {
     phases: Option<PhaseLayout>,
     /// The structure was edited: it no longer matches its file.
     pub edited: bool,
+    /// A frame of the trajectory at `path`, not that file's first
+    /// structure: projects keep it as a record.
+    pub from_trajectory: bool,
 }
 
 /// The distinct rotation parts of a space group's operations.
@@ -624,16 +627,16 @@ impl Scene {
 
     /// Reads a structure file; of several structures in one file, the first.
     pub fn open(path: &Path) -> Result<Self> {
-        let mut scenes = Self::read(path, false)?;
+        let mut scenes = Self::read(path, false, &ReadOptions::default())?;
         Ok(scenes.remove(0))
     }
 
     /// Reads a structure file: each data block of a CIF is a structure of
-    /// its own (the first [`MAX_STRUCTURES_OPENED`] are kept); the several
-    /// structures of other formats are frames of a trajectory, of which the
-    /// first is kept.
-    pub fn open_all(path: &Path) -> Result<Vec<Self>> {
-        Self::read(path, true)
+    /// its own (the first [`MAX_STRUCTURES_OPENED`] are kept); of the
+    /// several structures of other formats, the first is kept. `options`
+    /// is what reading may need beyond the file (LAMMPS atom types).
+    pub fn open_all_with(path: &Path, options: &ReadOptions) -> Result<Vec<Self>> {
+        Self::read(path, true, options)
     }
 
     /// Structure `block` (from 0) of a file's contents `bytes`; `path` is
@@ -656,9 +659,9 @@ impl Scene {
         Ok(scene)
     }
 
-    fn read(path: &Path, all: bool) -> Result<Vec<Self>> {
+    fn read(path: &Path, all: bool, options: &ReadOptions) -> Result<Vec<Self>> {
         let ReadOutput { structures, mut warnings, format, compression, volume } =
-            mergen3d_io::read_file(path)
+            mergen3d_io::read_file_with(path, options)
                 .with_context(|| format!("could not open {}", path.display()))?;
         let total = structures.len();
         let separate = format == Format::Cif;
@@ -667,9 +670,7 @@ impl Scene {
             warnings.push(if separate {
                 format!("the file holds {total} structures; the first {kept} open")
             } else {
-                format!(
-                    "the file holds {total} frames; showing the first (trajectories arrive in Phase 7)"
-                )
+                format!("the file holds {total} structures; showing the first")
             });
         }
         let mut file_warnings = Some(warnings);
@@ -695,8 +696,39 @@ impl Scene {
     fn from_structure(
         path: &Path,
         structure: Structure,
-        mut warnings: Vec<String>,
+        warnings: Vec<String>,
         (format, compression): (Format, Compression),
+        part: Option<(usize, usize)>,
+    ) -> Self {
+        let kind = (short_name(format), format.name());
+        Self::from_file(path, structure, warnings, kind, compression, part)
+    }
+
+    /// The scene of a trajectory's first frame.
+    pub fn from_trajectory(trajectory: &Trajectory) -> Self {
+        let format = trajectory.format;
+        let mut warnings = trajectory.warnings.clone();
+        warnings.extend(trajectory.stopped());
+        let mut scene = Self::from_file(
+            &trajectory.path,
+            trajectory.first.clone(),
+            warnings,
+            (format.short_name(), format.name()),
+            trajectory.compression,
+            None,
+        );
+        scene.from_trajectory = true;
+        scene
+    }
+
+    /// The scene of `structure`, read from `path` in the format named
+    /// `short` (tabs) and `long`.
+    fn from_file(
+        path: &Path,
+        structure: Structure,
+        mut warnings: Vec<String>,
+        (short, long): (&str, &str),
+        compression: Compression,
         part: Option<(usize, usize)>,
     ) -> Self {
         let (analysis, missing) = search_symmetry(&structure, &mut warnings);
@@ -704,8 +736,8 @@ impl Scene {
             .file_name()
             .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let mut meta = match compression.extension() {
-            Some(extension) => format!("{} · {extension}", short_name(format)),
-            None => short_name(format).to_owned(),
+            Some(extension) => format!("{short} · {extension}"),
+            None => short.to_owned(),
         };
         let mut tooltip = path.display().to_string();
         if let Some((i, n)) = part {
@@ -716,7 +748,7 @@ structure {i} of {n}: {}",
                 plain_title(&structure.title)
             );
         }
-        let file = format!("{name} · {}{}", format.name(), compression_note(compression));
+        let file = format!("{name} · {long}{}", compression_note(compression));
         let label = Label { name, meta, tooltip, file: Some(file) };
         let info = scene_info(&structure, analysis.as_ref(), missing, label, warnings.len());
         let mut scene = Self::new(info, structure, Some(path.to_owned()), warnings);
@@ -777,6 +809,7 @@ structure {i} of {n}: {}",
         let mut scene = Self::assemble(info, structure, self.path.clone(), warnings, built);
         scene.block = self.block;
         scene.bytes = self.bytes.clone();
+        scene.from_trajectory = self.from_trajectory;
         scene.volume = match (&self.volume, self.structure.lattice, scene.structure.lattice) {
             (Some(volume), Some(old), Some(new)) if old != new => {
                 if moved_with_cell(&self.structure, &scene.structure, &old, &new) {
@@ -896,6 +929,7 @@ structure {i} of {n}: {}",
             wyckoff: Vec::new(),
             phases: None,
             edited: false,
+            from_trajectory: false,
         };
         scene.apply(built);
         scene.displacements = displacements(&scene.structure);
@@ -1029,6 +1063,7 @@ structure {i} of {n}: {}",
             wyckoff,
             phases: Some(layout),
             edited: first.edited,
+            from_trajectory: false,
         }
     }
 
@@ -1085,6 +1120,40 @@ structure {i} of {n}: {}",
         self.options = options;
         self.ligands = ligands;
         self.coordination = coordination;
+    }
+
+    /// Shows another frame of a trajectory: the same atoms, placed anew,
+    /// with a drawing of their own. The facts stay those of the first
+    /// frame, but for the cell.
+    pub fn show_frame(&mut self, structure: Arc<Structure>, built: Built) {
+        let cell_changed = structure.lattice != self.structure.lattice;
+        self.structure = structure;
+        self.apply(built);
+        if cell_changed {
+            self.cell_changed();
+        }
+    }
+
+    /// Moves the drawn spheres to `positions` (one per sphere) for another
+    /// frame of a trajectory whose bonds and drawing are kept.
+    pub fn move_frame(&mut self, structure: Arc<Structure>, positions: &[DVec3]) {
+        let cell_changed = structure.lattice != self.structure.lattice;
+        self.structure = structure;
+        self.display
+            .spheres
+            .par_iter_mut()
+            .zip(positions)
+            .for_each(|(sphere, &position)| sphere.position = position);
+        if cell_changed {
+            self.cell_changed();
+        }
+    }
+
+    /// The readouts that tell the cell, after it changed.
+    fn cell_changed(&mut self) {
+        let parameters = self.structure.lattice.map(|l| l.parameters());
+        self.info.lattice = parameters;
+        self.info.cell_readout = cell_readout(parameters.as_ref());
     }
 
     /// Elements present, in Hill order.
@@ -1574,6 +1643,7 @@ fn short_name(format: Format) -> &'static str {
         Format::Mol => "SDF",
         Format::Xsf => "XSF",
         Format::Cube => "cube",
+        Format::LammpsData => "LAMMPS",
     }
 }
 
@@ -2093,7 +2163,7 @@ Na1 0 0 0
             )
         };
         std::fs::write(&path, block("one", 3.0) + &block("two", 4.0)).unwrap();
-        let scenes = Scene::open_all(&path).unwrap();
+        let scenes = Scene::open_all_with(&path, &ReadOptions::default()).unwrap();
         let first = Scene::open(&path).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(scenes.len(), 2);

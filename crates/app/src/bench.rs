@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use mergen3d_geometry::{HydrogenBondCriteria, probability_scale};
@@ -108,8 +108,17 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     tracing::info!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
 
     let build = Instant::now();
+    // Time spent measuring playback, left out of the build time.
+    let mut measured = Duration::ZERO;
     let mut scene = match &args.open {
-        Some(path) => Scene::open(path)?,
+        Some(path) => {
+            let options = mergen3d_io::ReadOptions { lammps_types: args.lammps_types.clone() };
+            let frames = args.benchmark_frames.map(|n| n as usize);
+            let (scene, playing) =
+                crate::playback::open_headless(path, &args.playback, &options, frames)?;
+            measured = playing;
+            scene
+        }
         None if args.new.is_some() => {
             Scene::created(crate::command::empty_structure(args.new == Some(true)))
         }
@@ -422,7 +431,7 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         group_thousands(scene.atom_count()),
         group_thousands(renderer.sphere_count() as usize),
         group_thousands(renderer.bond_count() as usize),
-        build.elapsed().as_secs_f64() * 1e3,
+        (build.elapsed() - measured).as_secs_f64() * 1e3,
         renderer.gpu_bytes() as f64 / 1e6
     );
 

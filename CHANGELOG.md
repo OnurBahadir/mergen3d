@@ -3,6 +3,70 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 7a: trajectories and playback
+
+The first of three parts of Phase 7 (time series).
+
+### Reading trajectories
+- VASP XDATCAR (fixed-cell and NPT runs, the header repeated before each block), LAMMPS
+  dumps (`dump atom` and `dump custom`: wrapped, scaled or unwrapped coordinates, image
+  flags, an `element` column, orthogonal and triclinic boxes), XYZ and extended XYZ files
+  of several frames, and VASP NEB folders (`00`, `01`, …; CONTCAR, else POSCAR) open as
+  trajectories; compressed ones too.
+- The first frame shows at once; the frames are found by one pass over the file in the
+  background, then read from disk as they are needed with positional reads and decoded in
+  parallel, so a trajectory larger than the memory plays. Every frame holds the same
+  atoms in the same order; the cell may change.
+- LAMMPS atom types get their elements from the dump's `element` column, else from the
+  masses of a data file in the same folder, else from a dialog in the window or
+  `--lammps-types`.
+- LAMMPS data files open and save as structures (atom styles atomic, charge, full,
+  molecular, bond and angle; written as atomic, with bonds when there are any).
+
+### Playback
+- A strip under the 3D view while a trajectory is shown: first, previous, play/pause, next
+  and last frame, the frame and the count, a slider, the time and the file's step, frames
+  per second, LOOP, ONCE or BOUNCE, and an options popup. `Space` plays and pauses, `←` and
+  `→` step a frame (`Shift`: 10). Each tab keeps its own playback.
+- Frames are prepared ahead of the one shown by a worker thread, within a memory budget.
+  Bonds are found again for every frame, or with *Keep bonds* the first frame's bonds are
+  kept and only the atoms move. Polyhedra, hydrogen bonds, vectors, labels and
+  measurements follow the frame; the panels catch up when playback pauses.
+- *Unwrap* lets atoms leave the cell along continuous paths, from the file's image flags or
+  counted frame by frame. *Trails* draw where the selected atoms were over the last frames,
+  in their color, fading into the background. *Steps between frames* smooth slow playback;
+  *Δt* turns steps into fs or ps.
+- The selection and hidden atoms stay with their atoms from frame to frame. Editing a
+  frame, or drawing a phase over it, keeps that frame as a structure of its own.
+- **File → Open NEB Folder…**; the open dialog lists trajectories.
+
+### Projects
+- Project version 5 keeps a trajectory's path, the frame shown and the playback settings,
+  with the frame itself as a record, and opens the trajectory again at that frame; if it
+  has moved, the saved frame is shown. The trajectory is not copied into the project.
+- Projects write ZIP64 when an entry or the archive passes 4 GiB, so volumetric data over
+  4 GiB can be saved.
+
+### Command line
+- `--frame`, `--play`, `--fps`, `--repeat loop|once|bounce`, `--between`, `--dt`,
+  `--unwrap`, `--keep-bonds`, `--trail` and `--lammps-types 1=Ti,2=O`; a NEB folder can be
+  named like a file. With `--offscreen`, a trajectory is indexed and its frame drawn, and
+  `--play` prints how fast frames are prepared.
+
+### Fixes
+- The status bar's tool hint is shortened to the room the readouts leave; a long hint
+  overlapped the GPU readout.
+
+### Development
+- A 1,026,895-atom XDATCAR of 24 frames (912 MB) opens in 178 ms, its frames are found in
+  418 ms (2.2 GB/s) and a frame decodes in 28 ms. A frame is prepared in 282 ms with bonds
+  found again (3.6 frames/s) and in 47 ms with *Keep bonds* (14.2 frames/s; 16.4 shown in
+  the window at 30 fps asked). The large-file test is `crates/io/tests/large_trajectory.rs`
+  (run with `--ignored`).
+- Trajectories are read with positional reads rather than memory mapping, which would need
+  unsafe code.
+- 520 tests (30 more than the empty start).
+
 ## Unreleased — Empty start
 
 - The window starts empty, with a "No structure" tab and a note in the 3D view (Ctrl+O

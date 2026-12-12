@@ -6,11 +6,11 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 6 (analysis): diffraction (6a) and structure analysis with crystal shapes
-> (6b) are done; Bader charges and a symmetry panel (6c) are set aside for now. Next:
-> trajectories and vibrations (Phase 7). Latest release: v0.2.** MERGEN3D
-> opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube
-> and XSF files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
+> **Status: Phase 7 (time series): trajectories and playback (7a) are built; next come
+> video export and camera keyframes (7b), then vibrational modes (7c). Latest release:
+> v0.2.** MERGEN3D
+> opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
+> XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
 > million atoms. It adds coordination polyhedra, displacement ellipsoids, lattice planes,
 > hydrogen bonds, vectors on atoms (forces, magnetic moments), and distance, angle and
@@ -36,7 +36,10 @@ morphologies. Written in Rust on wgpu and egui.
 > pymatgen's, draws a measured pattern over them, and saves plots as SVG, PDF or PNG and
 > tables as CSV. An Analysis panel lists each site's neighbours, bond-valence sum, oxidation
 > state and polyhedron distortion, plots partial and total radial distributions, and draws
-> the Wulff shape of a crystal from the surface energies of its faces. Structures open in tabs, phases can be drawn over one another, a
+> the Wulff shape of a crystal from the surface energies of its faces. Trajectories (VASP
+> XDATCAR, LAMMPS dumps, multi-frame XYZ, NEB folders) stream from disk and play under the
+> 3D view, a million atoms included, with atoms followed out of the cell and trails behind
+> them. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
 > [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
@@ -59,6 +62,7 @@ cargo run --release -p mergen3d -- quartz.cif      # open a file
 cargo run --release -p mergen3d -- --demo          # 12x12x12 SrTiO3 demo (8,640 atoms)
 cargo run --release -p mergen3d -- --supercell 59  # the demo with 1,026,895 atoms
 cargo run --release -p mergen3d -- --supercell 2x4x3  # 2 x 4 x 3 cells along a, b, c
+cargo run --release -p mergen3d -- XDATCAR --play  # play a trajectory
 ```
 
 The window starts with an empty "No structure" tab; the first file opened (Ctrl+O) or
@@ -113,7 +117,10 @@ pattern, set by `--diffraction mo` (an anode, or `xray:0.7093`, `neutron:1.54`),
 `--rdf-pairs Ti-O,O-O` and `--rdf-n`; and `--wulff-plot shape.png` and
 `--wulff-table shape.csv` for the crystal shape of `--wulff 1,0,0,1.2/1,1,1,0.9` (or a file
 of `h k l energy` lines) in `--wulff-unit j` or `ev`. In the window these options also set
-up the Diffraction and Analysis panels. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+up the Diffraction and Analysis panels. Phase 7a adds, for a trajectory, `--frame 120`
+(from 1), `--play`, `--fps 24`, `--repeat loop|once|bounce`, `--between 3` (steps drawn
+between frames), `--dt 2` (fs per step), `--unwrap`, `--keep-bonds`, `--trail 30` (frames
+of trails behind the selected atoms) and `--lammps-types 1=Sr,2=Ti,3=O`. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
 
@@ -155,11 +162,13 @@ Project** (`Ctrl+S`) saves the tab as a project (see [Projects](#projects)).
 | VASP volumetric data | `CHGCAR*` `CHG*` `PARCHG*` `AECCAR*` `LOCPOT*` `ELFCAR*` | the structure and its grids; spin (total, magnetization) and non-collinear (m_x, m_y, m_z) blocks; augmentation lines skipped | every field, Fortran number layout |
 | Gaussian cube | `.cube` `.cub` | molecules or crystals, Bohr or Å, a field per orbital of an orbital list | one field |
 | XCrySDen XSF | `.xsf` | crystals and molecules, 3D data grids | structure and every field |
+| LAMMPS data | `.data` `.lmp`, `data.*` | atom styles atomic, charge, full, molecular, bond, angle; triclinic boxes; elements from the `Masses` comments or masses | atom style atomic, with bonds when the structure has them |
 
 Any of these may be compressed with gzip, xz, bzip2 or zstd (`quartz.cif.gz`); compression is
 recognized on reading and applied on writing when the name ends in `.gz`, `.xz`, `.bz2` or
 `.zst`. Files whose name says nothing are recognized by their content. Reader notes (skipped
-rows, assumed values) go to the Log panel.
+rows, assumed values) go to the Log panel. Trajectories open the same way; see
+[Trajectories](#trajectories).
 
 ### Display
 
@@ -542,6 +551,48 @@ are checked against the shells of fcc and rock salt.
 
 ![The Analysis tab with the Wulff shape of nickel](docs/images/window-analysis.png)
 
+### Trajectories
+
+A trajectory opens like any file (**File → Open**, dropping it, the command line) and
+plays in a strip under the 3D view:
+
+| Format | Names | Read |
+|---|---|---|
+| VASP XDATCAR | `XDATCAR*`, `.xdatcar` | fixed cell and NPT runs (the header repeated before each block); the configuration number is the step |
+| LAMMPS dump | `.lammpstrj` `.lammpsdump` `.dump`, `dump.*` | `dump atom` and `dump custom`: wrapped, scaled (`xs`) or unwrapped (`xu`) coordinates, image flags, an `element` column, orthogonal and triclinic boxes; atoms put in `id` order |
+| XYZ / extended XYZ | `.xyz` `.extxyz` | a file of several frames; the cell may change per frame |
+| VASP NEB | a folder | the numbered folders `00`, `01`, … (CONTCAR, else POSCAR): **File → Open NEB Folder…** or the folder on the command line |
+
+Compressed trajectories open too. LAMMPS numbers atom types: their elements come from the
+dump's `element` column, else from the masses of a data file in the same folder, else the
+window asks (on the command line: `--lammps-types 1=Ti,2=O`).
+
+- **Streaming:** the first frame shows at once while the frames are found in the
+  background; frames are then read from disk as they are needed and prepared ahead of the
+  one shown, so a trajectory larger than the memory plays. Every frame holds the same
+  atoms; the cell may change.
+- **The strip:** first, previous, play/pause, next and last frame; the frame and the count
+  (a `…` while frames are still being found); a slider; the time and the file's step;
+  frames per second; LOOP, ONCE or BOUNCE. `Space` plays and pauses, `←` and `→` step
+  (`Shift` for 10 frames). Each tab keeps its own playback.
+- **Options:** *Unwrap* lets atoms leave the cell along continuous paths (from the file's
+  image flags, or counted frame by frame); *Keep bonds* keeps the first frame's bonds and
+  only moves the atoms, much faster for large solids (by default bonds are found again for
+  every frame); *Trails* draw where the selected atoms were over the last frames, fading
+  into the background; *Steps between frames* smooth slow playback; *Δt* turns steps into
+  fs or ps.
+- The selection and hidden atoms stay with their atoms from frame to frame. Polyhedra,
+  hydrogen bonds, vectors, labels and measurements follow the frame; the panels catch up
+  when playback pauses. Editing a frame, or drawing a phase over it, keeps that frame as a
+  structure of its own.
+- A project keeps the trajectory's path, the frame shown and the playback settings (not the
+  trajectory itself), and opens it again at that frame; if the trajectory has moved, the
+  frame saved in the project is shown.
+
+A 1,026,895-atom XDATCAR (24 frames, 912 MB) opens in 0.18 s and its frames are found in
+0.42 s; a frame decodes in 28 ms. With *Keep bonds* it plays at 14–16 frames per second,
+with bonds found every frame at 3.6 (see [Benchmarks](#benchmarks)).
+
 ### Panels and tabs
 
 Next to Output and Log, and the 2D Map, Diffraction and Analysis tabs described above, the
@@ -603,7 +654,10 @@ it was (atoms, sites, symmetry operations, per-atom columns), and a volumetric g
 followed a new cell keeps its box. A
 source file that is gone when saving is written as CIF (or XYZ without a cell) instead, or
 as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
-a project lacks or gets wrong keep their current value, with a note in the Log panel.
+a project lacks or gets wrong keep their current value, with a note in the Log panel. A
+trajectory is not copied into the project: its path, the frame shown and the playback
+settings are kept, with the frame itself as a record. Projects over 4 GiB are written as
+ZIP64.
 
 ### Exporting images
 
@@ -643,6 +697,7 @@ The Output panel lists the selection, with the distance when exactly two atoms a
 | `Ctrl+A`, `Esc`, `Ctrl+I` | Select all, none, invert the selection |
 | `Ctrl+H`, `Ctrl+Shift+H` | Hide the selected atoms, show all |
 | `Home` | Fit to window |
+| `Space`, `←` `→`, `Shift+←` `Shift+→` | Play or pause a trajectory, step one frame, step 10 frames |
 | `Ctrl+N` | New structure |
 | `Ctrl+O` | Open a file in a new tab |
 | `Ctrl+S` | Save the project |
@@ -693,6 +748,17 @@ lighting, camera turning every frame (Phase 3a, with the transparency pass in th
 
 With the Atoms table open on all 1,026,895 rows (Phase 3b), the window runs at 84.2 FPS
 (83.6 with it closed).
+
+Trajectories (Phase 7a), timed with `--offscreen 800x600 --benchmark 12 --play` on a
+1,026,895-atom XDATCAR of 24 frames (912 MB):
+
+| Step | Time |
+|---|---|
+| Opening (header and first frame) | 178 ms |
+| Finding the 24 frames | 418 ms (2.2 GB/s) |
+| Decoding one frame | 28 ms |
+| A frame with bonds found again | 282 ms (3.6 frames/s) |
+| A frame with *Keep bonds* | 47 ms (14.2 frames/s; 16.4 shown in the window at 30 fps asked) |
 
 The target was 60 FPS with 1M atoms and about 2M bonds. Phase 0 drew plainly shaded spheres
 only (421 FPS at 1440p); these numbers include bonds, ambient occlusion, shadows, temporal
@@ -807,9 +873,8 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 7, time series:** trajectories streamed from disk (XDATCAR, LAMMPS, multi-frame
-   extended XYZ), a timeline with playback, NEB paths, phonon and vibrational modes, camera
-   keyframes and video export.
+1. **Phase 7, time series:** trajectories and playback are built (7a); next come video
+   export and camera keyframes (7b), then phonon and vibrational modes (7c).
 2. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
    moments and frequencies from VASP (vasprun.xml, OUTCAR), Quantum ESPRESSO, CASTEP,
    FHI-aims, Gaussian and ORCA; a run opens at its last step and lists every step.

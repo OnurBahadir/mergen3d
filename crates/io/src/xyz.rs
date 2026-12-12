@@ -97,25 +97,7 @@ fn frame(
         ],
     };
     let lattice = match take(&["Lattice"]) {
-        Some(text) => {
-            let numbers: Option<Vec<f64>> = text
-                .split(|c: char| c.is_whitespace() || c == ',')
-                .filter(|t| !t.is_empty())
-                .map(real)
-                .collect();
-            let Some([ax, ay, az, bx, by, bz, cx, cy, cz]) =
-                numbers.as_deref().and_then(|n| <[f64; 9]>::try_from(n).ok())
-            else {
-                return Err(lines.error("Lattice needs nine numbers"));
-            };
-            let lattice = Lattice::new(
-                DVec3::new(ax, ay, az),
-                DVec3::new(bx, by, bz),
-                DVec3::new(cx, cy, cz),
-            )
-            .map_err(|e| lines.error(format!("the cell is invalid: {e}")))?;
-            Some(lattice)
-        }
+        Some(text) => Some(parse_lattice(&text).map_err(|m| lines.error(m))?),
         None => None,
     };
     let pbc = take(&["pbc"]);
@@ -257,6 +239,69 @@ fn frame(
         })
         .collect();
     Ok(structure)
+}
+
+/// The nine numbers of an extended XYZ `Lattice` value.
+fn parse_lattice(text: &str) -> Result<Lattice, String> {
+    let numbers: Option<Vec<f64>> = text
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|t| !t.is_empty())
+        .map(real)
+        .collect();
+    let Some([ax, ay, az, bx, by, bz, cx, cy, cz]) =
+        numbers.as_deref().and_then(|n| <[f64; 9]>::try_from(n).ok())
+    else {
+        return Err("Lattice needs nine numbers".into());
+    };
+    Lattice::new(DVec3::new(ax, ay, az), DVec3::new(bx, by, bz), DVec3::new(cx, cy, cz))
+        .map_err(|e| format!("the cell is invalid: {e}"))
+}
+
+/// Where the values of a frame sit on its atom lines, and its cell: what
+/// decoding the later frames of a trajectory needs from their comment line.
+#[derive(Clone, Debug)]
+pub(crate) struct FrameLayout {
+    pub lattice: Option<Lattice>,
+    /// Token of the species (or atomic number when `species_is_number`).
+    pub species_at: usize,
+    pub species_is_number: bool,
+    /// Token of x; y and z follow.
+    pub position_at: usize,
+    /// Tokens on an atom line.
+    pub tokens: usize,
+}
+
+/// The layout a frame's comment line describes (plain XYZ: species, x, y, z).
+pub(crate) fn frame_layout(comment: &str) -> Result<FrameLayout, String> {
+    let extended = ["Lattice=", "Properties=", "properties="].iter().any(|k| comment.contains(k));
+    let info = if extended { key_values(comment)? } else { Vec::new() };
+    let value =
+        |key: &str| info.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str());
+    let properties = match value("Properties") {
+        Some(text) => parse_properties(text)?,
+        None => vec![
+            Property { name: "species".into(), kind: Kind::Text, width: 1 },
+            Property { name: "pos".into(), kind: Kind::Real, width: 3 },
+        ],
+    };
+    let lattice = value("Lattice").map(parse_lattice).transpose()?;
+    let mut offset = 0;
+    let (mut species, mut position) = (None, None);
+    for property in &properties {
+        match (property.name.to_ascii_lowercase().as_str(), property.kind, property.width) {
+            ("species" | "element" | "symbols", Kind::Text, 1) => species = Some((offset, false)),
+            ("z" | "numbers", Kind::Integer, 1) if species.is_none() => {
+                species = Some((offset, true));
+            }
+            ("pos" | "positions", Kind::Real, 3) => position = Some(offset),
+            _ => {}
+        }
+        offset += property.width;
+    }
+    let (Some((species_at, species_is_number)), Some(position_at)) = (species, position) else {
+        return Err("Properties must include species (or Z) and pos".into());
+    };
+    Ok(FrameLayout { lattice, species_at, species_is_number, position_at, tokens: offset })
 }
 
 /// `species:S:1:pos:R:3:forces:R:3` → properties.

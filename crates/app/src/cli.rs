@@ -15,6 +15,7 @@ use mergen3d_render::Lighting;
 use crate::diffraction::Source;
 use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
 use crate::isosurfaces::Gradient;
+use crate::playback::{FPS_RANGE, MAX_BETWEEN, MAX_TRAIL_LENGTH, PlaybackSettings, Repeat};
 use crate::plot::PlotFormat;
 use crate::scene::AtomStyle;
 use crate::ui::{Amount, LabelMode};
@@ -27,8 +28,9 @@ USAGE:
 
 ARGS:
     <FILE>                Structure file to open (CIF, POSCAR/CHGCAR/LOCPOT/ELFCAR, XYZ/extXYZ,
-                          PDB, MOL/SDF, XSF, cube, optionally .gz/.xz/.bz2/.zst); without it the
-                          window starts empty.
+                          PDB, MOL/SDF, XSF, cube, LAMMPS data, optionally .gz/.xz/.bz2/.zst),
+                          a trajectory (XDATCAR, LAMMPS dump, multi-frame XYZ/extXYZ) or a
+                          folder of NEB images 00, 01, …; without it the window starts empty.
                           Further files open in tabs of their own; options apply to the first
 
 OPTIONS:
@@ -243,6 +245,20 @@ OPTIONS:
                           XYZ, PDB, SDF or XSF (by the name) once the window opens
     --save-project <PATH> Save the first tab, as set up by the other options, as a project
                           (.mergen) once the window opens
+    --frame <N>           Show frame N of the trajectory (from 1) [default: 1]
+    --play                Start playing the trajectory
+    --fps <N>             Frames shown per second [default: 10]
+    --repeat <MODE>       loop, once or bounce [default: loop]
+    --between <N>         Steps drawn between neighbouring frames, 0 to 9 [default: 0]
+    --dt <FS>             Femtoseconds per step of the run (per frame if the file numbers
+                          none), for the time shown [default: none]
+    --unwrap              Atoms follow continuous paths out of the cell
+    --keep-bonds          Keep the first frame's bonds and drawing; later frames only move
+                          the atoms (fast, for solids) [default: bonds found every frame]
+    --trail <N>           Draw trails of the selected atoms over the last N frames
+    --lammps-types <T=EL[,T=EL...]>
+                          Elements of LAMMPS atom types, e.g. 1=Ti,2=O [default: the file's
+                          element column, else the masses of a data file next to it]
     --window-shot <PATH>  After --benchmark, save the whole window (panels included) as PNG
     --image <PATH>        With --offscreen, render the final view as an image file, in
                           tiles up to 16384 pixels a side: PNG, TIFF or EXR by its name
@@ -335,6 +351,19 @@ pub struct Args {
     pub spread: bool,
     /// Seed of the doping's choice.
     pub seed: u64,
+    /// How a trajectory opened at start plays.
+    pub playback: PlaybackArgs,
+    /// Elements of LAMMPS atom types 1, 2, …
+    pub lammps_types: Vec<Element>,
+}
+
+/// Trajectory options.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaybackArgs {
+    pub settings: PlaybackSettings,
+    /// Frame shown at start, from 0.
+    pub frame: Option<usize>,
+    pub play: bool,
 }
 
 /// Diffraction options: the Diffraction panel's settings, and the files
@@ -625,6 +654,8 @@ impl Default for Args {
             save_structure: None,
             spread: false,
             seed: 1,
+            playback: PlaybackArgs::default(),
+            lammps_types: Vec::new(),
         }
     }
 }
@@ -1344,6 +1375,53 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 parsed.view =
                     Some(ViewDirection::Normal(parse_indices(&value("--normal")?, "--normal")?));
             }
+            "--frame" => {
+                let frame: usize = parse_number(&value("--frame")?, "--frame")?;
+                if frame == 0 {
+                    bail!("--frame counts from 1");
+                }
+                parsed.playback.frame = Some(frame - 1);
+            }
+            "--play" => parsed.playback.play = true,
+            "--fps" => {
+                let fps: f32 = parse_number(&value("--fps")?, "--fps")?;
+                if !FPS_RANGE.contains(&fps) {
+                    bail!("--fps must be between {} and {}", FPS_RANGE.start(), FPS_RANGE.end());
+                }
+                parsed.playback.settings.fps = fps;
+            }
+            "--repeat" => {
+                let text = value("--repeat")?;
+                parsed.playback.settings.repeat = Repeat::from_name(&text)
+                    .with_context(|| format!("--repeat: `{text}` is not loop, once or bounce"))?;
+            }
+            "--between" => {
+                let between: u32 = parse_number(&value("--between")?, "--between")?;
+                if between > MAX_BETWEEN {
+                    bail!("--between must be at most {MAX_BETWEEN}");
+                }
+                parsed.playback.settings.between = between;
+            }
+            "--dt" => {
+                let dt: f64 = parse_number(&value("--dt")?, "--dt")?;
+                if !(dt >= 0.0 && dt.is_finite()) {
+                    bail!("--dt must be 0 or more femtoseconds");
+                }
+                parsed.playback.settings.dt_fs = dt;
+            }
+            "--unwrap" => parsed.playback.settings.unwrap = true,
+            "--keep-bonds" => parsed.playback.settings.keep_bonds = true,
+            "--trail" => {
+                let length: u32 = parse_number(&value("--trail")?, "--trail")?;
+                if !(1..=MAX_TRAIL_LENGTH).contains(&length) {
+                    bail!("--trail must be 1 to {MAX_TRAIL_LENGTH} frames");
+                }
+                parsed.playback.settings.trails = true;
+                parsed.playback.settings.trail_length = length;
+            }
+            "--lammps-types" => {
+                parsed.lammps_types = parse_lammps_types(&value("--lammps-types")?)?;
+            }
             "--zoom" => {
                 let zoom: f32 = parse_number(&value("--zoom")?, "--zoom")?;
                 if !(0.01..=100.0).contains(&zoom) {
@@ -1385,6 +1463,30 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
         }
     }
     Ok(Command::Run(parsed))
+}
+
+/// `1=Ti,2=O`: the elements of atom types 1, 2, … (every type up to the
+/// highest named).
+fn parse_lammps_types(text: &str) -> Result<Vec<Element>> {
+    let mut named = std::collections::BTreeMap::new();
+    for pair in text.split(',').filter(|p| !p.trim().is_empty()) {
+        let (t, symbol) = pair
+            .split_once('=')
+            .with_context(|| format!("--lammps-types: `{pair}` is not TYPE=ELEMENT"))?;
+        let t: u32 = parse_number(t.trim(), "--lammps-types")?;
+        if t == 0 {
+            bail!("--lammps-types: atom types count from 1");
+        }
+        let element = Element::from_symbol(symbol.trim())
+            .with_context(|| format!("--lammps-types: `{}` is not an element", symbol.trim()))?;
+        named.insert(t, element);
+    }
+    let highest = named.keys().next_back().copied().context("--lammps-types needs a type")?;
+    (1..=highest)
+        .map(|t| {
+            named.get(&t).copied().with_context(|| format!("--lammps-types: type {t} is missing"))
+        })
+        .collect()
 }
 
 fn parse_number<T: std::str::FromStr>(text: &str, name: &str) -> Result<T> {
@@ -1864,6 +1966,52 @@ mod tests {
         assert!(run(&["--fix", "w"]).is_err());
         assert!(run(&["--new", "polymer"]).is_err());
         assert!(run(&["--new", "molecule", "a.cif"]).is_err());
+    }
+
+    #[test]
+    fn playback_options_parse() {
+        let Command::Run(args) = run(&[
+            "--frame",
+            "12",
+            "--play",
+            "--fps",
+            "24",
+            "--repeat",
+            "bounce",
+            "--between",
+            "3",
+            "--dt",
+            "0.5",
+            "--unwrap",
+            "--keep-bonds",
+            "--trail",
+            "40",
+            "--lammps-types",
+            "2=o, 1=Ti",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let p = &args.playback;
+        assert_eq!(p.frame, Some(11));
+        assert!(p.play);
+        let s = &p.settings;
+        assert_eq!((s.fps, s.repeat, s.between, s.dt_fs), (24.0, Repeat::Bounce, 3, 0.5));
+        assert!(s.unwrap && s.keep_bonds && s.trails);
+        assert_eq!(s.trail_length, 40);
+        assert_eq!(args.lammps_types, vec![Element::from_symbol("Ti").unwrap(), Element::O]);
+        assert!(run(&["--frame", "0"]).is_err());
+        assert!(run(&["--fps", "0"]).is_err());
+        assert!(run(&["--repeat", "forever"]).is_err());
+        assert!(run(&["--between", "10"]).is_err());
+        assert!(run(&["--trail", "0"]).is_err());
+        assert!(run(&["--dt", "-1"]).is_err());
+        // Every type up to the highest must be named.
+        assert!(run(&["--lammps-types", "1=Ti,3=O"]).is_err());
+        assert!(run(&["--lammps-types", "0=Ti"]).is_err());
+        assert!(run(&["--lammps-types", "1=Qq"]).is_err());
+        let Command::Run(args) = run(&[]).unwrap() else { panic!("expected Run") };
+        assert_eq!(args.playback, PlaybackArgs::default());
     }
 
     #[test]

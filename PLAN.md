@@ -4,7 +4,7 @@
 > modeling program for crystal structures, molecules, volumetric data (electron and nuclear densities,
 > orbitals) and crystal morphologies. It is named after Mergen, the god of wisdom and reason in Turkic mythology.
 >
-> **Status (2026-12-09):** Phases 0–5 are done and approved (5c closed Phase 5; 413 tests). v0.2.0 (Phases 4–5) was released on 2026-12-08. The v0.2 hardening round was approved and pushed to GitHub (`f2c1584`, 418 tests). **Phase 6a — Diffraction** was approved (2026-12-08, 447 tests, `f14d2db`), followed by the close-button fixes (`28f5ec6`, `f306b10`, 452 tests). **Phase 6b — Structure analysis and Wulff** was approved (2026-12-09, 489 tests, `6be52cb`; §5 "Phase 6b results"). 6a, the close buttons and 6b were pushed to GitHub on 2026-12-09 (no release). **Phase 6c — Bader, symmetry panel and robustness** was decided and then set aside at the user's request (2026-12-09: keep the computation and analysis side from growing; the decisions stay in §5 "Phase 6c decisions"). The phase order was rearranged on 2026-12-09 (§0.3, §9 item 11): next is **Phase 7 — Time series and animation**; its decisions are asked before it starts. Since 2026-12-09 the window starts empty (the demo opens with `--demo` or the Structure panel) and this plan is written in English. Releases are made when the user asks, not after every phase. · **Last updated:** 2026-12-09
+> **Status (2026-12-09):** Phases 0–5 are done and approved (5c closed Phase 5; 413 tests). v0.2.0 (Phases 4–5) was released on 2026-12-08. The v0.2 hardening round was approved and pushed to GitHub (`f2c1584`, 418 tests). **Phase 6a — Diffraction** was approved (2026-12-08, 447 tests, `f14d2db`), followed by the close-button fixes (`28f5ec6`, `f306b10`, 452 tests). **Phase 6b — Structure analysis and Wulff** was approved (2026-12-09, 489 tests, `6be52cb`; §5 "Phase 6b results"). 6a, the close buttons and 6b were pushed to GitHub on 2026-12-09 (no release). **Phase 6c — Bader, symmetry panel and robustness** was decided and then set aside at the user's request (2026-12-09: keep the computation and analysis side from growing; the decisions stay in §5 "Phase 6c decisions"). The phase order was rearranged on 2026-12-09 (§0.3, §9 item 11). **Phase 7 — Time series and animation** was decided on 2026-12-12 (§5 "Phase 7 decisions"); **7a — Trajectories and playback** is built and waits for approval (2026-12-12, 520 tests; §5 "Phase 7a results"). Since 2026-12-09 the window starts empty (the demo opens with `--demo` or the Structure panel) and this plan is written in English (`1b69257`, pushed). Releases are made when the user asks, not after every phase. · **Last updated:** 2026-12-12
 >
 > The overall status, what is done, what is next and what was deferred are in §0.
 
@@ -12,7 +12,7 @@
 
 ## 0. Progress summary
 
-Finished work is struck through (~~work~~ ✔); measurements and details are in the phase results of §5. §0.1 gives the overall status, §0.2 what each phase did, §0.3 what comes next, and §0.4 every deferred item and known limit in one list. Last review: 2026-12-09 (after Phase 6b and the new phase order).
+Finished work is struck through (~~work~~ ✔); measurements and details are in the phase results of §5. §0.1 gives the overall status, §0.2 what each phase did, §0.3 what comes next, and §0.4 every deferred item and known limit in one list. Last review: 2026-12-12 (after Phase 7a).
 
 ### 0.1 Overall status
 
@@ -34,12 +34,14 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 | 6a | Diffraction | 2026-12-08 | `f14d2db` | 447 | ✔ |
 | — | Close buttons | 2026-12-08 | `f306b10` | 452 | ✔ |
 | 6b | Structure analysis and Wulff | 2026-12-09 | `6be52cb` | 489 | ✔ |
+| — | Empty start, English plan | 2026-12-09 | `1b69257` | 490 | ✔ |
+| 7a | Trajectories and playback | waiting | — | 520 | — |
 
-- **Code:** 7 crates (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; binary `mergen3d`), about 74,000 lines of Rust and WGSL (generated tables included). All tests pass, 12 more run with `--ignored` (timings and reference helpers); clippy (`-D warnings`), rustfmt and cargo-deny are clean.
+- **Code:** 7 crates (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; binary `mergen3d`), about 80,600 lines of Rust and WGSL (generated tables included). All tests pass, 13 more run with `--ignored` (timings and reference helpers); clippy (`-D warnings`), rustfmt and cargo-deny are clean.
 - **CI (GitHub Actions):** rustfmt; on Windows (WARP) and Linux (lavapipe) clippy, all tests (GPU tests included) and a short offscreen benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (licenses, bans, sources). Green on `6be52cb` (2026-12-09); a separate `Advisories` job checks RustSec advisories on every push and once a week.
 - **Releases:** v0.1.0 (Phases 0–3, 2026-12-06) and v0.2.0 (Phases 4–5, 2026-12-08), both with source and release notes only (no ready-made binaries). Releases and pushes happen when the user asks.
-- **Documents:** README (features, command line, measurement tables), CHANGELOG (Phases 4–5c under v0.2.0; the hardening round, 6a, 6b and the empty start under "Unreleased"), `docs/images/` (README images), this plan.
-- **Interface items with nothing behind them yet** (disabled; the tooltip says when they come): *Symmetry…* in the Utilities menu (Phase 6c, set aside; the tooltip says "a later phase"); the *CTRL K* command palette (Phase 10); the *Render* button (Phase 9); only the first frame of a multi-frame file (Phase 7).
+- **Documents:** README (features, command line, measurement tables), CHANGELOG (Phases 4–5c under v0.2.0; the hardening round, 6a, 6b, the empty start and 7a under "Unreleased"), `docs/images/` (README images), this plan.
+- **Interface items with nothing behind them yet** (disabled; the tooltip says when they come): *Symmetry…* in the Utilities menu (Phase 6c, set aside; the tooltip says "a later phase"); the *CTRL K* command palette (Phase 10); the *Render* button (Phase 9).
 - **§3.3 performance targets** (reference machine):
 
   | Operation | Target | Measured | |
@@ -177,12 +179,21 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Done when: BVS and oxidation states match pymatgen in 60 COD structures (sums within 10⁻⁶; the same states for 1,250 atoms in 48 structures, 12 structures rejected by both), Wulff measures within 10⁻⁸ in 9 crystals; RDF with fcc and rock-salt shells~~ ✔
 - ~~489 tests (37 more than the close buttons); README (Structure analysis section, command line, three images), CHANGELOG~~ ✔
 
-**Empty start** (the user's request, 2026-12-09; not committed yet)
+**Empty start** (the user's request, 2026-12-09; `1b69257`, pushed)
 - ~~The window opens with no structure: a "No structure" tab and a note in the 3D view (Ctrl+O, Ctrl+N); the first file opened or structure made takes that tab. The demo opens with `--demo`, with `--supercell` without a file, or from the Structure panel's *Show demo*; a file that fails to open at start leaves the empty window; 490 tests (1 more)~~ ✔
+
+**Phase 7a — Trajectories and playback** (2026-12-12; built, waiting for approval)
+- ~~In `mergen3d-io`: `Trajectory` (header and first frame on opening, a frame index built by one background pass, frames read with positional reads and decoded in parallel), readers for VASP XDATCAR (NPT runs with repeated headers too), LAMMPS dumps (`atom` and `custom`; scaled, unscaled and unwrapped coordinates, image flags, triclinic boxes), multi-frame XYZ/extXYZ and NEB folders (00, 01, …: CONTCAR, else POSCAR); LAMMPS data files read and written as structures; `XdatcarWriter`; ZIP64 in the project ZIP~~ ✔
+- ~~LAMMPS types to elements: the dump's element column, else the masses of a data file next to it, else a dialog in the window; `--lammps-types 1=Ti,2=O`~~ ✔
+- ~~Playback: a worker thread prepares frames ahead (decoding, unwrapping, steps between frames, bonds and drawing) within a memory budget; bonds found for every frame, or the first frame's bonds kept and the atoms only moved (*Keep bonds*); unwrapping from image flags, or counted frame by frame with checkpoints; trails of the selected atoms fading into the background; selection and hidden atoms kept by atom and image~~ ✔
+- ~~A playback strip under the 3D view while a trajectory is shown: first/previous/play/next/last, frame and count, slider, time and step, fps, LOOP · ONCE · BOUNCE, and an options popup; Space, ← and → (Shift: 10 frames); *Open NEB Folder…* in the File menu; trajectories in the open dialog; each tab keeps its own playback~~ ✔
+- ~~Projects (version 5) keep the trajectory's path, the frame shown and the playback settings, and the frame itself as a record (shown if the trajectory is gone); the trajectory is not copied~~ ✔
+- ~~Command line: `--frame`, `--play`, `--fps`, `--repeat`, `--between`, `--dt`, `--unwrap`, `--keep-bonds`, `--trail`, `--lammps-types`; with `--offscreen`, `--play` measures how fast frames are prepared~~ ✔
+- ~~520 tests (30 more than the empty start); README (Trajectories section, command line), CHANGELOG~~ ✔
 
 ### 0.3 Next
 
-**Now: next is Phase 7 — Time series and animation** (in the new order, below); its decisions are asked before it starts. Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
+**Now: Phase 7a — Trajectories and playback is built and waits for approval** (§5 "Phase 7a results"); then **7b — video export and camera keyframes**, whose decisions are asked first (decided 2026-12-12, §5 "Phase 7 decisions"; in three parts, 7a, 7b and 7c, with interim approvals). Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
 
 **Left open from Phase 4** (closes with Phase 8's corpus of real files)
 - Trying real VASP outputs and comparing them visually (CHGCAR, LOCPOT, ELFCAR, PARCHG; spin-polarized and noncollinear). 4a–4c were built on synthetic data. The files can come from the user or be downloaded from an open data set (permission is asked before downloading).
@@ -198,12 +209,12 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 
 **Phase order (2026-12-09, the user's decision):** Phase 7 time series → Phase 8 DFT and quantum-chemistry outputs (lean) → Phase 9 path tracer → release step (v0.3 with ready-made binaries) → Phase 10 polish and v1.0. In the old numbering: animation (old Phase 8) became Phase 7; DFT outputs (old Phase 7) were made lean and became Phase 8. MO computation, spectra, the molecule builder and the crystallography readers moved to the optional list; installer packages moved from Phase 10 to the release step. Each phase's decisions are asked before it starts.
 
-**Phase 7 — Time series and animation** (next; its decisions are asked before it starts)
-- Trajectories streamed from disk: XDATCAR, LAMMPS (data/dump), multi-frame extXYZ; frame index and memory mapping; PBC unwrapping, trails
-- Timeline, playback, interpolation; NEB (VASP image folders)
+**Phase 7 — Time series and animation** (now; decided 2026-12-12: 7a trajectories, playback, unwrapping, trails, NEB; 7b video and camera keyframes; 7c vibrational modes)
+- ~~Trajectories streamed from disk: XDATCAR, LAMMPS (data/dump), multi-frame extXYZ; frame index and positional reads (no memory mapping, §3.2); PBC unwrapping, trails~~ ✔ 7a
+- ~~Timeline, playback, interpolation; NEB (VASP image folders)~~ ✔ 7a
 - Phonon and vibrational modes: amplitude and phase animation and displacement arrows from phonopy (band.yaml, mesh.yaml, qpoints.yaml); OUTCAR and Gaussian/ORCA frequencies join this through Phase 8's readers
-- Camera keyframes; video (PNG sequence, GIF, AV1; H.264/H.265 when ffmpeg is present)
-- Trajectories in the project need ZIP64 (see §0.4)
+- Camera keyframes; video (PNG sequence, GIF, AV1; H.264/H.265 when ffmpeg is present); writing a whole trajectory (XDATCAR, extXYZ, LAMMPS dump) moves here from 7a
+- ~~Trajectories in the project need ZIP64 (see §0.4)~~ ✔ 7a
 - *Done when:* a 1M-atom trajectory with thousands of frames plays smoothly and exports to video
 
 **Phase 8 — DFT and quantum-chemistry outputs (lean)**
@@ -279,15 +290,24 @@ Collected from the notes of every phase. The phase it came from is in brackets, 
 
 **Files and export**
 - [3b] 8K image export takes 5.3 s (§3.3 target < 3 s; 16K 18.4 s) → Phase 9 (when tiled rendering is revisited with the path tracer)
-- [4a] The project ZIP doesn't use ZIP64; one embedded file is at most 4 GiB (≈ a 470³ spin-polarized CHGCAR) → Phase 7 (time series)
+- ~~[4a] The project ZIP doesn't use ZIP64; one embedded file is at most 4 GiB (≈ a 470³ spin-polarized CHGCAR) → Phase 7 (time series)~~ ✔ ZIP64 in 7a
+- [7a] Writing a whole trajectory (XDATCAR, extXYZ, LAMMPS dump) is not in the interface yet; *Save Structure As* writes the frame shown → 7b, with video export
 - [1] A license exception for `libbz2-rs-sys` in `deny.toml` because of `.bz2` (deliberate; `.bz2` can be dropped if wanted)
 - [1] POSCAR refuses to write partial occupancy (deliberate)
+
+**Trajectories (7a)**
+- [7a] A trajectory's facts (space group, sites, summary) are those of its first frame; only the cell readout follows the frame shown (a symmetry search per frame would be heavy) → if wanted
+- [7a] *Keep bonds* is meant for solids: frames are drawn continuous to the first frame by the shortest displacement, so an atom that moves more than half a cell keeps the first frame's bonds, stretched (deliberate; off by default)
+- [7a] Time is the file's step (LAMMPS timestep, XDATCAR configuration, NEB image; else the frame) × Δt; the extXYZ `time=` key is not read → Phase 8, with relaxation steps
+- [7a] The first frame's step shows in the strip only after the frame is shown again (it comes from opening, not from the worker) → Phase 10
+- [7a] 1M atoms play at 3.6 frames/s with bonds found every frame and at 14–16 frames/s with *Keep bonds*; reading is not the limit (30 ms a frame), bonds and the drawing are. "Smoothly" (the Phase 7 done criterion) is judged with 7b's measurements; a binary cache was not needed
 
 **Not validated or not tried by hand**
 - [4a–4c] Trying real VASP files and comparing them visually (see §0.3) → Phase 8 (DFT outputs; permission to download is asked)
 - [4a] Trying a grid of more than 268 million points in the app (such a text file is over 5 GB)
 - ~~[3a–5c] Interface items never tried by hand (Select menus, Phase window, ADD PHASE…, Save Project, Other file…, Save Volumetric Data As, sliders, 2D MAP, transfer function, Below Height, Interface Apply, Same faces / At bottom)~~ ✔ tried in the v0.2 hardening round, the bugs found were fixed (§0.2)
 - [3a–4b] What computer use could not try: lasso with Alt and adding to the selection with Shift (3a), panning the 2D map with the right or middle button and what Copy profile writes to the clipboard (4b). Closed if the user tries them → if wanted, otherwise Phase 10
+- [7a] Not tried by hand in the window: the *Open NEB Folder…* dialog (a NEB folder was opened from the command line), *Steps between frames* (unit tests only), dragging the slider, the first/last buttons and Shift+← → (modifiers don't reach the app through computer use) → if the user tries them, otherwise Phase 10
 - [2026-12-09] Opening a file from the empty start (it should take the "No structure" tab) was checked by reading the code only, not by hand → when the user next opens a file
 
 **Infrastructure**
@@ -338,7 +358,7 @@ Collected from the notes of every phase. The phase it came from is in brackets, 
 - **Numerical precision:** crystallography and geometry in `f64`, the GPU side in `f32`. Camera-relative coordinates go to the GPU to avoid jitter in large boxes.
 - **Headless core:** the computation and data libraries are fully independent of the interface. Adding Python or a CLI later is only a thin layer.
 - **Undo/redo from the start:** every change to the data model goes through command objects. The infrastructure was built in Phase 1 and opened to the user in Phase 5.
-- **Project file:** our own `.mergen` format: a standard ZIP (deflate) container with a JSON manifest (`project.json`) and embedded structure files (built in Phase 3b). Volumes with their source files (Phase 4a) and edited structures as a lossless JSON record (Phase 5a, project version 4) were added; trajectories (Phase 7) go into the same container. Importing VESTA `.vesta` files is optional.
+- **Project file:** our own `.mergen` format: a standard ZIP (deflate) container with a JSON manifest (`project.json`) and embedded structure files (built in Phase 3b). Volumes with their source files (Phase 4a) and edited structures as a lossless JSON record (Phase 5a, project version 4) were added; a trajectory is kept by its path, the frame shown and the playback settings, not copied (Phase 7a, project version 5); since 7a the container writes ZIP64 when an entry or the archive passes 4 GiB. Importing VESTA `.vesta` files is optional.
 - **Default look:** defaults familiar to VESTA users (CPK/Jmol colors; Shannon ionic, Cordero covalent, Alvarez vdW radii). All editable by the user.
 - **Video:** royalty-free AV1 (rav1e) and GIF built in, so there are no patent issues. H.264/H.265 is offered when ffmpeg is on the system.
 - **Start:** the window opens empty (since 2026-12-09); the SrTiO₃ demo supercell is for benchmarks and tests (`--demo`, `--supercell` without a file) and the Structure panel's *Show demo*.
@@ -395,7 +415,7 @@ Data flow: `file → io → core::Structure → geometry (bonds, polyhedra) → 
 - **GPU-driven culling:** a compute shader culls what is outside the view, followed by indirect draws. Large boxes are culled in spatial blocks.
 - **Deferred shading:** a G-buffer (normal, albedo, roughness/metallic, object ID) is produced; lighting, GTAO, shadows and outlines are computed in screen space, so their cost doesn't depend on the atom count.
 - **Parallel CPU:** file parsing, O(N) cell-list bond search, convex hulls and analyses run in parallel with rayon.
-- **Memory mapping:** trajectories (Phase 7) will be read frame by frame from disk; `memmap2` is asked about then. For now files are read at once and parsed in parallel with rayon (a 300³ CHGCAR in 0.40 s).
+- **Reading trajectories (Phase 7a):** frames are read from disk one by one with positional reads (`seek_read` / `read_exact_at`) after a background pass has found where each lies, and their atom lines are decoded in parallel. Memory mapping (`memmap2`) was decided but not used: mapping a file needs `unsafe`, which the workspace forbids (changed while building, 2026-12-12); copying a frame's bytes costs little next to parsing them. Compressed trajectories are decompressed into memory once. Other files are read at once and parsed in parallel with rayon (a 300³ CHGCAR in 0.40 s).
 - **Rendering on demand:** the GPU stays idle while the scene doesn't change. When idle, progressive effects (path-tracer accumulation) take over.
 
 ### 3.3 Performance targets
@@ -1350,6 +1370,49 @@ Each phase ends with a demo, tests and a benchmark report. The next phase starts
 - Timeline, playback, interpolation, NEB; phonon and vibrational modes (phonopy; OUTCAR, Gaussian and ORCA frequencies through Phase 8's readers)
 - Camera keyframes; video export
 - **Done when:** a 1M-atom trajectory with thousands of frames plays smoothly and exports to video.
+- **Phase 7 decisions (2026-12-12, two rounds of questions):**
+  - *The user's decisions (all the recommended option):*
+    - Three parts with interim approvals: **7a** the trajectory model and readers (XDATCAR, LAMMPS dump and data, multi-frame XYZ/extXYZ, NEB folders), playback, interpolation, PBC unwrapping and trails; **7b** video export and camera keyframes (the done criterion closes here); **7c** phonon and vibrational modes from phonopy.
+    - Large trajectories stream from disk: a frame index is built in the background when the file opens (the first frame shows at once); the file is memory-mapped (`memmap2`, already in Cargo.lock through the font libraries, so no new package) *(changed while building: positional reads instead, because mapping needs `unsafe`; see "Phase 7a results")*; frames are decoded ahead in the playback direction, in parallel, into a small RAM buffer. If text decoding can't reach the target at 1M atoms, a binary cache is asked about then.
+    - Bonds are found again for every frame, in the background as frames are decoded (polyhedra and hydrogen bonds follow the frame); a "keep the first frame's bonds" option for speed.
+    - Playback controls in a thin strip under the 3D view, shown only while a trajectory is open: play/pause, frame step, slider, speed, loop and back-and-forth, frame number and time (fs). Shortcuts must not clash with existing keys.
+    - Projects store the trajectory's path, the current frame and the playback settings; the trajectory is not embedded. ZIP64 is added anyway, so volumes over 4 GiB can be saved (closes the §0.4 item).
+    - LAMMPS types to elements: the dump's element column if present; otherwise from the masses in the data file next to it; otherwise a type → element table asked for on opening; `--lammps-types 1=Ti,2=O` on the command line.
+    - Formats: only the planned ones (no multi-model PDB, AXSF, DCD or XTC).
+    - Atoms stay in the cell as in the file by default; *Unwrap* follows continuous paths by the shortest displacement between frames. Trails for the selected atoms, over the last N frames, in the atom's color, fading into the past.
+  - *My decisions (7a, to be detailed while building):*
+    - All frames of a trajectory have the same atoms in the same order (fixed topology); a frame with a different atom count is an error that names it. The cell may change per frame (NPT runs: XDATCAR with repeated headers, LAMMPS boxes).
+    - Time: from the file where it has one (LAMMPS timestep, extXYZ `time=`), otherwise frame number × a time step entered in fs (0 = frames only). *(As built: the file's step × Δt in fs per step, else the frame × Δt; extXYZ `time=` is not read yet, §0.4.)*
+    - Interpolation is linear between neighbouring frames by the shortest displacement, off by default; it smooths slow playback.
+    - Unwrapping: LAMMPS image flags or unwrapped columns when present; otherwise image counts are accumulated frame by frame in a background pass and kept at checkpoints, so jumping to a frame needs only the frames since the last checkpoint.
+    - NEB: *Open NEB Folder…* in the File menu (and a folder on the command line) reads the numbered subfolders 00, 01, … (CONTCAR if present and not empty, otherwise POSCAR) as the frames of one trajectory.
+    - Command line: `--frame`, `--play`, `--fps`, `--dt`, `--unwrap`, `--trail`, `--lammps-types`; benchmarks measure the decoding speed and playback FPS.
+- **Phase 7a results (2026-12-12):**
+  - **Reading** (`mergen3d-io`):
+    - `trajectory`: `Trajectory::open` reads the header and the first frame (a whole `Structure`, keeping only columns that don't change along a run); `index(&cancel)` finds every frame's byte span in one pass (a damaged frame ends the trajectory before it, with a note); `frame(i)` reads the span with positional reads (4 MB pieces in parallel) and decodes it. Decoding splits the bytes at line ends, checks UTF-8 and parses rows in parallel; coordinates use a Clinger fast path (at most 15 digits, no exponent; otherwise the standard parser). Gzip, xz, bzip2 and zstd trajectories are decompressed into memory.
+    - XDATCAR (`xdatcar`): fixed-cell and NPT runs (the header repeated before each block); the configuration number is the step; `XdatcarWriter` writes them (used by the tests and the 1M benchmark). LAMMPS (`lammps`): dumps with `id type x y z`, scaled `xs`, unwrapped `xu`, image flags `ix iy iz`, an `element` column, orthogonal and triclinic boxes, atoms put back in `id` order; data files (`atomic`, `charge`, `full`, …) read and written as structures (`Format::LammpsData`). Multi-frame XYZ/extXYZ: a file of several frames opens as a trajectory, of one frame as before (with all its columns). NEB: the numbered subfolders 00, 01, … (CONTCAR if not empty, else POSCAR), read at once.
+    - `zip`: ZIP64 (Zip64 extra fields for sizes and offsets over 4 GiB, the ZIP64 end record and locator; reading follows them); limits checked with checked arithmetic.
+  - **App:**
+    - `playback`: a worker thread (`Preparer`) behind a queue that a seek replaces, so the frame asked for comes first. Settings that change the drawing (unwrapping, steps between frames, *Keep bonds*, bond rules, boundary) start a new generation; older results are dropped. With *Keep bonds* the first frame of a generation is drawn in full and later frames only move the spheres (`Renderer::move_spheres`), made continuous to it by the shortest displacement. Unwrapping uses image flags when the file has them, otherwise image counts summed frame by frame with checkpoints (within 256 MB) and a background pass while idle. Steps between frames interpolate fractional coordinates by the shortest displacement and the lattice vectors linearly. Trails are offsets from the current position along a shortest-displacement chain back over N frames, for up to 2,000 atoms. Frames are asked ahead within 1 GiB (`atoms × 64 B`, or × 400 B when bonds are found; 1 to 16 frames). Frames are due one period after the last was due; a late frame does not hurry the next.
+    - `ui::timeline`: the strip (34 px) with fixed places, so nothing moves under the pointer while the readouts change; the options popup; the LAMMPS types dialog. `app::trajectory`: starting and stopping playback per tab, showing prepared frames (the selection and hidden atoms kept by atom and image, or by the atom's first sphere if its image is gone), the panels refreshed once playback pauses, trails as lines fading into the background, the strip's readouts. Editing a frame or adding a phase keeps the frame shown as a structure of its own and closes the trajectory.
+    - Status bar: the tool hint is shortened to the room the readouts leave (a long message overlapped the GPU readout).
+  - **Command line:** `--frame N` (from 1; waits until the index finds it), `--play`, `--fps`, `--repeat loop|once|bounce`, `--between 0–9`, `--dt FS`, `--unwrap`, `--keep-bonds`, `--trail N`, `--lammps-types 1=Ti,2=O`. With `--offscreen`, a trajectory is indexed and its frame drawn; with `--play` the frames are prepared one after another and the rate printed.
+  - **Tried by hand in the window** (computer use): play and pause (button and Space), stepping with →, fps, LOOP · ONCE · BOUNCE, the options popup (unwrap, Δt, trails), the selection kept while playing, trails of a diffusing atom, the LAMMPS types dialog (at start and after the open dialog), saving a project and opening it again (from the command line and the open dialog, frame and settings restored), two tabs with their own playback, and 1M atoms with *Keep bonds*. Found and fixed while trying: frames came at half the rate set; the strip's controls moved as the time text changed width; trails stayed off for atoms selected before trails were turned on; a project opened at start did not open its trajectory; the status bar stayed on "Playing" after a pause.
+  - **Measurements** (reference machine, release; SrTiO₃ 59³ supercell, 1,026,895 atoms, XDATCAR of 24 frames, 912 MB):
+
+    | Step | Time |
+    |---|---|
+    | Writing (`XdatcarWriter`) | 5.3 s |
+    | Opening (header and first frame) | 178 ms |
+    | Finding the frames (index) | 418 ms (2.2 GB/s) |
+    | Decoding a frame | median 27.8 ms |
+    | Decoding a frame and making its structure | 33.8 ms |
+    | Preparing a frame, bonds found every frame | 282 ms (3.6 frames/s) |
+    | Preparing a frame, *Keep bonds* | 47 ms (14.2 frames/s) |
+    | In the window, *Keep bonds*, 30 fps asked | 16.4 frames/s shown |
+    | In the window, *Keep bonds*, 10 fps asked | 10.0 frames/s shown |
+
+    A 320-atom run of 200 frames prepares a frame in 0.4 ms with bonds found every frame.
 
 ### Phase 8 — DFT and quantum-chemistry outputs, lean *(Phase 7 until 2026-12-09)*
 - vasprun.xml, OUTCAR, QE, CASTEP, FHI-aims; Gaussian and ORCA: structure, energy, forces, moments, frequencies; the last structure and a list of steps

@@ -6,11 +6,14 @@
 
 pub mod cif;
 pub mod compress;
+pub mod lammps;
 pub mod mol;
 pub mod pdb;
 pub mod poscar;
 mod text;
+pub mod trajectory;
 pub mod volume;
+pub mod xdatcar;
 pub mod xyz;
 pub mod zip;
 
@@ -18,8 +21,16 @@ use std::fmt;
 use std::path::Path;
 
 pub use compress::Compression;
-use mergen3d_core::{Structure, StructureError, Volume};
+use mergen3d_core::{Element, Structure, StructureError, Volume};
+pub use trajectory::{Frame, Trajectory, TrajectoryFormat};
 pub use volume::VaspKind;
+
+/// What reading may need beyond the file itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReadOptions {
+    /// Elements of LAMMPS atom types 1, 2, …, when the file names none.
+    pub lammps_types: Vec<Element>,
+}
 
 /// Names of the per-atom columns the readers create and the writers use.
 pub mod columns {
@@ -61,14 +72,24 @@ pub enum Format {
     /// Gaussian cube: a structure with a grid (read only as a structure
     /// format; written with [`write_volume_file`]).
     Cube,
+    /// LAMMPS data file (`read_data`, `write_data`).
+    LammpsData,
 }
 
 impl Format {
-    pub const ALL: [Self; 7] =
-        [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol, Self::Xsf, Self::Cube];
+    pub const ALL: [Self; 8] = [
+        Self::Cif,
+        Self::Poscar,
+        Self::Xyz,
+        Self::Pdb,
+        Self::Mol,
+        Self::Xsf,
+        Self::Cube,
+        Self::LammpsData,
+    ];
     /// Formats a structure alone can be written in.
-    pub const WRITABLE: [Self; 6] =
-        [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol, Self::Xsf];
+    pub const WRITABLE: [Self; 7] =
+        [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol, Self::Xsf, Self::LammpsData];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -79,6 +100,7 @@ impl Format {
             Self::Mol => "MDL Molfile / SDF",
             Self::Xsf => "XCrySDen XSF",
             Self::Cube => "Gaussian cube",
+            Self::LammpsData => "LAMMPS data",
         }
     }
 
@@ -92,6 +114,7 @@ impl Format {
             Self::Mol => &["sdf", "mol", "sd"],
             Self::Xsf => &["xsf"],
             Self::Cube => &["cube", "cub"],
+            Self::LammpsData => &["data", "lmp"],
         }
     }
 
@@ -110,6 +133,9 @@ impl Format {
             return Some(found);
         }
         let name = path.file_name()?.to_str()?.to_ascii_uppercase();
+        if name.starts_with("DATA.") {
+            return Some(Self::LammpsData);
+        }
         VASP_NAMES.iter().any(|p| name.starts_with(p)).then_some(Self::Poscar)
     }
 
@@ -157,6 +183,16 @@ impl Format {
         if lines.len() >= 4 && (lines[3].contains("V2000") || lines[3].contains("V3000")) {
             return Some(Self::Mol);
         }
+        // A title, then "8 atoms" among the header lines.
+        let lammps_data = lines.iter().skip(1).take(16).any(|l| {
+            let mut t = l.split('#').next().unwrap_or("").split_whitespace();
+            t.next().is_some_and(|n| n.parse::<usize>().is_ok())
+                && t.next() == Some("atoms")
+                && t.next().is_none()
+        });
+        if lammps_data {
+            return Some(Self::LammpsData);
+        }
         if first.parse::<usize>().is_ok() && lines.len() >= 2 {
             return Some(Self::Xyz);
         }
@@ -186,6 +222,14 @@ pub enum ReadError {
     UnknownFormat,
     #[error("the file describes an inconsistent structure: {0}")]
     Structure(#[from] StructureError),
+    /// LAMMPS atom types whose elements are not known; `guesses` holds
+    /// what could be told for types 1, 2, … (from masses).
+    #[error("the elements of LAMMPS atom types {} are not known", type_list(.types))]
+    LammpsTypes { types: Vec<u32>, guesses: Vec<Option<Element>> },
+}
+
+fn type_list(types: &[u32]) -> String {
+    types.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
 }
 
 impl ReadError {
@@ -237,8 +281,13 @@ pub struct ReadOutput {
 
 /// Reads a structure file, decompressing and detecting its format.
 pub fn read_file(path: &Path) -> Result<ReadOutput, ReadError> {
+    read_file_with(path, &ReadOptions::default())
+}
+
+/// [`read_file`] with what the file itself does not say.
+pub fn read_file_with(path: &Path, options: &ReadOptions) -> Result<ReadOutput, ReadError> {
     let bytes = std::fs::read(path)?;
-    read_bytes(bytes, Some(path), None)
+    read_bytes_with(bytes, Some(path), None, options)
 }
 
 /// Reads file contents. The format is `format` if given, else told from
@@ -247,6 +296,16 @@ pub fn read_bytes(
     bytes: Vec<u8>,
     name: Option<&Path>,
     format: Option<Format>,
+) -> Result<ReadOutput, ReadError> {
+    read_bytes_with(bytes, name, format, &ReadOptions::default())
+}
+
+/// [`read_bytes`] with what the file itself does not say.
+pub fn read_bytes_with(
+    bytes: Vec<u8>,
+    name: Option<&Path>,
+    format: Option<Format>,
+    options: &ReadOptions,
 ) -> Result<ReadOutput, ReadError> {
     let (bytes, compression) = compress::decompress(bytes)?;
     let mut warnings = Vec::new();
@@ -257,7 +316,7 @@ pub fn read_bytes(
         .ok_or(ReadError::UnknownFormat)?;
     let kind =
         name.and_then(|n| n.file_name()).and_then(|n| n.to_str()).and_then(VaspKind::from_name);
-    let mut output = read_str_as(&text, format, kind)?;
+    let mut output = read_text(&text, format, kind, options)?;
     warnings.append(&mut output.warnings);
     output.warnings = warnings;
     output.compression = compression;
@@ -276,6 +335,15 @@ pub fn read_str_as(
     text: &str,
     format: Format,
     kind: Option<VaspKind>,
+) -> Result<ReadOutput, ReadError> {
+    read_text(text, format, kind, &ReadOptions::default())
+}
+
+fn read_text(
+    text: &str,
+    format: Format,
+    kind: Option<VaspKind>,
+    options: &ReadOptions,
 ) -> Result<ReadOutput, ReadError> {
     let mut warnings = Vec::new();
     let mut volume = None;
@@ -307,6 +375,7 @@ pub fn read_str_as(
             volume = Some(grid);
             vec![structure]
         }
+        Format::LammpsData => vec![lammps::read_data(text, options, &mut warnings)?],
     };
     for structure in &structures {
         structure.validate()?;
@@ -336,6 +405,13 @@ pub fn write_string(structures: &[Structure], format: Format) -> Result<String, 
             format: Format::Cube,
             what: "a structure without volumetric data".into(),
         }),
+        Format::LammpsData => match structures {
+            [structure] => lammps::write_data(structure),
+            _ => Err(WriteError::Unsupported {
+                format: Format::LammpsData,
+                what: "more than one structure".into(),
+            }),
+        },
     }
 }
 

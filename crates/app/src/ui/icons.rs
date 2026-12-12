@@ -29,6 +29,12 @@ pub enum Icon {
     Turn,
     AddAtom,
     Adsorb,
+    Play,
+    Pause,
+    StepBack,
+    StepForward,
+    First,
+    Last,
 }
 
 /// A square icon button. Disabled buttons still report hover for tooltips.
@@ -298,7 +304,43 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {
             painter.line_segment([g.p(0.335, 0.39), g.p(0.335, 0.27)], stroke);
             painter.circle_stroke(g.p(0.335, 0.16), g.s(0.11), stroke);
         }
+        Icon::Play => triangle(painter, &g, 0.2, 0.9, stroke),
+        Icon::Pause => {
+            for x in [0.22, 0.62] {
+                bar(painter, &g, x, 0.16, stroke);
+            }
+        }
+        Icon::StepForward => {
+            triangle(painter, &g, 0.12, 0.7, stroke);
+            bar(painter, &g, 0.74, 0.14, stroke);
+        }
+        Icon::StepBack => {
+            triangle(painter, &g, 0.88, 0.3, stroke);
+            bar(painter, &g, 0.12, 0.14, stroke);
+        }
+        Icon::Last => {
+            triangle(painter, &g, 0.04, 0.44, stroke);
+            triangle(painter, &g, 0.4, 0.8, stroke);
+            bar(painter, &g, 0.82, 0.12, stroke);
+        }
+        Icon::First => {
+            triangle(painter, &g, 0.96, 0.56, stroke);
+            triangle(painter, &g, 0.6, 0.2, stroke);
+            bar(painter, &g, 0.06, 0.12, stroke);
+        }
     }
+}
+
+/// A filled triangle from the vertical edge at `back` to the point at
+/// `tip` (right of it to point right, left to point left).
+fn triangle(painter: &Painter, g: &Grid, back: f32, tip: f32, stroke: Stroke) {
+    let points = vec![g.p(back, 0.1), g.p(tip, 0.5), g.p(back, 0.9)];
+    painter.add(Shape::convex_polygon(points, stroke.color, Stroke::NONE));
+}
+
+/// A filled upright bar from `x`, `width` wide.
+fn bar(painter: &Painter, g: &Grid, x: f32, width: f32, stroke: Stroke) {
+    painter.rect_filled(Rect::from_min_max(g.p(x, 0.1), g.p(x + width, 0.9)), 0.0, stroke.color);
 }
 
 #[cfg(test)]
@@ -332,6 +374,12 @@ mod tests {
                 Icon::Turn,
                 Icon::AddAtom,
                 Icon::Adsorb,
+                Icon::Play,
+                Icon::Pause,
+                Icon::StepBack,
+                Icon::StepForward,
+                Icon::First,
+                Icon::Last,
             ] {
                 paint(&painter, rect, icon, Stroke::new(1.5, egui::Color32::WHITE));
             }

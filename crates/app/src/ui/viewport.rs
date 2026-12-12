@@ -26,7 +26,14 @@ const LASSO_STEP: f32 = 3.0;
 const RULER: f32 = 18.0;
 
 pub fn show(ui: &mut Ui, state: &mut UiState) {
-    let outer = ui.available_rect_before_wrap();
+    let mut outer = ui.available_rect_before_wrap();
+    // The playback strip runs under the view while a trajectory is shown.
+    if state.timeline.is_some() {
+        let strip_top = outer.bottom() - super::timeline::STRIP_HEIGHT;
+        let strip = Rect::from_min_max(pos2(outer.left(), strip_top), outer.max);
+        outer.max.y = strip_top;
+        super::timeline::strip(ui, strip, state);
+    }
     let ruler = if state.show_rulers { RULER } else { 0.0 };
     let view = Rect::from_min_max(outer.min + vec2(ruler, ruler), outer.max);
     let ppp = ui.ctx().pixels_per_point();

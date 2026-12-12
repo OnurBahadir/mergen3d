@@ -4,6 +4,7 @@ mod analysis;
 mod diffraction;
 mod editing;
 mod surfaces;
+mod trajectory;
 mod transform;
 
 use std::collections::{BTreeSet, VecDeque};
@@ -17,7 +18,7 @@ use egui_dock::DockState;
 use glam::{DVec3, Vec3};
 use mergen3d_core::Volume;
 use mergen3d_core::edit::History;
-use mergen3d_io::{Compression, Format, VolumeFormat};
+use mergen3d_io::{Compression, Format, ReadOptions, TrajectoryFormat, VolumeFormat};
 use mergen3d_render::{
     Picked, Picker, Renderer, SphereInstance, ViewportTarget, pick_adapter, read_texture_rgba8,
     request_device,
@@ -43,6 +44,7 @@ use mergen3d_geometry::probability_scale;
 use crate::measure::{self, AtomImage, MeasureKind, Measurement};
 use crate::phases::{Overlay, Phase, PhaseSettings, Placement};
 use crate::planes::{self, LatticePlane};
+use crate::playback::{self, Opened, Playback, PlaybackSettings};
 use crate::polyhedra::{self, PolyhedraMesh};
 use crate::project::{self, OpenedRest, Project, ProjectPhase};
 use crate::scene::{
@@ -51,6 +53,7 @@ use crate::scene::{
 use crate::selection::inside_polygon;
 use crate::selection::{MAX_LABELS, SphereSet, labelled};
 use crate::slices::{self, Region, Slice, SlicePlane, SliceSamples};
+use crate::ui::timeline::{LammpsTypesDialog, PlaybackAction, Timeline};
 use crate::ui::{
     self, Action, DocumentTab, DocumentView, LabelMode, Tab, Tool, UiState, ViewClick,
 };
@@ -75,8 +78,9 @@ struct Job {
 }
 
 enum JobResult {
-    /// The structures of a file, each for a tab of its own.
-    Opened(Result<Vec<Scene>>),
+    /// The structures of a file, each for a tab of its own, or a
+    /// trajectory; with the path opened.
+    Opened(Result<Opened>, PathBuf),
     Saved(Result<PathBuf>),
     /// New bonds and drawing for the scene shown as `generation`.
     Rebuilt {
@@ -87,6 +91,8 @@ enum JobResult {
     ProjectOpened {
         result: Result<Box<project::Opened>>,
         path: PathBuf,
+        /// The trajectory the project's tab plays, opened again.
+        trajectory: Option<Arc<mergen3d_io::Trajectory>>,
     },
     /// A project written, with notes on what could not be kept as it was.
     ProjectSaved(Result<(PathBuf, Vec<String>)>),
@@ -222,6 +228,7 @@ struct Document {
     hidden: SphereSet,
     view: DocumentView,
     history: History,
+    playback: Option<Playback>,
 }
 
 struct Running {
@@ -303,6 +310,16 @@ struct Running {
     /// Up to a million evenly spaced values of the field volume rendering
     /// draws, for the transfer function editor's histogram.
     render_samples: Option<(Arc<Volume>, FieldChoice, Vec<f32>)>,
+    /// The shown tab's trajectory, if it is one.
+    playback: Option<Playback>,
+    /// A frame was shown while playing; the panels take it once paused.
+    frame_unsettled: bool,
+    /// What reading files needs beyond them (LAMMPS atom types).
+    read_options: ReadOptions,
+    /// How trajectories opened from now on play (from the command line).
+    playback_defaults: PlaybackSettings,
+    /// How the next trajectory started plays, once (a project's).
+    playback_once: Option<PlaybackSettings>,
 }
 
 /// Rendering an image takes at most this long a frame, so the window stays
@@ -407,22 +424,37 @@ impl Running {
         // A file named on the command line opens before the first frame, so
         // benchmarks and screenshots can use it.
         let mut startup_project = None;
+        let mut startup_trajectory = None;
+        let mut startup_saved: Option<project::ProjectTrajectory> = None;
         let (mut scenes, startup_error) = match &args.open {
             None if args.new.is_some() => (
                 vec![Scene::created(crate::command::empty_structure(args.new == Some(true)))],
                 None,
             ),
             Some(path) if project::is_project(path) => match project::open(path) {
-                Ok(opened) => {
+                Ok(mut opened) => {
+                    // The trajectory the project's tab plays, opened again.
+                    let options = ReadOptions { lammps_types: args.lammps_types.clone() };
+                    if let Some(trajectory) = playback::reopen(&mut opened, &options) {
+                        startup_trajectory = Some(trajectory);
+                        startup_saved = opened.rest.trajectory.clone();
+                    }
                     startup_project = Some((opened.rest, path.clone()));
                     (vec![opened.first], None)
                 }
                 Err(error) => (vec![Scene::blank()], Some(error)),
             },
-            Some(path) => match Scene::open_all(path) {
-                Ok(scenes) => (scenes, None),
-                Err(error) => (vec![Scene::blank()], Some(error)),
-            },
+            Some(path) => {
+                let options = ReadOptions { lammps_types: args.lammps_types.clone() };
+                match playback::open_path(path, &options) {
+                    Ok(Opened::Structures(scenes)) => (scenes, None),
+                    Ok(Opened::Trajectory(scene, trajectory)) => {
+                        startup_trajectory = Some(trajectory);
+                        (vec![*scene], None)
+                    }
+                    Err(error) => (vec![Scene::blank()], Some(error)),
+                }
+            }
             None if args.demo => (vec![Scene::demo(args.supercell)], None),
             None => (vec![Scene::blank()], None),
         };
@@ -431,7 +463,13 @@ impl Running {
         let scene = scenes.pop().expect("one scene");
         if let Some(error) = &startup_error {
             tracing::error!("{error:#}");
-            ui.error = Some(("Could not open the file".into(), format!("{error:#}")));
+            match (playback::missing_lammps_types(error), &args.open) {
+                // Asked in the window instead.
+                (Some((types, guesses)), Some(path)) => {
+                    ui.lammps_types = Some(LammpsTypesDialog::new(path.clone(), types, &guesses));
+                }
+                _ => ui.error = Some(("Could not open the file".into(), format!("{error:#}"))),
+            }
         }
         let mut scene = scene;
         if let Some(range) = args.boundary {
@@ -486,9 +524,26 @@ impl Running {
             marks_for: None,
             doping_preview: None,
             found_sites: None,
+            playback: None,
+            frame_unsettled: false,
+            read_options: ReadOptions { lammps_types: args.lammps_types.clone() },
+            playback_defaults: args.playback.settings.clone(),
+            playback_once: None,
         };
         running.ui.labels = args.labels;
         running.show_scene();
+        if let Some(trajectory) = startup_trajectory {
+            if let Some(saved) = &startup_saved {
+                running.playback_defaults_once(saved.settings.clone());
+            }
+            running.start_playback(trajectory);
+            if let Some(saved) = startup_saved
+                && let Some(playback) = &mut running.playback
+            {
+                playback.seek_when_found(saved.frame);
+            }
+            running.apply_playback_args(&args.playback);
+        }
         running.apply_arithmetic_args(&args.arithmetic, args.isosurfaces.field.is_none());
         running.apply_integral_args(&args.integrals);
         running.apply_volume_render_args(&args.volume);
@@ -579,8 +634,14 @@ impl Running {
                 }
                 continue;
             }
-            match Scene::open_all(path) {
-                Ok(scenes) => scenes.into_iter().for_each(|scene| running.open_document(scene)),
+            match playback::open_path(path, &running.read_options) {
+                Ok(Opened::Structures(scenes)) => {
+                    scenes.into_iter().for_each(|scene| running.open_document(scene));
+                }
+                Ok(Opened::Trajectory(scene, trajectory)) => {
+                    running.open_document(*scene);
+                    running.start_playback(trajectory);
+                }
                 Err(error) => tracing::error!("{error:#}"),
             }
         }
@@ -635,6 +696,16 @@ impl Running {
         self.cancel_preview();
         let bond_settings = self.ui.bond_draft.clone();
         let options = self.ui.display_draft;
+        // A trajectory's frames are drawn by its worker, with the new rules.
+        if let Some(playback) = &mut self.playback
+            && self.overlay.is_none()
+        {
+            let settings = playback.settings.clone();
+            playback.set_settings(settings, &bond_settings, options);
+            playback.redraw();
+            self.ui.status.message = "Drawing the frame again…".into();
+            return;
+        }
         // Of several phases, the windows edit the first.
         let scene = self.overlay.as_ref().map_or(&self.scene, |o| &o.first);
         // The bonds stay if only the boundary changed.
@@ -702,15 +773,20 @@ impl Running {
             .file_name()
             .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         tracing::info!("opening {}", path.display());
+        let options = self.read_options.clone();
         if project::is_project(&path) {
-            self.start_job(format!("Opening {name}…"), move || JobResult::ProjectOpened {
-                result: project::open(&path).map(Box::new),
-                path,
+            self.start_job(format!("Opening {name}…"), move || {
+                let mut trajectory = None;
+                let result = project::open(&path).map(|mut opened| {
+                    trajectory = playback::reopen(&mut opened, &options);
+                    Box::new(opened)
+                });
+                JobResult::ProjectOpened { result, path, trajectory }
             });
             return;
         }
         self.start_job(format!("Opening {name}…"), move || {
-            JobResult::Opened(Scene::open_all(&path))
+            JobResult::Opened(playback::open_path(&path, &options), path)
         });
     }
 
@@ -731,7 +807,19 @@ impl Running {
         self.job = None;
         self.ui.busy = None;
         match result {
-            JobResult::Opened(Ok(scenes)) => {
+            JobResult::Opened(Ok(Opened::Trajectory(scene, trajectory)), _) => {
+                let atoms = scene.atom_count();
+                self.open_document(*scene);
+                self.start_playback(trajectory);
+                let message = format!(
+                    "Opened the trajectory {}: {} atoms, first frame in {elapsed_ms:.0} ms",
+                    self.scene.info.name,
+                    group_thousands(atoms)
+                );
+                tracing::info!("{message}");
+                self.ui.status.message = message;
+            }
+            JobResult::Opened(Ok(Opened::Structures(scenes)), _) => {
                 let count = scenes.len();
                 let atoms: usize = scenes.iter().map(Scene::atom_count).sum();
                 // The empty start gives its tab to the first structure.
@@ -752,8 +840,14 @@ impl Running {
                 tracing::info!("{message}");
                 self.ui.status.message = message;
             }
-            JobResult::Opened(Err(error)) => {
-                self.fail_dialog("Could not open the file", &format!("{error:#}"));
+            JobResult::Opened(Err(error), path) => {
+                if let Some((types, guesses)) = playback::missing_lammps_types(&error) {
+                    tracing::info!("{error:#}");
+                    self.ui.status.message = "Which elements are the LAMMPS atom types?".into();
+                    self.ui.lammps_types = Some(LammpsTypesDialog::new(path, types, &guesses));
+                } else {
+                    self.fail_dialog("Could not open the file", &format!("{error:#}"));
+                }
             }
             JobResult::Saved(Ok(path)) => {
                 let message = format!("Saved {} in {elapsed_ms:.0} ms", path.display());
@@ -763,9 +857,17 @@ impl Running {
             JobResult::Saved(Err(error)) => {
                 self.fail_dialog("Could not save the file", &format!("{error:#}"));
             }
-            JobResult::ProjectOpened { result: Ok(opened), path } => {
+            JobResult::ProjectOpened { result: Ok(opened), path, trajectory } => {
                 let opened = *opened;
+                let saved = opened.rest.trajectory.clone();
                 self.open_document(opened.first);
+                if let (Some(trajectory), Some(saved)) = (trajectory, saved) {
+                    self.playback_defaults_once(saved.settings);
+                    self.start_playback(trajectory);
+                    if let Some(playback) = &mut self.playback {
+                        playback.seek_when_found(saved.frame);
+                    }
+                }
                 self.finish_project(opened.rest, path);
                 let message = format!(
                     "Opened the project {} in {elapsed_ms:.0} ms",
@@ -869,11 +971,13 @@ impl Running {
 
     fn open_dialog(&mut self) {
         let mut all = structure_patterns();
+        all.extend(trajectory_patterns());
         all.push(project::EXTENSION.to_owned());
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Open structure or project")
-            .add_filter("Structure files and projects", &all)
-            .add_filter("MERGEN3D projects", &[project::EXTENSION]);
+            .set_title("Open structure, trajectory or project")
+            .add_filter("Structures, trajectories and projects", &all)
+            .add_filter("MERGEN3D projects", &[project::EXTENSION])
+            .add_filter("Trajectories", &trajectory_patterns());
         for format in Format::ALL {
             dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
         }
@@ -1316,12 +1420,17 @@ impl Running {
         if self.picker.pending() {
             self.poll_picks();
         }
+        let playback_at = self.poll_playback();
         // Still frames keep coming until the accumulated image converges.
         let continuous = self.bench.is_some()
             || self.ui.continuous
             || self.export.is_some()
             || self.renderer.needs_more_frames();
-        let poll_at = self.picker.pending().then(|| Instant::now() + PICK_POLL);
+        let pick_at = self.picker.pending().then(|| Instant::now() + PICK_POLL);
+        let poll_at = match (pick_at, playback_at) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         match self.next_repaint {
             _ if continuous => {
                 self.window.request_redraw();
@@ -1655,6 +1764,12 @@ impl Running {
         match action {
             Action::OpenDialog => self.open_dialog(),
             Action::Open(path) => self.open(path),
+            Action::OpenNebDialog => self.open_neb_dialog(),
+            Action::OpenWithTypes(path, elements) => {
+                self.read_options.lammps_types = elements;
+                self.open(path);
+            }
+            Action::Playback(action) => self.playback_action(action),
             Action::SaveAsDialog => self.save_as_dialog(),
             Action::SaveVolumeDialog => self.save_volume_dialog(),
             Action::BuildDemo(n) => {
@@ -1663,6 +1778,7 @@ impl Running {
                 self.scene = Scene::demo(n);
                 self.overlay = None;
                 self.history.clear();
+                self.stop_playback();
                 self.ui.phases.clear();
                 self.show_scene();
                 self.ui.status.message = format!(
@@ -1906,6 +2022,7 @@ impl Running {
     /// `style` (by default the first phase's).
     fn push_phase(&mut self, scene: Scene, placement: Placement, style: Option<AtomStyle>) {
         self.cancel_preview();
+        self.detach_trajectory("phases draw still structures");
         let mut overlay = self.overlay.take().unwrap_or_else(|| Overlay {
             first: std::mem::replace(&mut self.scene, Scene::empty()),
             first_visible: true,
@@ -2036,6 +2153,7 @@ impl Running {
             color_volume,
             operand_files,
             derived,
+            trajectory: _,
             mut notes,
         } = rest;
         if !phases.is_empty() {
@@ -2107,12 +2225,18 @@ impl Running {
             }
             None => vec![ProjectPhase::of(&self.scene, PhaseSettings::default())],
         };
+        let trajectory = self.playback.as_ref().map(|playback| project::ProjectTrajectory {
+            path: playback.trajectory.path.clone(),
+            frame: playback.shown.frame,
+            settings: playback.settings.clone(),
+        });
         Project {
             phases,
             view: self.ui.project_view(),
             color_volume: self.ui.color_volume.clone(),
             operand_files: self.ui.arithmetic.files.clone(),
             derived: self.ui.arithmetic.derived.clone(),
+            trajectory,
         }
     }
 
@@ -2169,10 +2293,14 @@ impl Running {
             self.scene = scene;
             self.overlay = None;
             self.history.clear();
+            self.stop_playback();
             self.ui.phases.clear();
             self.ui.first_phase_visible = true;
             self.show_scene();
             return;
+        }
+        if let Some(playback) = &mut self.playback {
+            playback.pause();
         }
         let shown = Document {
             scene: std::mem::replace(&mut self.scene, scene),
@@ -2181,7 +2309,9 @@ impl Running {
             hidden: std::mem::take(&mut self.hidden),
             view: self.ui.view(),
             history: std::mem::take(&mut self.history),
+            playback: self.playback.take(),
         };
+        self.ui.timeline = None;
         self.documents[self.active] = Some(shown);
         self.active += 1;
         self.documents.insert(self.active, None);
@@ -2205,6 +2335,12 @@ impl Running {
         std::mem::swap(&mut self.selection, &mut document.selection);
         std::mem::swap(&mut self.hidden, &mut document.hidden);
         std::mem::swap(&mut self.history, &mut document.history);
+        std::mem::swap(&mut self.playback, &mut document.playback);
+        if let Some(playback) = &mut document.playback {
+            playback.pause();
+        }
+        self.ui.timeline = None;
+        self.sync_timeline();
         self.ui.swap_view(&mut document.view);
         self.documents[self.active] = Some(document);
         self.active = index;
@@ -3194,6 +3330,7 @@ impl Running {
             lines
                 .extend(self.scene.phase_bond_lines(&self.ui.palette, |i| self.hidden.contains(i)));
         }
+        lines.extend(self.trail_lines());
         if self.ui.show_measurements {
             let color = [MEASURE.r(), MEASURE.g(), MEASURE.b()];
             let dash = MEASURE_DASH * self.ui.pixels_per_point;
@@ -3400,6 +3537,12 @@ impl Running {
         }
         let scroll =
             if !self.table_selecting && atoms.count() == 1 { atoms.iter().next() } else { None };
+        if let Some(playback) = &mut self.playback {
+            if let Some(timeline) = &mut self.ui.timeline {
+                timeline.trails_capped = atoms.count() > playback::MAX_TRAILS;
+            }
+            playback.track(atoms.iter().take(playback::MAX_TRAILS).collect());
+        }
         self.ui.atoms.set_selected(atoms, scroll);
         if self.ui.labels == LabelMode::Selected {
             self.update_labels();
@@ -3500,6 +3643,19 @@ fn structure_patterns() -> Vec<String> {
         .chain(["gz", "xz", "bz2", "zst"])
         .collect();
     dialog_patterns(&all)
+}
+
+/// Trajectory files for the open dialog: by extension, and on Windows also
+/// by name (`XDATCAR`, `dump.*`; see [`dialog_patterns`]).
+fn trajectory_patterns() -> Vec<String> {
+    let mut patterns: Vec<String> = TrajectoryFormat::ALL
+        .iter()
+        .flat_map(|f| f.extensions().iter().map(|e| (*e).to_owned()))
+        .collect();
+    if cfg!(windows) {
+        patterns.push("xdatcar;XDATCAR*;dump.*".to_owned());
+    }
+    patterns
 }
 
 /// What a file dialog's filter of `extensions` passes to rfd. VASP files are
