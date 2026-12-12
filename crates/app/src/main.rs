@@ -29,6 +29,7 @@ mod selection;
 mod slices;
 mod symmetry;
 mod ui;
+mod vector_image;
 mod vectors;
 mod video;
 mod volume_render;

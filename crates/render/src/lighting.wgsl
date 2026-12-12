@@ -243,6 +243,9 @@ fn shade(in: ScreenIn) -> vec3<f32> {
     if depth <= 0.0 {
         return v.background.rgb;
     }
+    if v.style.z > 0.5 && textureLoad(id_tex, px, 0).x != 0u {
+        return v.background.rgb;
+    }
     let albedo = textureLoad(albedo_tex, px, 0);
     if albedo.a < 0.5 {
         return albedo.rgb;
@@ -260,7 +263,8 @@ fn shade(in: ScreenIn) -> vec3<f32> {
 
     var color = shade_surface(albedo.rgb, n, view_vec, normal.w, ao, lit);
     if v.shading.w > 0.0 {
-        color *= 1.0 - v.shading.w * outline(px, distance);
+        // Black lines, or in pastel a darker shade of the surface's color.
+        color *= 1.0 - v.shading.w * outline(px, distance) * (1.0 - v.style.y);
     }
     return color;
 }

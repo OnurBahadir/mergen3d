@@ -10,7 +10,7 @@ use mergen3d_core::demo::Cells;
 use mergen3d_core::interface::{InterfaceSpec, MatchOptions, StrainOn};
 use mergen3d_core::surface::{self, SlabSpec, Thickness};
 use mergen3d_core::{ColorScheme, Element};
-use mergen3d_render::Lighting;
+use mergen3d_render::{Lighting, PASTEL, Stylize};
 
 use crate::diffraction::Source;
 use crate::export::{ExportOptions, ImageFormat, MAX_SIDE};
@@ -50,7 +50,9 @@ OPTIONS:
     --screenshot <PATH>   After --benchmark, save the 3D view as a PNG file
     --offscreen <WxH>     Benchmark without a window, rendering at WxH pixels; with
                           --screenshot, the still image after the benchmark is saved
-    --lighting <MODE>     realistic, classic or stylized [default: realistic]
+    --lighting <MODE>     realistic, classic, stylized (toon) or pastel [default: realistic]
+    --pastel <F>          How far pastel colors are lightened toward white, 0 to 1
+                          [default: 0.5]
     --style <STYLE>       ball (ball & stick), space (space filling), poly (polyhedral),
                           wire or stick [default: ball]
     --zoom <FACTOR>       Start closer (> 1) or farther (< 1) than the framed view
@@ -274,11 +276,13 @@ OPTIONS:
                           element column, else the masses of a data file next to it]
     --window-shot <PATH>  After --benchmark, save the whole window (panels included) as PNG
     --image <PATH>        With --offscreen, render the final view as an image file, in
-                          tiles up to 16384 pixels a side: PNG, TIFF or EXR by its name
+                          tiles up to 16384 pixels a side: PNG, TIFF or EXR by its name;
+                          SVG or PDF draw the scene as shapes and text
     --image-size <WxH>    Size of --image [default: the --offscreen size]
-    --image-format <FMT>  png8, png16, tiff16 or exr [default: from the file name]
+    --image-format <FMT>  png8, png16, tiff16, exr, svg or pdf [default: from the file name]
     --transparent         Give --image a transparent background
-    --dpi <N>             Pixels per inch stored in --image [default: 300]
+    --dpi <N>             Pixels per inch stored in --image; the page size of SVG and PDF
+                          [default: 300]
     --render              Path trace: the 3D view (RENDER on), or --image with --offscreen
     --samples <N>         Samples per pixel of a path traced --image, 1 to 16384 [default: 256]
     --bounces <N>         Surfaces a path bounces off, 1 to 32 [default: 6]
@@ -352,6 +356,9 @@ pub struct Args {
     pub screenshot: Option<PathBuf>,
     pub offscreen: Option<(u32, u32)>,
     pub lighting: Lighting,
+    /// The look of stylized lighting, and pastel's lightening.
+    pub stylize: Stylize,
+    pub pastel: f32,
     pub style: AtomStyle,
     pub zoom: f32,
     pub background: Option<[u8; 3]>,
@@ -801,6 +808,8 @@ impl Default for Args {
             screenshot: None,
             offscreen: None,
             lighting: Lighting::Realistic,
+            stylize: Stylize::Toon,
+            pastel: PASTEL,
             style: AtomStyle::BallAndStick,
             zoom: 1.0,
             background: None,
@@ -973,12 +982,23 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--screenshot" => parsed.screenshot = Some(PathBuf::from(value("--screenshot")?)),
             "--offscreen" => parsed.offscreen = Some(parse_size(&value("--offscreen")?)?),
             "--lighting" => {
-                parsed.lighting = match value("--lighting")?.to_lowercase().as_str() {
-                    "realistic" => Lighting::Realistic,
-                    "classic" => Lighting::Classic,
-                    "stylized" => Lighting::Stylized,
-                    other => bail!("--lighting: `{other}` is not realistic, classic or stylized"),
+                let mode = value("--lighting")?.to_lowercase();
+                (parsed.lighting, parsed.stylize) = match mode.as_str() {
+                    "realistic" => (Lighting::Realistic, Stylize::Toon),
+                    "classic" => (Lighting::Classic, Stylize::Toon),
+                    "stylized" | "toon" => (Lighting::Stylized, Stylize::Toon),
+                    "pastel" => (Lighting::Stylized, Stylize::Pastel),
+                    other => {
+                        bail!("--lighting: `{other}` is not realistic, classic, stylized or pastel")
+                    }
                 }
+            }
+            "--pastel" => {
+                let amount: f32 = parse_number(&value("--pastel")?, "--pastel")?;
+                if !(0.0..=1.0).contains(&amount) {
+                    bail!("--pastel must be between 0 and 1");
+                }
+                parsed.pastel = amount;
             }
             "--style" => {
                 parsed.style = parse_style(&value("--style")?).context("--style")?;
@@ -1239,7 +1259,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--image-format" => {
                 let text = value("--image-format")?;
                 parsed.image_format = Some(ImageFormat::parse(&text).with_context(|| {
-                    format!("--image-format: `{text}` is not png8, png16, tiff16 or exr")
+                    format!("--image-format: `{text}` is not png8, png16, tiff16, exr, svg or pdf")
                 })?);
             }
             "--transparent" => parsed.transparent = true,
@@ -1786,7 +1806,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             bail!("--image is only used together with --offscreen");
         }
         if parsed.image_format.is_none() && ImageFormat::from_path(path).is_none() {
-            bail!("--image: name the file .png, .tif or .exr, or give --image-format");
+            bail!("--image: name the file .png, .tif, .exr, .svg or .pdf, or give --image-format");
+        }
+        let format = parsed.image_format.or_else(|| ImageFormat::from_path(path));
+        if parsed.render.on && format.is_some_and(ImageFormat::is_vector) {
+            bail!("--render makes pictures: SVG and PDF images are drawn as shapes, not traced");
         }
     }
     if parsed.mode.key.is_some() {
@@ -3126,9 +3150,18 @@ mod tests {
             panic!("expected Run");
         };
         assert_eq!(args.lighting, Lighting::Stylized);
+        assert_eq!(args.stylize, Stylize::Toon);
         assert_eq!(args.style, AtomStyle::Stick);
         assert_eq!(args.zoom, 2.5);
         assert!(run(&["--lighting", "flat"]).is_err());
+        let Command::Run(args) = run(&["--lighting", "pastel", "--pastel", "0.3"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(
+            (args.lighting, args.stylize, args.pastel),
+            (Lighting::Stylized, Stylize::Pastel, 0.3)
+        );
+        assert!(run(&["--pastel", "1.5"]).is_err());
         assert!(run(&["--style", "cartoon"]).is_err());
         assert!(run(&["--zoom", "0"]).is_err());
         let Command::Run(args) = run(&["--background", "#FF8000"]).unwrap() else {

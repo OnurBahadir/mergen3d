@@ -6,7 +6,7 @@
 use egui::{Grid, RichText, ScrollArea, Slider, Ui, vec2};
 use mergen3d_core::display::{Boundary, Completion, DisplayOptions};
 use mergen3d_core::{BondRule, BondRules, ColorScheme, Element, default_pair};
-use mergen3d_render::{Lighting, ViewPreset};
+use mergen3d_render::{Lighting, Stylize, ViewPreset};
 
 use super::close::ShowWindow;
 use super::theme::{ACCENT, TEXT, TEXT_DISABLED, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
@@ -123,27 +123,48 @@ fn export_window(ctx: &egui::Context, state: &mut UiState) {
                 ui.label("dpi");
             });
             let (w_cm, h_cm) = options.print_size_cm();
+            let page = if options.format.is_vector() { "Page " } else { "" };
             note(
                 ui,
-                format!("{w_cm:.1} × {h_cm:.1} cm ({:.2} × {:.2} in)", w_cm / 2.54, h_cm / 2.54),
+                format!(
+                    "{page}{w_cm:.1} × {h_cm:.1} cm ({:.2} × {:.2} in)",
+                    w_cm / 2.54,
+                    h_cm / 2.54
+                ),
             );
 
             heading(ui, "File");
             for format in ImageFormat::ALL {
                 ui.radio_value(&mut options.format, format, format.name());
             }
+            let vector = options.format.is_vector();
             if options.format == ImageFormat::Exr {
                 note(ui, "Linear light, premultiplied alpha.");
             }
+            if vector {
+                note(ui, "Atoms, bonds, lines and text stay shapes;");
+                note(ui, "surfaces, slices and volumes go in as pictures.");
+                note(ui, "No ambient occlusion, shadows or depth of field.");
+            }
+            let tip = if vector {
+                "Leaves the background out"
+            } else {
+                "Renders twice, over black and over white"
+            };
             widgets::check(ui, &mut options.transparent, "Transparent background", true)
-                .on_hover_text("Renders twice, over black and over white");
-            widgets::check(ui, &mut options.marks, "Selection marks", true)
-                .on_hover_text("Draw the selection rings into the image too");
+                .on_hover_text(tip);
+            let tip = if vector {
+                "Vector images leave the selection rings out"
+            } else {
+                "Draw the selection rings into the image too"
+            };
+            widgets::check(ui, &mut options.marks, "Selection marks", !vector).on_hover_text(tip);
             let mb = options.memory() as f64 / 1e6;
+            let unit = if vector { "units" } else { "pixels" };
             note(
                 ui,
                 format!(
-                    "{} × {} pixels, {mb:.0} MB while rendering",
+                    "{} × {} {unit}, {mb:.0} MB while rendering",
                     options.width, options.height
                 ),
             );
@@ -229,6 +250,23 @@ pub(super) fn lighting_segments(ui: &mut Ui, state: &mut UiState) {
     }
 }
 
+/// The looks of stylized lighting, shown while it is picked; also in the
+/// Style panel.
+pub(super) fn stylize_segments(ui: &mut Ui, state: &mut UiState) {
+    let selected = Stylize::ALL.iter().position(|&s| s == state.shading.stylize);
+    let segments = [Segment::new("TOON"), Segment::new("PASTEL")];
+    let tips = [
+        "Banded shading with black contour lines",
+        "Soft colors lightened toward white, without shadows, lines in a darker shade",
+    ];
+    let responses = widgets::segmented(ui, "stylize", &segments, selected, 0.0);
+    for ((response, stylize), tip) in responses.into_iter().zip(Stylize::ALL).zip(tips) {
+        if response.on_hover_text(tip).clicked() {
+            state.shading.stylize = stylize;
+        }
+    }
+}
+
 fn properties(ctx: &egui::Context, state: &mut UiState) {
     let mut open = state.windows.properties;
     place(egui::Window::new("Properties"), 0.0).open(&mut open).resizable(false).show_closable(
@@ -261,20 +299,34 @@ fn general_tab(ui: &mut Ui, state: &mut UiState) {
     });
     heading(ui, "Lighting");
     lighting_segments(ui, state);
+    let stylized = state.lighting == Lighting::Stylized;
+    if stylized {
+        ui.add_space(4.0);
+        stylize_segments(ui, state);
+    }
     ui.add_space(4.0);
     let realistic = state.lighting == Lighting::Realistic;
+    let pastel = stylized && state.shading.stylize == Stylize::Pastel;
     Grid::new("shading").num_columns(2).spacing(vec2(14.0, 6.0)).show(ui, |ui| {
         let shading = &mut state.shading;
+        if pastel {
+            ui.label("Pastel");
+            ui.add(Slider::new(&mut shading.pastel, 0.0..=1.0))
+                .on_hover_text("How far the colors are lightened toward white");
+            ui.end_row();
+        }
         ui.label("Ambient occlusion");
-        ui.add(Slider::new(&mut shading.ambient_occlusion, 0.0..=1.0))
-            .on_hover_text("Darkens creases and contacts between atoms");
+        ui.add_enabled(!pastel, Slider::new(&mut shading.ambient_occlusion, 0.0..=1.0))
+            .on_hover_text("Darkens creases and contacts between atoms")
+            .on_disabled_hover_text("Pastel draws no shading");
         ui.end_row();
         ui.label("Occlusion reach");
         ui.add(Slider::new(&mut shading.occlusion_radius, 0.5..=8.0).suffix(" Å"))
             .on_hover_text("How far atoms shade each other");
         ui.end_row();
         ui.label("Shadows");
-        ui.add(Slider::new(&mut shading.shadows, 0.0..=1.0));
+        ui.add_enabled(!pastel, Slider::new(&mut shading.shadows, 0.0..=1.0))
+            .on_disabled_hover_text("Pastel draws no shadows");
         ui.end_row();
         ui.label("Outlines");
         ui.add(Slider::new(&mut shading.outlines, 0.0..=1.0))
@@ -293,7 +345,8 @@ fn general_tab(ui: &mut Ui, state: &mut UiState) {
         .on_hover_text("Smooths edges and refines still views over 32 frames");
     ui.add_space(4.0);
     if ui.button("Reset lighting").clicked() {
-        state.shading = Shading::of(state.lighting);
+        let stylize = state.shading.stylize;
+        state.shading = Shading { stylize, ..Shading::of(state.lighting) };
         state.line_width = LINE_WIDTH;
     }
 }

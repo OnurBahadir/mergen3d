@@ -20,7 +20,7 @@ struct View {
     // x: 1 for orthographic; y: atom radius scale; z: radius for every atom
     // (0 = each atom's own); w: bond radius.
     geometry: vec4<f32>,
-    // x: lighting (0 realistic, 1 classic, 2 stylized); y: ambient
+    // x: lighting (0 realistic, 1 classic, 2 stylized toon, 3 pastel); y: ambient
     // occlusion strength; z: shadow strength; w: outline strength.
     shading: vec4<f32>,
     // x: weight of the new frame in the history while the camera moves, 1
@@ -45,6 +45,11 @@ struct View {
     // the last frame; z: bit 0 if any atom is selected, bit 1 if any was in
     // the last frame, bit 2 if selection or cursor object changed since.
     pick: vec4<u32>,
+    // x: how far pastel colors are lightened toward white; y: share of the
+    // light contour lines keep (0: black; in pastel 0.218, a shade that looks
+    // half as bright); z: 1 when atoms, bonds, meshes and arrows are drawn
+    // as background (they still hide what is behind them).
+    style: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> v: View;

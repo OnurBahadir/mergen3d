@@ -27,6 +27,7 @@ use crate::slices;
 use crate::ui::render::RenderOptions;
 use crate::ui::timeline::{fs_text, place_text};
 use crate::ui::{BACKGROUND, UiState};
+use crate::vector_image;
 use crate::vectors::{self, VectorStyle};
 use crate::video::{VideoSettings, VideoWriter, draw_label};
 use mergen3d_pathtracer::{PathTracer, PtScene, SceneInput};
@@ -219,6 +220,8 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     }
     let mut renderer = Renderer::new(&ctx.device);
     let mut settings = RenderSettings::for_lighting(args.lighting);
+    settings.stylize = args.stylize;
+    settings.pastel = args.pastel;
     settings.background = background;
     if scene.phase_layout().is_some() {
         args.style.apply_to_phases(&mut settings, BALL_AND_STICK_BOND);
@@ -544,8 +547,19 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
                 rate / (1920.0 * 1080.0)
             );
         }
-        let image = job.into_image();
-        export::write(&image, &path, &options)?;
+        let captured = started.elapsed().as_secs_f64();
+        let output = job.into_output()?;
+        if let export::Output::Vector(scene) = &output {
+            let stats = vector_image::write(scene, &path)?;
+            println!(
+                "  vector: {} shapes, {} texts, {} pictures; the scene taken in {captured:.2} s",
+                group_thousands(stats.shapes),
+                stats.texts,
+                stats.pictures
+            );
+        } else {
+            export::write_output(&output, &path, &options)?;
+        }
         println!(
             "  image: {} ({} x {}, {}, {:.1} s)",
             path.display(),

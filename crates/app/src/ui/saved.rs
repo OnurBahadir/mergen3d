@@ -5,7 +5,7 @@
 
 use glam::{DVec3, Vec3};
 use mergen3d_core::{ColorScheme, Element};
-use mergen3d_render::{Lighting, Projection};
+use mergen3d_render::{Lighting, Projection, Stylize};
 use serde_json::{Value, json};
 
 use super::{LabelMode, Shading, UiState};
@@ -111,6 +111,8 @@ impl UiState {
                 "outlines": s.outlines,
                 "exposure": s.exposure,
                 "antialiasing": s.antialiasing,
+                "stylize": s.stylize.key(),
+                "pastel": s.pastel,
             },
             "colors": { "scheme": scheme, "elements": elements },
             "polyhedra": {
@@ -537,6 +539,12 @@ impl UiState {
         if let Some(b) = shading["antialiasing"].as_bool() {
             s.antialiasing = b;
         }
+        if let Some(stylize) = shading["stylize"].as_str().and_then(Stylize::from_key) {
+            s.stylize = stylize;
+        }
+        if let Some(x) = float(&shading["pastel"]) {
+            s.pastel = x.clamp(0.0, 1.0);
+        }
 
         let colors = &view["colors"];
         match colors["scheme"].as_str() {
@@ -688,6 +696,8 @@ mod tests {
         ui.background = [255, 255, 255];
         ui.show_cell = false;
         ui.labels = LabelMode::All;
+        ui.shading.stylize = Stylize::Pastel;
+        ui.shading.pastel = 0.7;
         ui.set_lighting(Lighting::Classic);
         ui.shading.outlines = 0.75;
         ui.palette.set_color(Element::O, [1, 2, 3]);
@@ -715,6 +725,8 @@ mod tests {
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(back.project_view(), view);
         assert_eq!(back.camera.projection, Projection::Orthographic);
+        // The pastel look is kept across lighting changes and in the file.
+        assert_eq!((back.shading.stylize, back.shading.pastel), (Stylize::Pastel, 0.7));
         assert_eq!(back.palette.color(Element::O), [1, 2, 3]);
         assert_eq!(back.measurements[0].atoms, ui.measurements[0].atoms);
         assert_eq!(back.camera_track.keys.len(), 1);

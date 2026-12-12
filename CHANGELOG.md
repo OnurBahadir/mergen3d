@@ -3,6 +3,41 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 9b: pastel look and vector images
+
+The second part of Phase 9 (rendering for papers and covers).
+
+### Pastel
+- *Stylized* lighting has two looks: **Toon** (banded shading, black contours, as before)
+  and **Pastel**: soft colors lightened toward white, no shading or shadows, outlined in a
+  darker shade of each color. Pick them under LIGHT in the Style panel or in
+  **Properties › General**; the *Pastel* slider sets how light the colors get (0.5 by
+  default) and *Outlines* the lines.
+- Projects keep the look and the lightness.
+
+### Vector images
+- **Export Image** writes SVG and PDF too. Atoms, bonds, the cell, polyhedra, lattice
+  planes, arrows, measurements and labels become shapes, painted back to front;
+  isosurfaces, slices and volume rendering go in as pictures, one under the shapes and one
+  over them, so a surface in front of the atoms stays in front.
+- Only what can be seen is written: a picture of object ids finds it, so a view of a
+  million atoms writes the atoms on its surface. Lines are clipped where atoms hide them.
+- Shapes follow the lighting: gradients in Realistic and Classic, stepped tones in Toon,
+  flat fills with darker lines in Pastel. Ambient occlusion, shadows, depth of field and
+  selection marks are left out (the window says so).
+- Labels and measured values stay text (Hack in SVG, Courier in PDF), with their halo;
+  labels of atoms that other shapes hide are left out, as in the view.
+- The dpi sets the page: a pixel of the image size is 72/dpi points.
+
+### Command line
+- `--lighting pastel` (and `toon`, the same as `stylized`), `--pastel 0.7`;
+  `--image scene.svg` or `scene.pdf` with `--offscreen` (or `--image-format svg|pdf`).
+
+### Speed (reference machine)
+- The 8,640-atom demo at 1920×1080: 23,437 shapes, SVG in 0.1 s (9.1 MB), PDF in 0.2 s
+  (2.9 MB).
+- 975,560 atoms at 1920×1080: 320,326 shapes, SVG in 0.5 s (36 MB), PDF in 0.8 s (13 MB).
+
 ## Unreleased — Phase 9a: path tracer
 
 The first of two parts of Phase 9 (rendering for papers and covers).

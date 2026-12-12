@@ -6,12 +6,12 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 9a, the path tracer, is built; next come illustration styles and SVG/PDF
-> export of the scene (9b). Phase 7 (time series) is complete; Phase 8 (DFT outputs) is set
-> aside for now. Latest release: v0.2.** MERGEN3D
+> **Status: Phase 9 is built: the path tracer (9a), the Pastel look and SVG/PDF export of
+> the scene (9b). Phase 7 (time series) is complete; Phase 8 (DFT outputs) is set aside for
+> now. Latest release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
-> partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
+> partial occupancies, in realistic, classic, toon or pastel lighting, at over 60 FPS with a
 > million atoms. It adds coordination polyhedra, displacement ellipsoids, lattice planes,
 > hydrogen bonds, vectors on atoms (forces, magnetic moments), and distance, angle and
 > dihedral measurements; transparent surfaces blend without sorting. Atoms can be picked,
@@ -47,7 +47,8 @@ morphologies. Written in Rust on wgpu and egui.
 light from a studio, a sky or an HDR photograph, matte, glossy, metal and glass materials,
 depth of field and a denoiser, in the 3D view as samples add up and as images up to 16K.
 Structures open in tabs, phases can be drawn over one another, a
-> tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
+> tab saves as one `.mergen` project file, and images export at up to 16K, or as SVG and PDF
+> with the scene as shapes and text. Without a file
 > the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
 > [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
 > [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -139,6 +140,9 @@ plays like a trajectory, so `--video` and `--save-trajectory` take it too. Phase
 `--render`, which path traces the 3D view in the window, or `--image` with `--offscreen`;
 `--samples 256`, `--bounces 6`, `--environment studio|sky|gradient|sky.hdr`,
 `--no-denoise`, `--aperture 0.5` (lens radius in Å) and `--focus 40` (Å from the eye).
+Phase 9b adds `--lighting pastel` (and `toon`, the same as `stylized`), `--pastel 0.7` (how
+far colors are lightened) and vector images: `--image scene.svg` or `scene.pdf` with
+`--offscreen`.
 Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
@@ -166,6 +170,8 @@ mergen3d band.yaml --mode 9:3 --mode-amplitude 0.6 --offscreen 800x600 \
   --video mode.mp4 --time-label                                 # NaCl at X, 2x1x2 cells
 mergen3d --demo --offscreen 1920x1080 --image cover.png --render --samples 256 \
   --environment sky                                             # 13.8 s
+mergen3d --demo --supercell 2 --lighting pastel --background ffffff --labels all \
+  --offscreen 1280x800 --dpi 96 --image figure.svg              # 431 shapes, 46 texts
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -205,7 +211,9 @@ same way; see [Trajectories](#trajectories) and [Vibrational modes](#vibrational
   - *Realistic*: physically based light from a generated studio environment, ambient
     occlusion, soft shadows, AgX tone mapping.
   - *Classic*: Phong shading without shadows.
-  - *Stylized*: banded toon shading with contour lines.
+  - *Stylized*, in two looks picked under it: *Toon*, banded shading with black contour
+    lines, and *Pastel*, flat colors lightened toward white (the *Pastel* slider sets how
+    far) with lines in a darker shade of each color, no shadows.
 
   Ambient occlusion, shadows, outlines, exposure, line width and temporal anti-aliasing
   can be adjusted. Still views keep refining for 32 frames.
@@ -767,6 +775,17 @@ without seams; lines, rings, labels and outlines grow with the image. A transpar
 background and the DPI stored in the file (300 by default) can be set. The window stays
 responsive and shows the progress.
 
+**SVG** and **PDF** in the same window write the scene as vector shapes that stay sharp at
+any zoom and can be edited in Inkscape or Illustrator: atoms, bonds, the cell, polyhedra,
+lattice planes, arrows, measurements and labels, painted back to front. Only what can be
+seen is written (a picture of object ids finds it, at up to 4096 pixels a side), so a view
+of a million atoms gives the atoms on its surface; lines are clipped where atoms hide them.
+Shapes follow the lighting: gradients in Realistic and Classic, stepped tones in Toon, flat
+fills with darker lines in Pastel. Isosurfaces, slices and volume rendering go in as two
+pictures, one under the shapes and one over them. Labels and measured values stay text.
+The size sets the coordinates and the dpi the page: a pixel is 72/dpi points. Ambient
+occlusion, shadows, depth of field and selection marks are left out.
+
 ### Path tracing
 
 **RENDER** on the toolbar (or **File → Render Image…**, or `--render`) turns the 3D view
@@ -849,7 +868,8 @@ Rendered with `--offscreen 1280x800`; the files are in [docs/images](docs/images
 | | |
 |---|---|
 | ![Realistic lighting](docs/images/srtio3-realistic.png) Realistic | ![Classic lighting](docs/images/srtio3-classic.png) Classic |
-| ![Stylized lighting](docs/images/srtio3-stylized.png) Stylized | ![Selection and labels](docs/images/labels-selection.png) Selection and labels |
+| ![Stylized lighting](docs/images/srtio3-stylized.png) Stylized, Toon | ![Pastel lighting](docs/images/srtio3-pastel.png) Stylized, Pastel (`--lighting pastel`) |
+| ![SVG export](docs/images/vector-pastel.svg) An SVG file written by *Export Image*: shapes and text, not pixels | ![Selection and labels](docs/images/labels-selection.png) Selection and labels |
 | ![1,026,895 atoms](docs/images/million-atoms.png) 1,026,895 atoms | ![Molecular crystal](docs/images/molecular-crystal.png) Whole molecules beyond the cell (COD 7229365) |
 | ![Mixed Fe/Ni sites](docs/images/mixed-sites.png) Mixed Fe/Ni sites as pies (pentlandite, COD 9000076) | ![Space filling](docs/images/space-filling.png) Space filling |
 | ![TiO6 polyhedra](docs/images/polyhedra.png) TiO₆ polyhedra (`--style poly`) | ![Displacement ellipsoids](docs/images/ellipsoids.png) 50 % displacement ellipsoids (COD 7229365) |
@@ -984,6 +1004,14 @@ readout:
 | 975,560 atoms | the preview in the window | 29.8 samples/s (8.7 at 1080p) | — |
 | 135 atoms (793 shapes) | 1280x720, 256 samples | 2.0 s (56.7 samples/s at 1080p) | — |
 
+Vector images (Phase 9b), Realistic lighting, timed with `--offscreen` and `--image`:
+
+| Scene | Size | Shapes written | SVG | PDF | Target |
+|---|---|---|---|---|---|
+| Demo, 8,640 atoms | 1920x1080 | 23,437 | 0.1 s (9.1 MB) | 0.2 s (2.9 MB) | under 2 s |
+| 975,560 atoms | 1920x1080 | 320,326 | 0.5 s (36 MB) | 0.8 s (13 MB) | under 10 s |
+| 48³ spin-polarized CHGCAR, isosurfaces, labels | 1000x800 | 95, 15 texts, 2 pictures | 0.2 s | 0.2 s | — |
+
 ## Layout
 
 ```
@@ -1053,18 +1081,17 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 9b, illustration styles:** sketch and illustration looks, and the 3D scene
-   saved as SVG or PDF.
-2. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
+1. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
    Actions for every release.
-3. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
+2. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
 
 **Phase 8, DFT and quantum-chemistry outputs** (structures, energies, forces, magnetic
 moments and frequencies from VASP, Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA)
 is set aside for now.
 
 Bader charges, a symmetry panel with adjustable tolerances, molecular orbitals computed on
-the GPU, IR and Raman spectra and a molecule builder are optional and come only on request.
+the GPU, IR and Raman spectra, a molecule builder and Goodsell, line-art and sketch looks are
+optional and come only on request.
 
 ## License
 

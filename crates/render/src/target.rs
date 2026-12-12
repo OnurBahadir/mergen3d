@@ -120,7 +120,13 @@ impl ViewportTarget {
                 ..Default::default()
             }),
             color,
-            depth: Layer::new(device, size, DEPTH_FORMAT, "viewport depth", attachment),
+            depth: Layer::new(
+                device,
+                size,
+                DEPTH_FORMAT,
+                "viewport depth",
+                attachment | U::COPY_SRC,
+            ),
             albedo: Layer::new(device, size, ALBEDO_FORMAT, "gbuffer albedo", attachment),
             normal: Layer::new(device, size, NORMAL_FORMAT, "gbuffer normal", attachment),
             id: Layer::new(device, size, ID_FORMAT, "gbuffer id", attachment | U::COPY_SRC),
@@ -197,6 +203,13 @@ impl ViewportTarget {
     pub fn read_ids(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u32> {
         let bytes = read_texture(device, queue, &self.id.texture, self.width, self.height, 4);
         bytes.as_chunks::<4>().0.iter().map(|&b| u32::from_le_bytes(b)).collect()
+    }
+
+    /// The depth of the last frame, row by row: reversed Z, 0 where
+    /// nothing opaque was drawn. Blocks.
+    pub fn read_depth(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<f32> {
+        let bytes = read_texture(device, queue, &self.depth.texture, self.width, self.height, 4);
+        bytes.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)).collect()
     }
 }
 

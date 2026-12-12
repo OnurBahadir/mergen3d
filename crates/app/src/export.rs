@@ -12,6 +12,8 @@
 //! A path traced image takes the light of each tile from the path tracer:
 //! the tile's samples are traced first, then the view draws its lines,
 //! labels and marks over them as on screen.
+//!
+//! SVG and PDF images are vector drawings of the scene (`vector.rs`).
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -24,6 +26,8 @@ use mergen3d_render::{
     ACCUMULATED_FRAMES, OrbitCamera, RenderSettings, Renderer, ViewWindow, ViewportTarget,
 };
 use rayon::prelude::*;
+
+use crate::vector_image::{VectorCapture, VectorScene};
 
 /// Largest image side in pixels.
 pub const MAX_SIDE: u32 = 16_384;
@@ -49,10 +53,14 @@ pub enum ImageFormat {
     Tiff16,
     /// Linear light, half float, premultiplied alpha.
     Exr,
+    /// Vector drawings: shapes and text, surfaces as pictures.
+    Svg,
+    Pdf,
 }
 
 impl ImageFormat {
-    pub const ALL: [Self; 4] = [Self::Png8, Self::Png16, Self::Tiff16, Self::Exr];
+    pub const ALL: [Self; 6] =
+        [Self::Png8, Self::Png16, Self::Tiff16, Self::Exr, Self::Svg, Self::Pdf];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -60,6 +68,8 @@ impl ImageFormat {
             Self::Png16 => "PNG, 16 bit",
             Self::Tiff16 => "TIFF, 16 bit",
             Self::Exr => "OpenEXR, half float",
+            Self::Svg => "SVG, vector",
+            Self::Pdf => "PDF, vector",
         }
     }
 
@@ -68,28 +78,40 @@ impl ImageFormat {
             Self::Png8 | Self::Png16 => "png",
             Self::Tiff16 => "tif",
             Self::Exr => "exr",
+            Self::Svg => "svg",
+            Self::Pdf => "pdf",
         }
     }
 
+    /// Shapes and text rather than pixels.
+    pub fn is_vector(self) -> bool {
+        matches!(self, Self::Svg | Self::Pdf)
+    }
+
     /// The format a file name asks for: `.png` (8 bit), `.tif`/`.tiff`,
-    /// `.exr`.
+    /// `.exr`, `.svg`, `.pdf`.
     pub fn from_path(path: &Path) -> Option<Self> {
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
         match extension.as_str() {
             "png" => Some(Self::Png8),
             "tif" | "tiff" => Some(Self::Tiff16),
             "exr" => Some(Self::Exr),
+            "svg" => Some(Self::Svg),
+            "pdf" => Some(Self::Pdf),
             _ => None,
         }
     }
 
-    /// `png8`, `png16`, `tiff16` or `exr`, as the command line names them.
+    /// `png8`, `png16`, `tiff16`, `exr`, `svg` or `pdf`, as the command line
+    /// names them.
     pub fn parse(text: &str) -> Option<Self> {
         match text.to_ascii_lowercase().as_str() {
             "png" | "png8" => Some(Self::Png8),
             "png16" => Some(Self::Png16),
             "tif" | "tiff" | "tiff16" => Some(Self::Tiff16),
             "exr" => Some(Self::Exr),
+            "svg" => Some(Self::Svg),
+            "pdf" => Some(Self::Pdf),
             _ => None,
         }
     }
@@ -124,6 +146,10 @@ impl Default for ExportOptions {
 impl ExportOptions {
     /// Bytes the image takes in memory while it is rendered.
     pub fn memory(&self) -> u64 {
+        if self.format.is_vector() {
+            let [w, h] = crate::vector_image::picture_size(self.width, self.height);
+            return u64::from(w) * u64::from(h) * 16;
+        }
         u64::from(self.width) * u64::from(self.height) * 8
     }
 
@@ -151,6 +177,14 @@ impl Image {
         })?;
         pixels.resize(count, [f16::ZERO; 4]);
         Ok(Self { width, height, pixels })
+    }
+
+    /// The image as 8-bit sRGB rows of straight-alpha RGBA.
+    pub fn rgba8(&self) -> Vec<u8> {
+        self.pixels
+            .par_iter()
+            .flat_map_iter(|&pixel| straight_srgb(pixel).map(|c| (c * 255.0).round() as u8))
+            .collect()
     }
 
     /// The image as 8-bit sRGB rows of RGB, over its background.
@@ -231,6 +265,17 @@ pub struct ExportJob {
     over_black: Vec<[f32; 4]>,
     image: Image,
     tracing: Option<Tracing>,
+    /// Why the image could not be made.
+    failed: Option<anyhow::Error>,
+    /// SVG and PDF images: what the drawing is made of, taken in steps.
+    vector: Option<Box<VectorCapture>>,
+}
+
+/// A finished image: pixels, or a vector drawing.
+#[derive(Debug)]
+pub enum Output {
+    Raster(Image),
+    Vector(Box<VectorScene>),
 }
 
 impl std::fmt::Debug for Image {
@@ -249,6 +294,20 @@ impl ExportJob {
         settings: RenderSettings,
         screen_height: u32,
     ) -> Result<Self> {
+        if options.format.is_vector() {
+            let ExportOptions { width, height, .. } = options;
+            ensure!(
+                (1..=MAX_SIDE).contains(&width) && (1..=MAX_SIDE).contains(&height),
+                "images are 1 to {MAX_SIDE} pixels a side, not {width} × {height}"
+            );
+            let small = ExportOptions { width: 1, height: 1, ..options };
+            let mut job = Self::with_margins(path, small, camera, settings, screen_height, false)?;
+            job.options = options;
+            job.tiles.clear();
+            let capture = VectorCapture::new(options, camera, settings, screen_height);
+            job.vector = Some(Box::new(capture));
+            return Ok(job);
+        }
         Self::with_margins(path, options, camera, settings, screen_height, true)
     }
 
@@ -303,6 +362,8 @@ impl ExportJob {
             target: None,
             over_black: Vec::new(),
             tracing: None,
+            failed: None,
+            vector: None,
         })
     }
 
@@ -393,6 +454,15 @@ impl ExportJob {
         renderer: &mut Renderer,
         mut tracer: Option<&mut PathTracer>,
     ) -> Progress {
+        if let Some(vector) = &mut self.vector {
+            return match vector.step(device, queue, renderer) {
+                Ok(progress) => progress,
+                Err(error) => {
+                    self.failed = Some(error);
+                    Progress::Done
+                }
+            };
+        }
         let Some(&tile) = self.tiles.get(self.current) else { return Progress::Done };
         let m = self.margin;
         let size = (tile.width + 2 * m, tile.height + 2 * m);
@@ -498,6 +568,9 @@ impl ExportJob {
 
     /// Puts back how `renderer` draws the view on screen.
     pub fn restore(&self, renderer: &mut Renderer) {
+        if let Some(vector) = &self.vector {
+            vector.restore(renderer);
+        }
         renderer.set_path_traced(None);
         renderer.set_view_window(None);
         renderer.set_pixel_scale(1.0);
@@ -508,6 +581,20 @@ impl ExportJob {
     /// The finished image.
     pub fn into_image(self) -> Image {
         self.image
+    }
+
+    /// The finished image or drawing.
+    pub fn into_output(self) -> Result<Output> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        match self.vector {
+            Some(vector) => {
+                let scene = vector.into_scene().context("the drawing was not finished")?;
+                Ok(Output::Vector(Box::new(scene)))
+            }
+            None => Ok(Output::Raster(self.image)),
+        }
     }
 
     /// The finished image, and the render target for the next frame.
@@ -576,8 +663,19 @@ pub fn write(image: &Image, path: &Path, options: &ExportOptions) -> Result<()> 
         ImageFormat::Png8 | ImageFormat::Png16 => write_png(image, path, options),
         ImageFormat::Tiff16 => write_tiff(image, path, options),
         ImageFormat::Exr => write_exr(image, path, options),
+        ImageFormat::Svg | ImageFormat::Pdf => {
+            Err(anyhow::anyhow!("vector images are drawn from the scene, not from pixels"))
+        }
     };
     result.with_context(|| format!("could not write {}", path.display()))
+}
+
+/// Writes a finished image or drawing to `path`.
+pub fn write_output(output: &Output, path: &Path, options: &ExportOptions) -> Result<()> {
+    match output {
+        Output::Raster(image) => write(image, path, options),
+        Output::Vector(scene) => crate::vector_image::write(scene, path).map(|_| ()),
+    }
 }
 
 fn write_png(image: &Image, path: &Path, options: &ExportOptions) -> Result<()> {
@@ -729,6 +827,12 @@ mod tests {
             for transparent in [false, true] {
                 let options = ExportOptions { format, transparent, ..Default::default() };
                 let path = dir.join(format!("test-{transparent}.{}", format.extension()));
+                if format.is_vector() {
+                    // Vector images come from the scene, not from pixels
+                    // (`vector_image` tests them).
+                    assert!(write(&image, &path, &options).is_err());
+                    continue;
+                }
                 write(&image, &path, &options).unwrap();
                 let size = std::fs::metadata(&path).unwrap().len();
                 assert!(size > 40, "{format:?}: {size} bytes");

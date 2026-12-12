@@ -164,6 +164,13 @@ pub fn objects(ui: &mut Ui, state: &mut UiState) {
             ui.add_space(4.0);
             windows::lighting_segments(ui, state);
         });
+        if state.lighting == mergen3d_render::Lighting::Stylized {
+            ui.horizontal(|ui| {
+                ui.label(caps("Look", 10.0, TEXT_MUTED));
+                ui.add_space(4.0);
+                windows::stylize_segments(ui, state);
+            });
+        }
         let segments =
             [Segment::new("PROPERTIES"), Segment::new("BOUNDARY"), Segment::new("ORIENTATION")];
         let responses = widgets::segmented(ui, "display_windows", &segments, None, 0.0);

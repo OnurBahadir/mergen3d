@@ -39,7 +39,7 @@ use icons::Icon;
 use mergen3d_core::Element;
 use mergen3d_core::demo::Cells;
 use mergen3d_core::display::DisplayOptions;
-use mergen3d_render::{Lighting, OrbitCamera, Projection, RenderSettings, ViewPreset};
+use mergen3d_render::{Lighting, OrbitCamera, Projection, RenderSettings, Stylize, ViewPreset};
 use theme::{
     ACCENT, BG, CHROME, LINE, LINE_SOFT, MEASURE, TEXT, TEXT_DISABLED, TEXT_MUTED, TEXT_STRONG,
 };
@@ -637,6 +637,10 @@ enum PropertiesTab {
 /// Shading options; changing the lighting model resets them to its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shading {
+    /// The look of stylized lighting, and how far pastel colors are
+    /// lightened; kept when the lighting changes.
+    pub stylize: Stylize,
+    pub pastel: f32,
     pub ambient_occlusion: f32,
     /// In Å.
     pub occlusion_radius: f32,
@@ -650,6 +654,8 @@ impl Shading {
     pub fn of(lighting: Lighting) -> Self {
         let s = RenderSettings::for_lighting(lighting);
         Self {
+            stylize: s.stylize,
+            pastel: s.pastel,
             ambient_occlusion: s.ambient_occlusion,
             occlusion_radius: s.occlusion_radius,
             shadows: s.shadows,
@@ -1358,7 +1364,8 @@ impl UiState {
     /// Switches the lighting model and resets the shading to its defaults.
     pub fn set_lighting(&mut self, lighting: Lighting) {
         self.lighting = lighting;
-        self.shading = Shading::of(lighting);
+        let Shading { stylize, pastel, .. } = self.shading;
+        self.shading = Shading { stylize, pastel, ..Shading::of(lighting) };
     }
 
     /// The view direction a new window starts with.
@@ -1370,6 +1377,8 @@ impl UiState {
     pub fn render_settings(&self) -> RenderSettings {
         let mut settings = RenderSettings::for_lighting(self.lighting);
         let shading = self.shading;
+        settings.stylize = shading.stylize;
+        settings.pastel = shading.pastel;
         settings.ambient_occlusion = shading.ambient_occlusion;
         settings.occlusion_radius = shading.occlusion_radius;
         settings.shadows = shading.shadows;

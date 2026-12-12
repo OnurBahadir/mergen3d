@@ -41,7 +41,7 @@ pub use scene::{
     ArrowInstance, BondInstance, LineInstance, PieTable, SceneGeometry, SphereInstance,
     TriangleInstance,
 };
-pub use settings::{Lighting, RenderSettings};
+pub use settings::{Lighting, PASTEL, RenderSettings, Stylize};
 pub use slice::{MAX_SLICE_CORNERS, SliceSpec, SliceStyle};
 pub use target::{
     COLOR_FORMAT, DEPTH_FORMAT, DISPLAY_FORMAT, EXPORT_FORMAT, ViewportTarget, read_texture,

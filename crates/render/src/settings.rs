@@ -33,9 +33,50 @@ impl Lighting {
     }
 }
 
+/// Look of stylized lighting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Stylize {
+    /// Banded toon shading with black contour lines.
+    #[default]
+    Toon,
+    /// Soft colors lightened toward white, without shadows, and lines in a
+    /// darker shade of each color.
+    Pastel,
+}
+
+impl Stylize {
+    pub const ALL: [Stylize; 2] = [Stylize::Toon, Stylize::Pastel];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Stylize::Toon => "Toon",
+            Stylize::Pastel => "Pastel",
+        }
+    }
+
+    /// Name in project files and on the command line.
+    pub fn key(self) -> &'static str {
+        match self {
+            Stylize::Toon => "toon",
+            Stylize::Pastel => "pastel",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.key() == key)
+    }
+}
+
+/// How far pastel colors are lightened toward white by default.
+pub const PASTEL: f32 = 0.5;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderSettings {
     pub lighting: Lighting,
+    /// The look of stylized lighting.
+    pub stylize: Stylize,
+    /// How far pastel colors are lightened toward white, 0 to 1.
+    pub pastel: f32,
     /// sRGB.
     pub background: [u8; 3],
     pub show_atoms: bool,
@@ -88,6 +129,8 @@ impl RenderSettings {
     pub fn for_lighting(lighting: Lighting) -> Self {
         let base = Self {
             lighting,
+            stylize: Stylize::Toon,
+            pastel: PASTEL,
             background: [255, 255, 255],
             show_atoms: true,
             show_bonds: true,
@@ -124,7 +167,23 @@ impl RenderSettings {
         Self { lighting, ambient_occlusion, shadows, outlines, ..self }
     }
 
+    /// Stylized lighting in its pastel look.
+    pub fn is_pastel(&self) -> bool {
+        self.lighting == Lighting::Stylized && self.stylize == Stylize::Pastel
+    }
+
+    /// The lighting pass's model: 3 for pastel.
     pub(crate) fn lighting_index(&self) -> f32 {
-        self.lighting.index()
+        if self.is_pastel() { 3.0 } else { self.lighting.index() }
+    }
+
+    /// Ambient occlusion as drawn: pastel has none.
+    pub(crate) fn drawn_occlusion(&self) -> f32 {
+        if self.is_pastel() { 0.0 } else { self.ambient_occlusion }
+    }
+
+    /// Shadows as drawn: pastel has none.
+    pub(crate) fn drawn_shadows(&self) -> f32 {
+        if self.is_pastel() { 0.0 } else { self.shadows }
     }
 }

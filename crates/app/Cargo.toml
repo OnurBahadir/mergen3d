@@ -26,6 +26,7 @@ winit.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
+flate2.workspace = true
 egui_dock.workspace = true
 glam.workspace = true
 rayon.workspace = true

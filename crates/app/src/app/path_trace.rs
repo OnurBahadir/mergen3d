@@ -275,6 +275,11 @@ impl Running {
 
     /// Asks where to write a path traced image, then starts it.
     pub(super) fn start_render(&mut self) {
+        if self.ui.export.format.is_vector() {
+            // Traced light is a picture: the Export Image window's vector
+            // format gives way to 8-bit PNG.
+            self.ui.export.format = crate::export::ImageFormat::Png8;
+        }
         let Some(path) = self.ask_image_path("Render image") else { return };
         let options = self.ui.export;
         let height = self.viewport.size().1;

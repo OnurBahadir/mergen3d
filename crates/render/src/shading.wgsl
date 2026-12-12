@@ -76,6 +76,14 @@ fn stylized(base: vec3<f32>, n: vec3<f32>, view_vec: vec3<f32>, ao: f32, lit: f3
     return base * tone * mix(1.0, ao, 0.6) + vec3(highlight);
 }
 
+// Soft colors lightened toward white (in display terms), barely shaded.
+fn pastel(base: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let l = v.light_dir.xyz;
+    let light = 0.94 + 0.06 * max(dot(n, l), 0.0);
+    let soft = mix(pow(base, vec3(1.0 / 2.2)), vec3(1.0), v.style.x);
+    return pow(soft * light, vec3(2.2));
+}
+
 // ---------------------------------------------------------------- AgX ---
 // AgX tone mapping, minimal fit by Benjamin Wrensch (iolite, MIT), with the
 // "punchy" look. Input is linear scene light, output linear display light.
@@ -121,6 +129,9 @@ fn shade_surface(base: vec3<f32>, n: vec3<f32>, view_vec: vec3<f32>, roughness: 
     }
     if mode == 1u {
         return clamp(classic(base, n, view_vec, ao, lit), vec3(0.0), vec3(1.0));
+    }
+    if mode == 3u {
+        return clamp(pastel(base, n), vec3(0.0), vec3(1.0));
     }
     return clamp(stylized(base, n, view_vec, ao, lit), vec3(0.0), vec3(1.0));
 }

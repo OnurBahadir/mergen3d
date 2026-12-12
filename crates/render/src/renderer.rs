@@ -87,9 +87,10 @@ struct ViewUniform {
     flags: [f32; 4],
     highlight: [f32; 4],
     pick: [u32; 4],
+    style: [f32; 4],
 }
 
-const _: () = assert!(size_of::<ViewUniform>() == 544);
+const _: () = assert!(size_of::<ViewUniform>() == 560);
 
 #[derive(Debug)]
 struct Pipelines {
@@ -257,6 +258,14 @@ pub struct Renderer {
     pixel_scale: f32,
     /// Background the label colors are chosen for, if not the one drawn.
     label_backdrop: Option<[u8; 3]>,
+    /// The labels' texts, for vector images.
+    label_texts: Vec<(u32, String)>,
+    point_label_texts: Vec<(Vec3, String)>,
+    /// Labels are left out (layers of vector images).
+    labels_hidden: bool,
+    /// Atoms, bonds, meshes and arrows only hide what lies behind them and
+    /// are drawn as background (layers of vector images).
+    holdout: bool,
     isosurfaces: Isosurfaces,
     slices: Vec<Slice>,
     volume_rendering: VolumeRendering,
@@ -269,13 +278,14 @@ pub struct Renderer {
 }
 
 /// What the renderer draws, read back from the GPU: spheres as they are
-/// now (moved, hidden), bonds, pies, triangles, arrows and the isosurfaces'
-/// triangles inside their clip boxes.
+/// now (moved, hidden), bonds, pies, lines, triangles, arrows and the
+/// isosurfaces' triangles inside their clip boxes.
 #[derive(Clone, Debug, Default)]
 pub struct SceneCopy {
     pub spheres: Vec<SphereInstance>,
     pub bonds: Vec<BondInstance>,
     pub pies: Vec<u32>,
+    pub lines: Vec<LineInstance>,
     pub triangles: Vec<TriangleInstance>,
     pub arrows: Vec<ArrowInstance>,
     /// Three vertices per triangle.
@@ -288,7 +298,7 @@ impl SceneCopy {
             spheres: &self.spheres,
             bonds: &self.bonds,
             pies: &self.pies,
-            lines: &[],
+            lines: &self.lines,
             triangles: &self.triangles,
             arrows: &self.arrows,
         }
@@ -416,6 +426,10 @@ impl Renderer {
             window: None,
             pixel_scale: 1.0,
             label_backdrop: None,
+            label_texts: Vec::new(),
+            point_label_texts: Vec::new(),
+            labels_hidden: false,
+            holdout: false,
             isosurfaces: Isosurfaces::new(device),
             slices: Vec::new(),
             volume_rendering: VolumeRendering::new(
@@ -465,6 +479,11 @@ impl Renderer {
                 size_of::<BondInstance>(),
             )),
             pies: bytemuck::pod_collect_to_vec(&read(&b.pies, b.pie_words, 4)),
+            lines: bytemuck::pod_collect_to_vec(&read(
+                &b.lines,
+                b.line_count,
+                size_of::<LineInstance>(),
+            )),
             triangles: bytemuck::pod_collect_to_vec(&read(
                 &b.triangles,
                 triangles,
@@ -758,6 +777,14 @@ impl Renderer {
         }
     }
 
+    /// Whether isosurfaces, slices or volume rendering are drawn.
+    pub fn draws_surfaces(&self) -> bool {
+        self.has_surfaces(true)
+            || self.has_surfaces(false)
+            || !self.slices.is_empty()
+            || self.volume_rendering.visible()
+    }
+
     fn has_surfaces(&self, opaque: bool) -> bool {
         self.isosurfaces.surfaces.iter().any(|s| s.opaque == opaque && s.vertex_count > 0)
     }
@@ -848,8 +875,9 @@ impl Renderer {
         queue: &wgpu::Queue,
         labels: impl IntoIterator<Item = (u32, &'a str)>,
     ) {
-        let mut labels = labels.into_iter().peekable();
-        if self.labels.is_none() && labels.peek().is_none() {
+        let labels: Vec<(u32, &str)> = labels.into_iter().collect();
+        self.label_texts = labels.iter().map(|&(i, t)| (i, t.to_owned())).collect();
+        if self.labels.is_none() && labels.is_empty() {
             return;
         }
         let count = self.buffers.sphere_count;
@@ -866,12 +894,38 @@ impl Renderer {
         queue: &wgpu::Queue,
         labels: impl IntoIterator<Item = (Vec3, &'a str)>,
     ) {
-        let mut labels = labels.into_iter().peekable();
-        if self.labels.is_none() && labels.peek().is_none() {
+        let labels: Vec<(Vec3, &str)> = labels.into_iter().collect();
+        self.point_label_texts = labels.iter().map(|&(p, t)| (p, t.to_owned())).collect();
+        if self.labels.is_none() && labels.is_empty() {
             return;
         }
         let layer = self.labels.get_or_insert_with(|| LabelLayer::new(device, queue));
         layer.set_points(device, queue, labels);
+    }
+
+    /// The texts of the labels on spheres, by sphere index.
+    pub fn label_texts(&self) -> &[(u32, String)] {
+        &self.label_texts
+    }
+
+    /// The texts of the labels at points.
+    pub fn point_label_texts(&self) -> &[(Vec3, String)] {
+        &self.point_label_texts
+    }
+
+    /// Leaves the labels out of the image (or brings them back).
+    pub fn set_labels_hidden(&mut self, hidden: bool) {
+        self.labels_hidden = hidden;
+    }
+
+    /// Draws atoms, bonds, meshes and arrows as background that still hides
+    /// what lies behind it, so only surfaces, slices and volumes in front of
+    /// them show (or goes back to drawing them).
+    pub fn set_holdout(&mut self, holdout: bool) {
+        if holdout != self.holdout {
+            self.holdout = holdout;
+            self.invalidate();
+        }
     }
 
     /// Glyphs of the current labels.
@@ -985,7 +1039,7 @@ impl Renderer {
         let (light_view, light_proj, light_extent) = self.light_transform(inv_view, light_view_dir);
         let light_view_proj = light_proj * light_view;
         let b = &self.buffers;
-        let shadows = s.shadows > 0.0
+        let shadows = s.drawn_shadows() > 0.0
             && !traced
             && (s.show_atoms && b.sphere_count > 0
                 || s.show_bonds && !s.bond_lines && b.bond_count > 0
@@ -1035,8 +1089,8 @@ impl Renderer {
             geometry,
             shading: [
                 s.lighting_index(),
-                if traced { 0.0 } else { s.ambient_occlusion },
-                if shadows { s.shadows } else { 0.0 },
+                if traced { 0.0 } else { s.drawn_occlusion() },
+                if shadows { s.drawn_shadows() } else { 0.0 },
                 s.outlines,
             ],
             temporal: [weight, f32::from(!moved), noise_frame, s.exposure],
@@ -1050,6 +1104,13 @@ impl Renderer {
             flags,
             highlight: [accent[0], accent[1], accent[2], s.highlight_width * pixel_scale],
             pick,
+            // Pastel lines keep half the color's brightness as seen (0.5^2.2 of its light).
+            style: [
+                s.pastel.clamp(0.0, 1.0),
+                if s.is_pastel() { 0.218 } else { 0.0 },
+                f32::from(self.holdout),
+                0.0,
+            ],
         };
         queue.write_buffer(&self.camera_uniform, 0, bytemuck::bytes_of(&uniform));
 
@@ -1081,7 +1142,7 @@ impl Renderer {
             self.translucent_passes(device, encoder, target);
         }
         self.taa_pass(device, encoder, target, history_in, history_out);
-        if let Some(labels) = &self.labels {
+        if let Some(labels) = self.labels.as_ref().filter(|_| !self.labels_hidden) {
             let backdrop = self.label_backdrop.map_or(bg, |c| c.map(|v| srgb_to_linear(v) as f32));
             let uniform = self.label_uniform(camera, view, unjittered, [w, h], backdrop);
             labels.draw(device, queue, encoder, target, &self.buffers.spheres, &uniform);
@@ -1303,7 +1364,7 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         target: &ViewportTarget,
     ) {
-        let enabled = self.settings.ambient_occlusion > 0.0 && self.path_traced.is_none();
+        let enabled = self.settings.drawn_occlusion() > 0.0 && self.path_traced.is_none();
         let mut pass = fullscreen_pass(encoder, "ambient occlusion", &[&target.ao.view], 1.0);
         if enabled {
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1397,7 +1458,8 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.camera_bind, &[]);
             let traced = self.path_traced.is_some();
-            if !traced && self.settings.show_meshes && b.translucent_triangles > 0 {
+            if !traced && !self.holdout && self.settings.show_meshes && b.translucent_triangles > 0
+            {
                 pass.set_pipeline(&self.pipelines.mesh_translucent);
                 let first = b.opaque_triangles * 3;
                 pass.draw(first..first + b.translucent_triangles * 3, 0..1);

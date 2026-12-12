@@ -4,6 +4,7 @@
 //! the screen can turn the pointer back into data.
 
 pub mod axis;
+pub mod paint;
 pub mod pdf;
 pub mod png;
 pub mod screen;

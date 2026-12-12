@@ -9,7 +9,8 @@ use glam::Vec3;
 use mergen3d_render::{
     ACCUMULATED_FRAMES, ArrowInstance, BondInstance, GpuContext, Lighting, LineInstance,
     OrbitCamera, Picked, Picker, PieTable, Projection, RenderSettings, Renderer, SceneGeometry,
-    SphereInstance, TriangleInstance, ViewPreset, ViewWindow, ViewportTarget, srgb_to_linear,
+    SphereInstance, Stylize, TriangleInstance, ViewPreset, ViewWindow, ViewportTarget,
+    srgb_to_linear,
 };
 
 const SIZE: u32 = 96;
@@ -394,6 +395,43 @@ fn realistic_shading_darkens_contact_and_shadowed_areas() {
         }
     }
     assert!(after < before, "occlusion and shadow should darken: {after} vs {before}");
+}
+
+#[test]
+fn pastel_lightens_colors_without_shading_and_draws_darker_shade_lines() {
+    let Some(ctx) = context() else { return };
+    let camera = framed_camera(Projection::Perspective);
+    let pastel = RenderSettings { stylize: Stylize::Pastel, ..plain(Lighting::Stylized) };
+    let red = [SphereInstance::new(Vec3::ZERO, 1.0, RED)];
+    let frame = render(&ctx, &atoms(&red), &camera, pastel);
+    // Lightened halfway toward white (in display terms) and barely shaded.
+    let [r, g, b] = frame.center();
+    assert!(r >= 235 && (130..=165).contains(&g) && (130..=165).contains(&b), "{:?}", [r, g, b]);
+    // Lines along the silhouette are a darker shade of the color, not black.
+    let mut lines = 0;
+    for y in 1..SIZE - 1 {
+        for x in 1..SIZE - 1 {
+            let edge = frame.id(x, y) == 1
+                && [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                    .iter()
+                    .any(|&(qx, qy)| frame.id(qx, qy) == 0);
+            if edge {
+                let [r, g, b] = frame.rgb(x, y);
+                assert!((95..=140).contains(&r) && r > g + 30 && g.abs_diff(b) < 12, "{x},{y}");
+                lines += 1;
+            }
+        }
+    }
+    assert!(lines > 50, "{lines} line pixels");
+    // Ambient occlusion and shadows are not drawn, whatever their settings.
+    let big = SphereInstance::new(Vec3::ZERO, 1.5, [200, 200, 200]);
+    let small = SphereInstance::new(Vec3::new(-0.9, -1.6, 0.9), 0.6, [200, 200, 200]);
+    let pair = [big, small];
+    let shaded = RenderSettings { ambient_occlusion: 1.0, shadows: 1.0, ..pastel };
+    let flat = RenderSettings { ambient_occlusion: 0.0, shadows: 0.0, ..pastel };
+    let shaded = render(&ctx, &atoms(&pair), &camera, shaded);
+    let flat = render(&ctx, &atoms(&pair), &camera, flat);
+    assert!(shaded.pixels == flat.pixels, "pastel should ignore occlusion and shadows");
 }
 
 #[test]

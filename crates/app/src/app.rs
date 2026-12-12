@@ -412,6 +412,8 @@ impl Running {
         let mut ui =
             UiState::new(viewport_texture, logs, format!("{} ({:?})", info.name, info.backend));
         ui.set_lighting(args.lighting);
+        ui.shading.stylize = args.stylize;
+        ui.shading.pastel = args.pastel;
         ui.style = args.style;
         ui.show_polyhedra = args.style == AtomStyle::Polyhedral;
         if let Some(probability) = args.ellipsoids {
@@ -1758,11 +1760,17 @@ impl Running {
         }
         let Some(job) = self.end_export() else { return };
         let (path, options) = (job.path.clone(), job.options);
-        let image = job.into_image();
+        let output = match job.into_output() {
+            Ok(output) => output,
+            Err(error) => {
+                self.fail_dialog("Could not export the image", &format!("{error:#}"));
+                return;
+            }
+        };
         self.ui.status.message = format!("Writing {}…", path.display());
         let (sender, receiver) = mpsc::channel();
         let spawned = std::thread::Builder::new().name("mergen3d-image".into()).spawn(move || {
-            let _ = sender.send(export::write(&image, &path, &options).map(|()| path));
+            let _ = sender.send(export::write_output(&output, &path, &options).map(|()| path));
         });
         match spawned {
             Ok(_) => self.export_write = Some(receiver),
