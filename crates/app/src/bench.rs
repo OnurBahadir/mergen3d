@@ -7,22 +7,27 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use mergen3d_geometry::{HydrogenBondCriteria, probability_scale};
 use mergen3d_render::{
-    ACCUMULATED_FRAMES, GpuContext, OrbitCamera, RenderSettings, Renderer, ViewportTarget,
+    ACCUMULATED_FRAMES, GpuContext, OrbitCamera, RenderSettings, Renderer, SphereInstance,
+    ViewportTarget,
 };
 
+use crate::animation::CameraTrack;
 use crate::cli::{Args, SliceArgs};
-use crate::export::{self, ExportJob, Progress};
+use crate::export::{self, ExportJob, ExportOptions, ImageFormat, Progress};
 use crate::isosurfaces::{self, ColorSource, IsosurfaceStyle};
 use crate::measure::{self, MeasureKind, Measurement};
 use crate::palette::Palette;
 use crate::phases::{Overlay, Phase, PhaseSettings, Placement};
 use crate::planes::{self, LatticePlane};
+use crate::playback::{Drawing, FrameKey, HeadlessFrames, Recipe};
 use crate::polyhedra::{self, PolyhedraStyle};
 use crate::scene::{AtomStyle, BALL_AND_STICK_BOND, Scene, cell_color, group_thousands};
 use crate::selection::{SphereSet, labelled};
 use crate::slices;
+use crate::ui::timeline::{fs_text, place_text};
 use crate::ui::{BACKGROUND, UiState};
 use crate::vectors::{self, VectorStyle};
+use crate::video::{VideoSettings, VideoWriter, draw_label};
 
 /// Frames rendered before measuring, so pipeline creation and first-use
 /// costs don't skew the numbers.
@@ -110,13 +115,15 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     let build = Instant::now();
     // Time spent measuring playback, left out of the build time.
     let mut measured = Duration::ZERO;
+    let mut trajectory = None;
     let mut scene = match &args.open {
         Some(path) => {
             let options = mergen3d_io::ReadOptions { lammps_types: args.lammps_types.clone() };
             let frames = args.benchmark_frames.map(|n| n as usize);
-            let (scene, playing) =
+            let (scene, playing, opened) =
                 crate::playback::open_headless(path, &args.playback, &options, frames)?;
             measured = playing;
+            trajectory = opened;
             scene
         }
         None if args.new.is_some() => {
@@ -442,6 +449,8 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     }
     camera.frame_sphere(scene.center(), scene.view_radius(args.style, &palette), target.aspect());
     camera.distance /= args.zoom;
+    // The view a video starts from, before the benchmark turns it.
+    let initial = camera;
 
     let mut draw = |camera: &OrbitCamera| {
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
@@ -512,6 +521,186 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
             started.elapsed().as_secs_f64()
         );
     }
+    if let Some((path, settings)) = args.video.settings((width, height)) {
+        if trajectory.is_some() && (!args.edits.is_empty() || !args.phases.is_empty()) {
+            anyhow::bail!("--video of a trajectory draws its frames: give no edits or phases");
+        }
+        let look = Look { palette: &palette, background, style: args.style, planes: &args.planes };
+        let input = VideoInput { trajectory, camera: initial, screen_height: height };
+        render_video(&ctx, &mut renderer, &mut scene, input, &look, args, path, &settings)?;
+    }
+    Ok(())
+}
+
+/// How the offscreen scene is drawn, for drawing it again as frames change.
+struct Look<'a> {
+    palette: &'a Palette,
+    background: [u8; 3],
+    style: AtomStyle,
+    planes: &'a [([i32; 3], f64)],
+}
+
+impl Look<'_> {
+    /// Uploads the whole scene; returns its spheres, for moving them.
+    fn upload(
+        &self,
+        scene: &Scene,
+        ctx: &GpuContext,
+        renderer: &mut Renderer,
+    ) -> Vec<SphereInstance> {
+        let mut gpu = scene.gpu_scene(cell_color(self.background), self.palette);
+        scene.apply_phase_radii(&mut gpu, self.style, 1.0);
+        renderer.set_scene(&ctx.device, &ctx.queue, &gpu.geometry());
+        self.upload_triangles(scene, ctx, renderer);
+        gpu.spheres
+    }
+
+    /// Polyhedra (in the polyhedral style) and lattice planes.
+    fn upload_triangles(&self, scene: &Scene, ctx: &GpuContext, renderer: &mut Renderer) {
+        if self.style != AtomStyle::Polyhedral && self.planes.is_empty() {
+            return;
+        }
+        let mut triangles = Vec::new();
+        if self.style == AtomStyle::Polyhedral {
+            let style = PolyhedraStyle {
+                centers: polyhedra::default_centers(&scene.coordination),
+                ..PolyhedraStyle::default()
+            };
+            let s = &scene.structure;
+            let mesh = polyhedra::build_mesh(
+                s,
+                &scene.display,
+                &scene.ligands,
+                &style,
+                self.palette,
+                |_| false,
+            );
+            triangles = mesh.triangles;
+        }
+        if let Some(lattice) = scene.structure.lattice {
+            for (i, &(hkl, offset)) in self.planes.iter().enumerate() {
+                let plane = LatticePlane { offset, ..LatticePlane::new(hkl, i) };
+                triangles.extend(plane.triangles(&lattice, &scene.options.boundary, i as u32));
+            }
+        }
+        renderer.set_triangles(&ctx.device, &ctx.queue, &triangles);
+    }
+}
+
+/// What a video starts from.
+struct VideoInput {
+    trajectory: Option<std::sync::Arc<mergen3d_io::Trajectory>>,
+    camera: OrbitCamera,
+    screen_height: u32,
+}
+
+/// `--video`: the trajectory's frames (or, without one, the view alone),
+/// each rendered at full quality, turned by `--turntable`, and encoded.
+#[allow(clippy::too_many_arguments)]
+fn render_video(
+    ctx: &GpuContext,
+    renderer: &mut Renderer,
+    scene: &mut Scene,
+    input: VideoInput,
+    look: &Look,
+    args: &Args,
+    path: std::path::PathBuf,
+    settings: &VideoSettings,
+) -> Result<()> {
+    let started = Instant::now();
+    let between = args.playback.settings.between;
+    let (places, length) = match &input.trajectory {
+        Some(t) => (settings.places(t.frame_count(), between), t.frame_count()),
+        None => ((0..args.video.length).map(FrameKey::frame).collect(), args.video.length),
+    };
+    let mut frames = input.trajectory.map(|t| {
+        let recipe = Recipe::new(&args.playback.settings, &scene.bond_settings, scene.options);
+        HeadlessFrames::new(t, recipe)
+    });
+    let track = CameraTrack { turntable: args.video.turntable, ..CameraTrack::default() };
+    let mut writer = VideoWriter::start(path.clone(), settings.encode_options())?;
+    renderer.set_selection(&[]);
+    let mut spheres = Vec::new();
+    let mut target = None;
+    let light = look.background.iter().map(|&c| u32::from(c)).sum::<u32>() > 384;
+    let label_color = if light { [20; 3] } else { [240; 3] };
+    let mut drawing = Duration::ZERO;
+    for &key in &places {
+        let at = key.frame as f64 + f64::from(key.step) / f64::from(between + 1);
+        let mut label = None;
+        if let Some(frames) = &mut frames {
+            let prepared = frames.prepare(key)?;
+            match prepared.drawing {
+                Drawing::Built(built) => {
+                    scene.show_frame(prepared.structure, *built);
+                    spheres = look.upload(scene, ctx, renderer);
+                }
+                Drawing::Moved(positions) => {
+                    let new_cell = prepared.structure.lattice != scene.structure.lattice;
+                    scene.move_frame(prepared.structure, &positions);
+                    if new_cell || spheres.len() != positions.len() {
+                        spheres = look.upload(scene, ctx, renderer);
+                    } else {
+                        for (sphere, p) in spheres.iter_mut().zip(&positions) {
+                            sphere.position = p.as_vec3().to_array();
+                        }
+                        renderer.move_spheres(&ctx.queue, &spheres);
+                        if look.style == AtomStyle::Polyhedral {
+                            look.upload_triangles(scene, ctx, renderer);
+                        }
+                    }
+                }
+            }
+            if settings.time_label {
+                let mut parts = vec![format!("frame {}", place_text(at))];
+                let dt = args.playback.settings.dt_fs;
+                if dt > 0.0 {
+                    let base = prepared.step.map_or(key.frame as f64, |s| s as f64);
+                    parts.push(fs_text(base * dt));
+                }
+                parts.extend(prepared.step.map(|s| format!("step {s}")));
+                label = Some(parts.join(" · "));
+            }
+        }
+        let view = track.view_at(at, (&input.camera, 0.0), length as f64);
+        let options = ExportOptions {
+            width: settings.width,
+            height: settings.height,
+            format: ImageFormat::Png8,
+            transparent: false,
+            dpi: 72.0,
+            marks: false,
+        };
+        let drawn = Instant::now();
+        let render = *renderer.settings();
+        let mut job =
+            ExportJob::video_frame(options, &view, render, input.screen_height, target.take())?;
+        while job.step(&ctx.device, &ctx.queue, renderer) != Progress::Done {}
+        job.restore(renderer);
+        let (image, kept) = job.into_parts();
+        drawing += drawn.elapsed();
+        target = kept;
+        let mut rgb = image.rgb8();
+        if let Some(label) = &label {
+            draw_label(&mut rgb, image.width, image.height, label, label_color);
+        }
+        writer.send(rgb)?;
+    }
+    let written = writer.finish()?;
+    let seconds = started.elapsed().as_secs_f64();
+    println!(
+        "  video: {} ({} frames, {} x {} at {} fps, {}, {:.1} MB) in {seconds:.1} s = \
+         {:.0} ms a frame, of which rendering {:.0} ms",
+        path.display(),
+        written.frames,
+        settings.width,
+        settings.height,
+        settings.fps,
+        settings.format.name(),
+        written.bytes as f64 / 1e6,
+        seconds * 1e3 / written.frames.max(1) as f64,
+        drawing.as_secs_f64() * 1e3 / written.frames.max(1) as f64,
+    );
     Ok(())
 }
 

@@ -4,7 +4,7 @@
 > modeling program for crystal structures, molecules, volumetric data (electron and nuclear densities,
 > orbitals) and crystal morphologies. It is named after Mergen, the god of wisdom and reason in Turkic mythology.
 >
-> **Status (2026-12-09):** Phases 0–5 are done and approved (5c closed Phase 5; 413 tests). v0.2.0 (Phases 4–5) was released on 2026-12-08. The v0.2 hardening round was approved and pushed to GitHub (`f2c1584`, 418 tests). **Phase 6a — Diffraction** was approved (2026-12-08, 447 tests, `f14d2db`), followed by the close-button fixes (`28f5ec6`, `f306b10`, 452 tests). **Phase 6b — Structure analysis and Wulff** was approved (2026-12-09, 489 tests, `6be52cb`; §5 "Phase 6b results"). 6a, the close buttons and 6b were pushed to GitHub on 2026-12-09 (no release). **Phase 6c — Bader, symmetry panel and robustness** was decided and then set aside at the user's request (2026-12-09: keep the computation and analysis side from growing; the decisions stay in §5 "Phase 6c decisions"). The phase order was rearranged on 2026-12-09 (§0.3, §9 item 11). **Phase 7 — Time series and animation** was decided on 2026-12-12 (§5 "Phase 7 decisions"); **7a — Trajectories and playback** is built and waits for approval (2026-12-12, 520 tests; §5 "Phase 7a results"). Since 2026-12-09 the window starts empty (the demo opens with `--demo` or the Structure panel) and this plan is written in English (`1b69257`, pushed). Releases are made when the user asks, not after every phase. · **Last updated:** 2026-12-12
+> **Status (2026-12-09):** Phases 0–5 are done and approved (5c closed Phase 5; 413 tests). v0.2.0 (Phases 4–5) was released on 2026-12-08. The v0.2 hardening round was approved and pushed to GitHub (`f2c1584`, 418 tests). **Phase 6a — Diffraction** was approved (2026-12-08, 447 tests, `f14d2db`), followed by the close-button fixes (`28f5ec6`, `f306b10`, 452 tests). **Phase 6b — Structure analysis and Wulff** was approved (2026-12-09, 489 tests, `6be52cb`; §5 "Phase 6b results"). 6a, the close buttons and 6b were pushed to GitHub on 2026-12-09 (no release). **Phase 6c — Bader, symmetry panel and robustness** was decided and then set aside at the user's request (2026-12-09: keep the computation and analysis side from growing; the decisions stay in §5 "Phase 6c decisions"). The phase order was rearranged on 2026-12-09 (§0.3, §9 item 11). **Phase 7 — Time series and animation** was decided on 2026-12-12 (§5 "Phase 7 decisions"); **7a — Trajectories and playback** was approved and committed locally (2026-12-12, 520 tests, `ac04d96`; §5 "Phase 7a results"); **7b — Video and camera keys** was decided the same day (§5 "Phase 7b decisions") and built (538 tests, §5 "Phase 7b results"); it waits for approval. Since 2026-12-09 the window starts empty (the demo opens with `--demo` or the Structure panel) and this plan is written in English (`1b69257`, pushed). Releases are made when the user asks, not after every phase. · **Last updated:** 2026-12-12
 >
 > The overall status, what is done, what is next and what was deferred are in §0.
 
@@ -12,7 +12,7 @@
 
 ## 0. Progress summary
 
-Finished work is struck through (~~work~~ ✔); measurements and details are in the phase results of §5. §0.1 gives the overall status, §0.2 what each phase did, §0.3 what comes next, and §0.4 every deferred item and known limit in one list. Last review: 2026-12-12 (after Phase 7a).
+Finished work is struck through (~~work~~ ✔); measurements and details are in the phase results of §5. §0.1 gives the overall status, §0.2 what each phase did, §0.3 what comes next, and §0.4 every deferred item and known limit in one list. Last review: 2026-12-12 (after Phase 7b).
 
 ### 0.1 Overall status
 
@@ -35,12 +35,13 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 | — | Close buttons | 2026-12-08 | `f306b10` | 452 | ✔ |
 | 6b | Structure analysis and Wulff | 2026-12-09 | `6be52cb` | 489 | ✔ |
 | — | Empty start, English plan | 2026-12-09 | `1b69257` | 490 | ✔ |
-| 7a | Trajectories and playback | waiting | — | 520 | — |
+| 7a | Trajectories and playback | 2026-12-12 | `ac04d96` | 520 | — |
+| 7b | Video and camera keys | waiting | — | 538 | — |
 
-- **Code:** 7 crates (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; binary `mergen3d`), about 80,600 lines of Rust and WGSL (generated tables included). All tests pass, 13 more run with `--ignored` (timings and reference helpers); clippy (`-D warnings`), rustfmt and cargo-deny are clean.
+- **Code:** 7 crates (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `app`; binary `mergen3d`), about 84,500 lines of Rust and WGSL (generated tables included). All tests pass, 13 more run with `--ignored` (timings and reference helpers); clippy (`-D warnings`), rustfmt and cargo-deny are clean.
 - **CI (GitHub Actions):** rustfmt; on Windows (WARP) and Linux (lavapipe) clippy, all tests (GPU tests included) and a short offscreen benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (licenses, bans, sources). Green on `6be52cb` (2026-12-09); a separate `Advisories` job checks RustSec advisories on every push and once a week.
 - **Releases:** v0.1.0 (Phases 0–3, 2026-12-06) and v0.2.0 (Phases 4–5, 2026-12-08), both with source and release notes only (no ready-made binaries). Releases and pushes happen when the user asks.
-- **Documents:** README (features, command line, measurement tables), CHANGELOG (Phases 4–5c under v0.2.0; the hardening round, 6a, 6b, the empty start and 7a under "Unreleased"), `docs/images/` (README images), this plan.
+- **Documents:** README (features, command line, measurement tables), CHANGELOG (Phases 4–5c under v0.2.0; the hardening round, 6a, 6b, the empty start, 7a and 7b under "Unreleased"), `docs/images/` (README images), this plan.
 - **Interface items with nothing behind them yet** (disabled; the tooltip says when they come): *Symmetry…* in the Utilities menu (Phase 6c, set aside; the tooltip says "a later phase"); the *CTRL K* command palette (Phase 10); the *Render* button (Phase 9).
 - **§3.3 performance targets** (reference machine):
 
@@ -182,7 +183,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 **Empty start** (the user's request, 2026-12-09; `1b69257`, pushed)
 - ~~The window opens with no structure: a "No structure" tab and a note in the 3D view (Ctrl+O, Ctrl+N); the first file opened or structure made takes that tab. The demo opens with `--demo`, with `--supercell` without a file, or from the Structure panel's *Show demo*; a file that fails to open at start leaves the empty window; 490 tests (1 more)~~ ✔
 
-**Phase 7a — Trajectories and playback** (2026-12-12; built, waiting for approval)
+**Phase 7a — Trajectories and playback** (2026-12-12; approved, `ac04d96`, not pushed)
 - ~~In `mergen3d-io`: `Trajectory` (header and first frame on opening, a frame index built by one background pass, frames read with positional reads and decoded in parallel), readers for VASP XDATCAR (NPT runs with repeated headers too), LAMMPS dumps (`atom` and `custom`; scaled, unscaled and unwrapped coordinates, image flags, triclinic boxes), multi-frame XYZ/extXYZ and NEB folders (00, 01, …: CONTCAR, else POSCAR); LAMMPS data files read and written as structures; `XdatcarWriter`; ZIP64 in the project ZIP~~ ✔
 - ~~LAMMPS types to elements: the dump's element column, else the masses of a data file next to it, else a dialog in the window; `--lammps-types 1=Ti,2=O`~~ ✔
 - ~~Playback: a worker thread prepares frames ahead (decoding, unwrapping, steps between frames, bonds and drawing) within a memory budget; bonds found for every frame, or the first frame's bonds kept and the atoms only moved (*Keep bonds*); unwrapping from image flags, or counted frame by frame with checkpoints; trails of the selected atoms fading into the background; selection and hidden atoms kept by atom and image~~ ✔
@@ -191,9 +192,18 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Command line: `--frame`, `--play`, `--fps`, `--repeat`, `--between`, `--dt`, `--unwrap`, `--keep-bonds`, `--trail`, `--lammps-types`; with `--offscreen`, `--play` measures how fast frames are prepared~~ ✔
 - ~~520 tests (30 more than the empty start); README (Trajectories section, command line), CHANGELOG~~ ✔
 
+**Phase 7b — Video and camera keys** (2026-12-12; built, waiting for approval)
+- ~~Video writers on a thread of their own: AV1 in MP4 (`rav1e`, our own MP4 writer), GIF (`gif`), a PNG sequence, and H.264 through ffmpeg when it is on the path; every frame rendered like an exported image~~ ✔
+- ~~Camera keys on the playback strip (◆ KEY or `K`; diamonds on the slider: click, drag, right click), smooth views between keys, a turntable, *Camera follows the keys*; a camera animation without a trajectory (**View → Camera Animation**) with its own length and fps; each tab keeps its keys~~ ✔
+- ~~*Export Video* (File menu and the strip's VIDEO…): size, frames (first, last, every n-th), format, fps, quality, a corner label, selection marks; a progress window with Stop, which keeps a valid video of the frames made~~ ✔
+- ~~*Save Trajectory As…*: XDATCAR, extended XYZ or LAMMPS dump, a range and every n-th frame, unwrapped positions if asked~~ ✔
+- ~~Projects keep the camera keys, the turntable and a camera animation's length and speed~~ ✔
+- ~~Command line: `--video` (with `--offscreen`), `--video-codec`, `--video-size`, `--video-fps`, `--video-quality`, `--video-length`, `--frames`, `--turntable`, `--time-label`, `--save-trajectory`~~ ✔
+- ~~538 tests (18 more than 7a); README (Video section, command line, benchmarks), CHANGELOG~~ ✔
+
 ### 0.3 Next
 
-**Now: Phase 7a — Trajectories and playback is built and waits for approval** (§5 "Phase 7a results"); then **7b — video export and camera keyframes**, whose decisions are asked first (decided 2026-12-12, §5 "Phase 7 decisions"; in three parts, 7a, 7b and 7c, with interim approvals). Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
+**Now: Phase 7b — Video and camera keys** is built and waits for approval (§5 "Phase 7b results"); then 7c, vibrational modes (its questions are asked before it starts). Phase 7a was approved (`ac04d96`, §5 "Phase 7a results"). Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
 
 **Left open from Phase 4** (closes with Phase 8's corpus of real files)
 - Trying real VASP outputs and comparing them visually (CHGCAR, LOCPOT, ELFCAR, PARCHG; spin-polarized and noncollinear). 4a–4c were built on synthetic data. The files can come from the user or be downloaded from an open data set (permission is asked before downloading).
@@ -213,9 +223,9 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~Trajectories streamed from disk: XDATCAR, LAMMPS (data/dump), multi-frame extXYZ; frame index and positional reads (no memory mapping, §3.2); PBC unwrapping, trails~~ ✔ 7a
 - ~~Timeline, playback, interpolation; NEB (VASP image folders)~~ ✔ 7a
 - Phonon and vibrational modes: amplitude and phase animation and displacement arrows from phonopy (band.yaml, mesh.yaml, qpoints.yaml); OUTCAR and Gaussian/ORCA frequencies join this through Phase 8's readers
-- Camera keyframes; video (PNG sequence, GIF, AV1; H.264/H.265 when ffmpeg is present); writing a whole trajectory (XDATCAR, extXYZ, LAMMPS dump) moves here from 7a
+- ~~Camera keyframes; video (PNG sequence, GIF, AV1; H.264 when ffmpeg is present); writing a whole trajectory (XDATCAR, extXYZ, LAMMPS dump)~~ ✔ 7b (H.265 and WebM were not added)
 - ~~Trajectories in the project need ZIP64 (see §0.4)~~ ✔ 7a
-- *Done when:* a 1M-atom trajectory with thousands of frames plays smoothly and exports to video
+- *Done when:* a 1M-atom trajectory with thousands of frames plays smoothly and exports to video — measured on 24 frames of 1M atoms (§5 "Phase 7b results"); the user judges it at 7b's approval
 
 **Phase 8 — DFT and quantum-chemistry outputs (lean)**
 - VASP vasprun.xml and OUTCAR, Quantum ESPRESSO (pw.x input and output), CASTEP (.cell/.castep), FHI-aims geometry.in: structure, energy, forces, magnetic moments; QE input, .cell and geometry.in can be written
@@ -291,7 +301,9 @@ Collected from the notes of every phase. The phase it came from is in brackets, 
 **Files and export**
 - [3b] 8K image export takes 5.3 s (§3.3 target < 3 s; 16K 18.4 s) → Phase 9 (when tiled rendering is revisited with the path tracer)
 - ~~[4a] The project ZIP doesn't use ZIP64; one embedded file is at most 4 GiB (≈ a 470³ spin-polarized CHGCAR) → Phase 7 (time series)~~ ✔ ZIP64 in 7a
-- [7a] Writing a whole trajectory (XDATCAR, extXYZ, LAMMPS dump) is not in the interface yet; *Save Structure As* writes the frame shown → 7b, with video export
+- ~~[7a] Writing a whole trajectory (XDATCAR, extXYZ, LAMMPS dump) is not in the interface yet; *Save Structure As* writes the frame shown → 7b, with video export~~ ✔ *Save Trajectory As…* in 7b
+- [7b] `--video` runs only with `--offscreen` (as `--image` does), and there the video has the trajectory and a turntable but no camera keys (as decided); in the window videos are made from *Export Video*
+- [7b] Only H.264 goes through ffmpeg (no H.265), and MP4 is the only container (no WebM) → if wanted
 - [1] A license exception for `libbz2-rs-sys` in `deny.toml` because of `.bz2` (deliberate; `.bz2` can be dropped if wanted)
 - [1] POSCAR refuses to write partial occupancy (deliberate)
 
@@ -301,6 +313,8 @@ Collected from the notes of every phase. The phase it came from is in brackets, 
 - [7a] Time is the file's step (LAMMPS timestep, XDATCAR configuration, NEB image; else the frame) × Δt; the extXYZ `time=` key is not read → Phase 8, with relaxation steps
 - [7a] The first frame's step shows in the strip only after the frame is shown again (it comes from opening, not from the worker) → Phase 10
 - [7a] 1M atoms play at 3.6 frames/s with bonds found every frame and at 14–16 frames/s with *Keep bonds*; reading is not the limit (30 ms a frame), bonds and the drawing are. "Smoothly" (the Phase 7 done criterion) is judged with 7b's measurements; a binary cache was not needed
+- [7b] A 1M-atom trajectory of thousands of frames was not written (about 38 GB per 1,000 frames as XDATCAR); the done criterion rests on 24 frames: 14–16 frames/s shown with *Keep bonds*, a 1080p AV1 video at 0.78 s a frame (2,000 frames ≈ 26 min) → the user's judgment at 7b's approval
+- [7b] A video frame of a large scene is mostly encoding at small sizes and mostly rendering plus encoding at 1080p (1M atoms: 284 ms of 779 ms is rendering); rav1e's fastest preset is used, so files are about 40 % larger than at preset 8 → a slower, smaller preset can be offered if wanted
 
 **Not validated or not tried by hand**
 - [4a–4c] Trying real VASP files and comparing them visually (see §0.3) → Phase 8 (DFT outputs; permission to download is asked)
@@ -309,6 +323,7 @@ Collected from the notes of every phase. The phase it came from is in brackets, 
 - [3a–4b] What computer use could not try: lasso with Alt and adding to the selection with Shift (3a), panning the 2D map with the right or middle button and what Copy profile writes to the clipboard (4b). Closed if the user tries them → if wanted, otherwise Phase 10
 - [7a] Not tried by hand in the window: the *Open NEB Folder…* dialog (a NEB folder was opened from the command line), *Steps between frames* (unit tests only), dragging the slider, the first/last buttons and Shift+← → (modifiers don't reach the app through computer use) → if the user tries them, otherwise Phase 10
 - [2026-12-09] Opening a file from the empty start (it should take the "No structure" tab) was checked by reading the code only, not by hand → when the user next opens a file
+- [7b] Not tried at all: H.264 through ffmpeg (ffmpeg is not on the reference machine's path; the choice is greyed out there). Not tried by hand in the window: the PNG sequence (tried from the command line), *Selection marks*, saving and opening the camera keys in a project (a unit test round-trips them) → if the user tries them, otherwise Phase 10
 
 **Infrastructure**
 - [0] There are criterion benchmarks (`core`: bonds, demo_scene; `io`: formats) but CI doesn't track regressions; CI only runs a short offscreen benchmark → Phase 10
@@ -523,7 +538,7 @@ Versions and license compatibility are checked in CI with `cargo-deny`. Only per
 | Gaussian cube | ✔ | ✔ | 4 |
 | XSF (structure + 2D/3D grids) | ✔ | ✔ | 4 |
 | XDATCAR | ✔ | ✔ | 7 |
-| LAMMPS data / dump | ✔ | ✔ (data) | 7 |
+| LAMMPS data / dump | ✔ | ✔ | 7 |
 | phonopy (band.yaml, mesh.yaml, qpoints.yaml) | ✔ | — | 7 |
 | vasprun.xml, OUTCAR | ✔ | — | 8 |
 | Quantum ESPRESSO (pw.x input/output) | ✔ | ✔ (input) | 8 |
@@ -541,7 +556,7 @@ Output files written by programs (OUTCAR, .log, dump and so on) are only read; t
 ### 4.9 Export
 - **Images:** PNG/TIFF (16-bit), EXR (HDR); up to 16K with tiled rendering; transparent background, DPI setting
 - **Vector (SVG/PDF):** 2D plots (diffraction, RDF, Wulff shapes, slice contours, spectra) fully vector (done in 6a–6b). In the 3D scene, ball and stick, polyhedra and wireframe become vectors through the painter's algorithm; isosurfaces are embedded as raster (Phase 9).
-- **Video:** PNG sequence, GIF, AV1 (MP4/WebM); H.264/H.265 when ffmpeg is on the system (Phase 7)
+- **Video:** PNG sequence, GIF, AV1 (MP4/WebM); H.264/H.265 when ffmpeg is on the system (Phase 7; built in 7b: PNG sequence, GIF, AV1 in MP4 and H.264 through ffmpeg)
 
 ---
 
@@ -1413,6 +1428,36 @@ Each phase ends with a demo, tests and a benchmark report. The next phase starts
     | In the window, *Keep bonds*, 10 fps asked | 10.0 frames/s shown |
 
     A 320-atom run of 200 frames prepares a frame in 0.4 ms with bonds found every frame.
+- **Phase 7b decisions (2026-12-12, one round of questions):**
+  - *The user's decisions (all the recommended option):*
+    - Formats: a PNG sequence, GIF (`gif`, MIT) and AV1 in MP4 (`rav1e`, BSD-2, pure Rust without its `asm` feature, so no nasm is needed; the MP4 writer is our own) built in; H.264 MP4 when ffmpeg is on the system. Two new packages: `gif` and `rav1e`.
+    - One timeline: the trajectory's frames (a range, every n-th) and the camera keys on the same timeline; without a trajectory, a camera animation alone with a length in frames. The video's length comes from its frames and fps.
+    - Camera keys on the playback strip: a ◆ button keeps the view at the frame shown; keys show as diamonds on the slider (a click goes there, a drag moves the key, a right click deletes it); the views between keys are filled in smoothly. A ready-made turntable (degrees around the vertical, over the whole timeline). Without a trajectory the strip shows when a camera animation is started.
+    - *Save Trajectory As…*: XDATCAR, extXYZ or LAMMPS dump; a range and every n-th frame; positions as shown (unwrapped if *Unwrap* is on).
+  - *My decisions (to be detailed while building):*
+    - Every video frame is rendered like an exported image (accumulated to full quality, the same lighting and sizes that grow with the image), then encoded on another thread; a few frames wait between them, so memory stays bounded. The 3D view keeps its last frame meanwhile; a window shows the progress and can cancel.
+    - AV1: 8-bit 4:2:0, BT.709, even sizes; a quality setting maps to the quantizer; rav1e's speed preset is chosen by measurement. MP4: written as frames come (`mdat` first, `moov` at the end; 64-bit offsets past 4 GiB). GIF: a palette per frame (NeuQuant), delays in hundredths of a second, at most 50 fps, looping. PNG sequence: `name_00001.png`, …. H.264: frames piped to `ffmpeg` (libx264, CRF from the quality, yuv420p).
+    - Camera keys hold the target, the turn (yaw, pitch), the distance and the field of view; between keys they follow a cubic curve through the keys (Catmull–Rom, the distance on a log scale, the yaw the short way round), easing in and out at the first and last key. A turntable adds its angle on top, so a loop closes. *Camera follows the keys* (on by default) can be turned off to look around while playing.
+    - With a trajectory, the video's frames are its frames (with the steps between frames when every frame is taken); an optional time label in a corner (time and step).
+    - Projects keep the camera keys, the turntable and a camera animation's length and speed.
+    - Command line: `--video out.mp4` (or `.gif`, a `.png` pattern; `--video-codec h264`), `--video-size`, `--video-fps`, `--video-quality`, `--frames first:last:every`, `--turntable 360`, `--video-length`, `--time-label`, `--save-trajectory out.xdatcar`; in the window and with `--offscreen` *(as built: `--video` only with `--offscreen`, see "Phase 7b results")* (without a window: the trajectory and a turntable, no keys).
+- **Phase 7b results (2026-12-12):**
+  - **Video** (`video`): `VideoWriter` encodes on a thread of its own behind a queue of three frames; the window offers a frame and keeps it while the queue is full, the command line waits. AV1 with rav1e: speed preset 10, one tile per thread, the quantizer from the quality, BT.709 limited range 4:2:0, a key frame at least every 10 s. Our MP4 writer: `ftyp`, `mdat` as frames come, `moov` at the end with `av1C` from rav1e's sequence header, `co64` past 4 GiB. GIF: a palette per frame, delays of 3 and 4 hundredths in turn at 30 fps so the length comes out right, at most 50 fps, looping. PNG sequence: `name_00001.png`, …. H.264: frames piped to `ffmpeg` (libx264, CRF from the quality, yuv420p) when it is on the path; the choice is greyed out otherwise. MP4 sizes are made even; sides up to 8,192 pixels.
+  - **Camera keys** (`animation`): a key holds the target, yaw, pitch, distance and field of view at a place on the timeline. Between keys: a cubic Hermite curve with Catmull–Rom tangents (none at the first and last key, so the camera eases there), the distance on a log scale, the yaw the short way round. The turntable adds degrees × place ÷ length on top; a key kept while it is on has its turn taken off, so the view comes back as it was kept. Without keys the turntable turns the current view. Each tab keeps its keys and its camera animation (swapped with the tab's view); the camera follows only when the place on the timeline changes, so the view can be turned by hand while paused.
+  - **Strip and windows:** ◆ KEY (and `K`) keeps the view at the place shown; keys are diamonds on the slider (a click goes there, a drag moves the key, a right click deletes it); VIDEO… opens *Export Video*. The options popup gains a Camera section (*Camera follows the keys*, turntable and degrees, the key count, Clear) and, without a trajectory, the length in frames. **View → Camera Animation** starts a camera animation without a trajectory (120 frames at 30 fps by default; 2 to 100,000 frames), with LOOP · ONCE · BOUNCE; its close cross keeps the keys. *Export Video*: size (720p, 1080p, 1440p, 4K, the view's size, or typed), frames (first, last, every n-th; with every frame, the steps between frames too), format, fps, quality, a corner label (frame, time, step), selection marks, and a summary. Each video frame is rendered like an exported image (32 accumulated samples, lines and labels growing with the image) in time slices, so the window keeps responding; playback pauses, hover and selection marks are hidden unless asked, and the frame and the view come back afterwards. A progress window shows the frame, the time so far and the time left; Stop keeps a valid video of the frames made. *Save Trajectory As…*: XDATCAR (with a cell per frame when the cell changes), extended XYZ (the step in each frame's comment) or LAMMPS dump (`DumpWriter`: orthogonal or triclinic boxes, an `element` column, `xu yu zu` when unwrapped), on a thread with a progress bar.
+  - **Command line:** `--video` with `--offscreen` (.mp4, .gif, or .png for numbered frames), `--video-codec av1|h264`, `--video-size`, `--video-fps`, `--video-quality`, `--video-length`, `--frames F:L:N`, `--turntable DEG`, `--time-label`; `--save-trajectory` writes the file and exits without a window. The offscreen video prints its frames, size, format, file size and the time a frame (and how much of it was rendering).
+  - **Changed while building:** `--video` only runs with `--offscreen` (as `--image` does); in the window videos come from *Export Video*. rav1e's fastest preset (10) was chosen by measurement (below). H.265 and WebM were not added.
+  - **Tried by hand in the window** (computer use): keeping keys with ◆ KEY and `K`, moving one by dragging, deleting one by a right click, the views between keys, the turntable with and without keys, the Camera options, *Export Video* from the strip and the File menu (AV1 720p with the corner label: 50 frames, 2.1 MB, 11 s; a GIF of a camera animation, 480×300, 120 frames, checked frame by frame), Stop (25 frames kept, a valid MP4), *Save Trajectory As* (LAMMPS dump, frames 1–20, unwrapped), a camera animation without a trajectory (started from the View menu, played, closed and started again with its keys), and switching tabs. Found and fixed while trying: a long status message ran over the readouts (now shortened to the room they leave, like the tool hint); after switching tabs the first seek did not turn the camera with the turntable (the tab's place on the timeline is now kept); the camera animation's close button was a text cross (now the panels' close button).
+  - **Measurements** (reference machine, release; `--offscreen` with `--video`):
+
+    | Video | Frames | A frame | File |
+    |---|---|---|---|
+    | 320 atoms (XDATCAR), 1280x720 AV1, `--frames ::2 --turntable 360 --time-label` | 100 | 202 ms | 4.2 MB |
+    | 320 atoms (LAMMPS dump), 480x270 GIF at 20 fps | 50 | 14 ms | 1.4 MB |
+    | 1,026,895 atoms, 1920x1080 AV1, *Keep bonds* | 24 | 779 ms (284 ms rendering) | 3.3 MB |
+    | 1,026,895 atoms, 1920x1080 AV1, bonds every frame | 24 | 897 ms (297 ms rendering) | — |
+
+    rav1e on the 320-atom run: one tile per thread brought a 720p frame from 1.6 s to 0.53 s at speed preset 8; preset 10 takes 0.20 s at 720p and 0.44 s at 1080p, for files about 40 % larger than preset 8; low-latency mode (no frame reordering) took 0.14 s but made larger files, so it is not used. All 100 frames of the 720p video decode in a browser; at 1.6 s the label reads frame 97 and the view has turned about 173°.
 
 ### Phase 8 — DFT and quantum-chemistry outputs, lean *(Phase 7 until 2026-12-09)*
 - vasprun.xml, OUTCAR, QE, CASTEP, FHI-aims; Gaussian and ORCA: structure, energy, forces, moments, frequencies; the last structure and a list of steps

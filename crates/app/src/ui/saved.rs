@@ -9,6 +9,7 @@ use mergen3d_render::{Lighting, Projection};
 use serde_json::{Value, json};
 
 use super::{LabelMode, Shading, UiState};
+use crate::animation::{CameraClock, CameraTrack};
 use crate::integrals::Centers;
 use crate::isosurfaces::{ColorSource, FieldChoice, Gradient, IsoLevel, field_named};
 use crate::measure::{AtomImage, MeasureKind, Measurement};
@@ -140,6 +141,8 @@ impl UiState {
             "map_slice": self.map_slice,
             "integrals": self.integrals_json(),
             "volume_render": self.volume_render_json(),
+            "camera_track": self.camera_track.to_json(),
+            "camera_animation": self.camera_clock.as_ref().map(CameraClock::to_json),
         })
     }
 
@@ -660,6 +663,11 @@ impl UiState {
         self.apply_slices(&view["slices"], &view["map_slice"], notes);
         self.apply_integrals(&view["integrals"]);
         self.apply_volume_render(&view["volume_render"], notes);
+        if view["camera_track"].is_object() {
+            self.camera_track = CameraTrack::from_json(&view["camera_track"]);
+        }
+        let animation = &view["camera_animation"];
+        self.camera_clock = animation.is_object().then(|| CameraClock::from_json(animation));
     }
 }
 
@@ -694,6 +702,9 @@ mod tests {
             value: 1.95,
         });
         ui.atoms.set_filter("O z>0.5");
+        ui.camera_track.turntable = 180.0;
+        ui.camera_track.keep_view(3.0, &ui.camera.clone(), 10.0);
+        ui.camera_clock = Some(CameraClock::new(48, 24.0));
         let view = ui.project_view();
 
         let mut back = new();
@@ -704,6 +715,8 @@ mod tests {
         assert_eq!(back.camera.projection, Projection::Orthographic);
         assert_eq!(back.palette.color(Element::O), [1, 2, 3]);
         assert_eq!(back.measurements[0].atoms, ui.measurements[0].atoms);
+        assert_eq!(back.camera_track.keys.len(), 1);
+        assert_eq!(back.camera_clock.map(|c| c.length), Some(48));
 
         // Atoms the structure lacks are dropped, with a note.
         let mut small = new();

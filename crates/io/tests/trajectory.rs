@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use glam::DVec3;
 use mergen3d_core::{Element, Lattice, Structure};
-use mergen3d_io::lammps::{element_from_mass, write_data};
+use mergen3d_io::lammps::{DumpWriter, element_from_mass, write_data};
 use mergen3d_io::xdatcar::XdatcarWriter;
 use mergen3d_io::{
     Compression, Format, ReadError, ReadOptions, Trajectory, TrajectoryFormat, compress, read_file,
@@ -456,4 +456,49 @@ fn trajectory_formats_are_recognized() {
     );
     assert_eq!(Format::from_path(std::path::Path::new("data.melt")), Some(Format::LammpsData));
     assert_eq!(Format::sniff("title\n\n8 atoms\n2 atom types\n"), Some(Format::LammpsData));
+}
+
+#[test]
+fn the_lammps_dump_writer_round_trips() {
+    let dir = scratch("dump-writer");
+    // A tilted cell that is not in LAMMPS's form: a is not along x.
+    let lattice = Lattice::new(
+        DVec3::new(3.0, 1.0, 0.0),
+        DVec3::new(-1.0, 4.0, 0.5),
+        DVec3::new(0.5, 0.3, 5.0),
+    )
+    .unwrap();
+    let elements = [Element::new(22).unwrap(), Element::O];
+    let fractions = [DVec3::new(0.1, 0.2, 0.3), DVec3::new(0.6, 0.5, 0.9)];
+    let positions: Vec<DVec3> = fractions.iter().map(|&f| lattice.to_cartesian(f)).collect();
+    let mut first = Structure::crystal("TiO", lattice);
+    for (&element, &p) in elements.iter().zip(&positions) {
+        let site = first.element_site(element);
+        first.push_atom(p, site);
+    }
+    let path = dir.join("run.lammpstrj");
+    let mut writer = DumpWriter::new(&first, false, std::fs::File::create(&path).unwrap());
+    writer.frame(0, Some(&lattice), &positions).unwrap();
+    let moved: Vec<DVec3> = positions.iter().map(|p| *p + DVec3::new(0.1, 0.0, 0.0)).collect();
+    writer.frame(500, Some(&lattice), &moved).unwrap();
+    writer.finish().unwrap();
+
+    let trajectory = open(&path);
+    assert_eq!(trajectory.format, TrajectoryFormat::LammpsDump);
+    assert_eq!(trajectory.frame_count(), 2);
+    assert_eq!(trajectory.first.atoms.elements(), &elements);
+    let read = trajectory.first.lattice.unwrap();
+    let lengths = |l: &Lattice| l.vectors().map(|v| v.length());
+    for (x, y) in lengths(&read).iter().zip(lengths(&lattice)) {
+        assert!((x - y).abs() < 1e-8, "{x} {y}");
+    }
+    let frame = trajectory.frame(1).unwrap();
+    assert_eq!(frame.step, Some(500));
+    let cell = frame.lattice.unwrap_or(read);
+    for (p, q) in frame.positions.iter().zip(&moved) {
+        let (a, b) = (cell.to_fractional(*p), lattice.to_fractional(*q));
+        let d = a - b;
+        let wrapped = d - d.round();
+        assert!(wrapped.abs().max_element() < 1e-7, "{a} {b}");
+    }
 }

@@ -19,6 +19,7 @@ pub mod timeline;
 pub use analysis::AnalysisExport;
 pub use diffraction::DiffractionExport;
 mod transform;
+mod video;
 mod viewport;
 mod volume_tools;
 mod widgets;
@@ -189,6 +190,62 @@ impl Tool {
     }
 }
 
+/// Room kept beside the status bar's message for the tool and projection.
+const STATUS_TOOL_WIDTH: f32 = 230.0;
+
+/// Frames of a camera animation started without a trajectory: 4 s.
+const CAMERA_ANIMATION_FRAMES: usize = 120;
+const CAMERA_ANIMATION_FPS: f32 = 30.0;
+
+/// How far a video got.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VideoProgress {
+    pub done: usize,
+    pub total: usize,
+    pub seconds: f64,
+    pub file: String,
+    /// Every frame is made; the encoder is finishing the file.
+    pub finishing: bool,
+}
+
+/// How the Save Trajectory window saves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrajectorySave {
+    pub format: crate::playback::TrajectoryOut,
+    /// Frames from 1: the first, the last (inclusive) and every how many.
+    pub first: usize,
+    pub last: usize,
+    pub every: usize,
+    pub unwrap: bool,
+    /// Share written, while saving.
+    pub progress: Option<f32>,
+}
+
+impl TrajectorySave {
+    /// The frames (from 0) saved from a trajectory of `total`.
+    pub fn frames(&self, total: usize) -> Vec<usize> {
+        if total == 0 {
+            return Vec::new();
+        }
+        let last = self.last.clamp(1, total);
+        let first = self.first.clamp(1, last);
+        (first - 1..last).step_by(self.every.max(1)).collect()
+    }
+}
+
+impl Default for TrajectorySave {
+    fn default() -> Self {
+        Self {
+            format: crate::playback::TrajectoryOut::Xdatcar,
+            first: 1,
+            last: usize::MAX,
+            every: 1,
+            unwrap: false,
+            progress: None,
+        }
+    }
+}
+
 /// Requests the UI makes of the application; handled after the UI pass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -310,6 +367,14 @@ pub enum Action {
     StartExport,
     /// Stop rendering the image.
     CancelExport,
+    /// Ask for a file name, then make the video the Export Video window
+    /// describes.
+    StartVideo,
+    /// Stop making the video; the frames so far are kept in the file.
+    CancelVideo,
+    /// Ask for a file name, then save the trajectory as the Save
+    /// Trajectory window says.
+    StartSaveTrajectory,
     ResetLayout,
     Quit,
     /// A click in the 3D view; what it hit is read back from the GPU.
@@ -535,6 +600,8 @@ struct OpenWindows {
     volume_render: bool,
     measurements: bool,
     export: bool,
+    video: bool,
+    save_trajectory: bool,
     about: bool,
     /// The phase the Phase window shows (1 is the first over the first
     /// structure).
@@ -628,6 +695,9 @@ macro_rules! document_view {
             /// one shown so far.
             pub fn swap_view(&mut self, view: &mut DocumentView) {
                 $(std::mem::swap(&mut self.$field, &mut view.$field);)*
+                if let Some(clock) = &mut view.camera_clock {
+                    clock.pause();
+                }
                 self.phase_draft = None;
                 self.hover = None;
                 self.animation = None;
@@ -691,6 +761,8 @@ document_view! {
     integrals: Integrals,
     volume_render: VolumeRender,
     volume_histogram: Vec<f32>,
+    camera_track: crate::animation::CameraTrack,
+    camera_clock: Option<crate::animation::CameraClock>,
 }
 
 impl DocumentView {
@@ -752,6 +824,16 @@ pub struct UiState {
     export_locked: bool,
     /// Share of the image rendered, while one is.
     pub export_progress: Option<f32>,
+    /// The video the Export Video window describes.
+    pub video: crate::video::VideoSettings,
+    /// While a video is made: how far it got.
+    pub video_progress: Option<VideoProgress>,
+    /// How the Save Trajectory window saves.
+    pub trajectory_save: TrajectorySave,
+    /// The shown tab's camera keys and turntable.
+    pub camera_track: crate::animation::CameraTrack,
+    /// The shown tab's camera animation without a trajectory, if started.
+    pub camera_clock: Option<crate::animation::CameraClock>,
     /// Lattice direction [u v w] and plane (h k l) to view along.
     view_uvw: [i32; 3],
     view_hkl: [i32; 3],
@@ -974,7 +1056,65 @@ impl UiState {
             export: ExportOptions { width: 0, height: 0, ..ExportOptions::default() },
             export_locked: true,
             export_progress: None,
+            video: crate::video::VideoSettings::default(),
+            video_progress: None,
+            trajectory_save: TrajectorySave::default(),
+            camera_track: crate::animation::CameraTrack::default(),
+            camera_clock: None,
         }
+    }
+
+    /// Opens the Export Video window; without a trajectory, a camera
+    /// animation starts so the strip can set its keys.
+    pub fn open_video(&mut self) {
+        if self.timeline.is_none() && self.camera_clock.is_none() {
+            self.camera_clock = Some(crate::animation::CameraClock::new(
+                CAMERA_ANIMATION_FRAMES,
+                CAMERA_ANIMATION_FPS,
+            ));
+        }
+        self.windows.video = true;
+    }
+
+    /// Starts or ends the shown tab's camera animation (its keys stay).
+    pub fn toggle_camera_animation(&mut self) {
+        self.camera_clock = match self.camera_clock {
+            Some(_) => None,
+            None => Some(crate::animation::CameraClock::new(
+                CAMERA_ANIMATION_FRAMES,
+                CAMERA_ANIMATION_FPS,
+            )),
+        };
+    }
+
+    /// Closes the Save Trajectory window once its frames are saved.
+    pub fn close_save_trajectory(&mut self) {
+        self.windows.save_trajectory = false;
+    }
+
+    /// Keeps the view as a camera key at the frame shown.
+    pub fn add_camera_key(&mut self) {
+        let Some(timeline) = &self.timeline else { return };
+        let at = timeline.place();
+        let length = timeline.frames.max(1) as f64;
+        self.camera_track.keep_view(at, &self.camera, length);
+        self.status.message = format!(
+            "Camera key at frame {} ({} keys)",
+            timeline::place_text(at),
+            self.camera_track.keys.len()
+        );
+    }
+
+    /// Puts the camera where an animation says, at once.
+    pub fn set_camera_now(&mut self, camera: OrbitCamera) {
+        self.animation = None;
+        self.camera = camera;
+    }
+
+    /// A new tab starts without the shown one's camera keys.
+    pub fn clear_animation(&mut self) {
+        self.camera_track = crate::animation::CameraTrack::default();
+        self.camera_clock = None;
     }
 
     /// Opens the Export Image window.
@@ -1436,6 +1576,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, dock: &mut DockState<Tab>) {
     windows::show(ui.ctx(), state, now);
     volume_tools::show(ui.ctx(), state);
     timeline::lammps_types_window(ui.ctx(), state);
+    video::show(ui.ctx(), state);
 }
 
 /// Tool and style shortcuts, ignored while a text field has focus.
@@ -1532,6 +1673,9 @@ fn handle_shortcuts(ctx: &egui::Context, state: &mut UiState, now: f64) {
                 if input.consume_key(modifiers, key) {
                     state.actions.push(Action::Playback(action));
                 }
+            }
+            if input.consume_key(Modifiers::NONE, Key::K) {
+                state.add_camera_key();
             }
         }
     });
@@ -1689,6 +1833,26 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         if ui.button("Export Image...").clicked() {
             state.open_export();
         }
+        if ui
+            .button("Export Video...")
+            .on_hover_text(
+                "The trajectory's frames, or a camera animation, as an MP4, GIF or PNG sequence",
+            )
+            .clicked()
+        {
+            state.open_video();
+        }
+        let trajectory = state.timeline.as_ref().is_some_and(|t| !t.camera_only);
+        if ui
+            .add_enabled(trajectory, Button::new("Save Trajectory As..."))
+            .on_hover_text(
+                "Frames of the open trajectory as an XDATCAR, extended XYZ or LAMMPS dump",
+            )
+            .on_disabled_hover_text("No trajectory is open")
+            .clicked()
+        {
+            state.windows.save_trajectory = true;
+        }
         ui.separator();
         if ui.button("Exit").clicked() {
             state.actions.push(Action::Quit);
@@ -1742,6 +1906,16 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
             state.fit_view(now);
         }
         ui.separator();
+        let trajectory = state.timeline.as_ref().is_some_and(|t| !t.camera_only);
+        let mut animating = state.camera_clock.is_some();
+        if ui
+            .add_enabled(!trajectory, egui::Checkbox::new(&mut animating, "Camera Animation"))
+            .on_hover_text("A timeline for camera keys and a turntable, for a video of the view")
+            .on_disabled_hover_text("The trajectory's strip takes the camera keys")
+            .changed()
+        {
+            state.toggle_camera_animation();
+        }
         ui.checkbox(&mut state.show_rulers, "Rulers");
         ui.checkbox(&mut state.continuous, "Continuous Redraw")
             .on_hover_text("Redraw every frame to measure FPS");
@@ -2326,17 +2500,21 @@ fn status_bar(ui: &mut Ui, state: &UiState) {
         let marker =
             Rect::from_center_size(pos2(rect.right() - 3.5, rect.center().y), vec2(7.0, 7.0));
         ui.painter().rect_filled(marker, 0.0, ACCENT);
-        widgets::status_cell(ui, "", &state.status.message.to_uppercase(), false);
+        // The message, the tool and the projection share what the readouts
+        // on the right leave (their width as measured last time); a long
+        // message is shortened.
+        let right_id = egui::Id::unique("status_bar_right");
+        let right = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(0.0);
+        let room = ui.available_width() - right - STATUS_TOOL_WIDTH;
+        let message = widgets::shortened(ui, &state.status.message.to_uppercase(), room - 24.0);
+        widgets::status_cell(ui, "", &message, false);
         widgets::status_cell(ui, "Tool", &state.tool_name().to_uppercase(), false);
         let projection = match state.camera.projection {
             Projection::Perspective => "PERSP",
             Projection::Orthographic => "ORTHO",
         };
         widgets::status_cell(ui, "Proj", projection, false);
-        // The hint takes what the readouts on the right leave (their width
-        // as measured last time), shortened if need be.
-        let right_id = egui::Id::unique("status_bar_right");
-        let right = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(0.0);
+        // The hint takes what is left, shortened if need be.
         let room = ui.available_width() - right - 24.0;
         if room > 60.0 {
             ui.add_space(12.0);

@@ -1,7 +1,7 @@
 //! The playback strip under the 3D view, shown while a trajectory is open
-//! (transport buttons, the frame slider, time, speed and repeat, and the
-//! playback options in a pop-up), and the dialog asking for the elements
-//! of LAMMPS atom types.
+//! or a camera animation is started (transport buttons, the frame slider
+//! with the camera keys on it, time, speed and repeat, and the options in
+//! a pop-up), and the dialog asking for the elements of LAMMPS atom types.
 
 use std::path::PathBuf;
 
@@ -17,6 +17,7 @@ use super::theme::{
 };
 use super::widgets::{self, Segment};
 use super::{Action, UiState};
+use crate::animation::{CameraTrack, LENGTH_RANGE};
 use crate::playback::{
     FPS_RANGE, FrameKey, MAX_BETWEEN, MAX_TRAIL_LENGTH, MAX_TRAILS, PlaybackSettings, Repeat,
 };
@@ -54,6 +55,27 @@ pub struct Timeline {
     pub note: Option<String>,
     /// More atoms are selected than trails are drawn for.
     pub trails_capped: bool,
+    /// A camera animation without a trajectory: only the camera moves.
+    pub camera_only: bool,
+    /// A camera animation's frames, as the strip edits them.
+    pub length: usize,
+}
+
+impl Timeline {
+    /// The place shown, in frames from 0 (fractional between frames).
+    pub fn place(&self) -> f64 {
+        self.shown.frame as f64 + f64::from(self.shown.step) / f64::from(self.settings.between + 1)
+    }
+}
+
+/// A place as the strip numbers frames, from 1: `12`, or `12.33` between.
+pub fn place_text(at: f64) -> String {
+    let frame = at + 1.0;
+    if (frame - frame.round()).abs() < 1e-6 {
+        format!("{}", frame.round() as i64)
+    } else {
+        format!("{frame:.2}")
+    }
 }
 
 /// The strip in `rect`.
@@ -62,6 +84,10 @@ const TIME_WIDTH: f32 = 176.0;
 
 pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
     let Some(timeline) = state.timeline.as_mut() else { return };
+    let track = &mut state.camera_track;
+    let mut add_key = false;
+    let mut open_video = false;
+    let mut close = false;
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, CHROME);
     painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, LINE));
@@ -107,7 +133,9 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
         };
         let frame = format!("{:>width$} / {count}", timeline.shown.frame + 1, width = count.len());
         ui.label(RichText::new(frame).font(mono(11.5)).color(TEXT_STRONG)).on_hover_text(
-            if timeline.indexing {
+            if timeline.camera_only {
+                "Frame shown and frames of the camera animation"
+            } else if timeline.indexing {
                 "Frame shown and frames found so far (the file is still being read)"
             } else {
                 "Frame shown and frames in the file"
@@ -120,11 +148,21 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
         let right_id = egui::Id::unique("playback_strip_right");
         let right = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(460.0);
         let width = (ui.available_width() - right).max(80.0);
-        if let Some(frame) = slider(ui, timeline, width) {
+        if let Some(frame) = slider(ui, timeline, track, width) {
             actions.push(PlaybackAction::Seek(frame));
         }
         let start = ui.min_rect().right();
-        ui.add_space(10.0);
+        ui.add_space(6.0);
+        let tip = format!(
+            "Keep this view as a camera key at frame {}  K\n\
+             Between keys the camera moves smoothly; drag a key on the slider to move it, \
+             right-click it to delete it",
+            place_text(timeline.place())
+        );
+        if text_button(ui, "◆ Key").on_hover_text(tip).clicked() {
+            add_key = true;
+        }
+        ui.add_space(6.0);
         // The time and step in a slot of their own width.
         let (slot, _) = ui.allocate_exact_size(vec2(TIME_WIDTH, 24.0), Sense::hover());
         ui.painter_at(slot).text(
@@ -153,7 +191,23 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
         Popup::from_toggle_button_response(&options)
             .align(RectAlign::TOP_END)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| options_popup(ui, timeline));
+            .show(|ui| options_popup(ui, timeline, track));
+        ui.add_space(4.0);
+        if text_button(ui, "Video…").on_hover_text("Export the timeline as a video").clicked() {
+            open_video = true;
+        }
+        if timeline.camera_only {
+            ui.add_space(4.0);
+            let (slot, _) = ui.allocate_exact_size(vec2(22.0, 24.0), Sense::hover());
+            let icon = Rect::from_center_size(slot.center(), vec2(10.0, 10.0));
+            let id = egui::Id::unique("camera_animation_close");
+            if super::close::button(ui, icon, id)
+                .on_hover_text("Close the camera animation; its keys are kept")
+                .clicked()
+            {
+                close = true;
+            }
+        }
         let used = ui.min_rect().right() - start;
         if (used - right).abs() > 0.5 {
             ui.data_mut(|d| d.insert_temp(right_id, used));
@@ -163,13 +217,79 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
     for action in actions {
         state.actions.push(Action::Playback(action));
     }
+    if add_key {
+        state.add_camera_key();
+    }
+    if open_video {
+        state.open_video();
+    }
+    if close {
+        state.camera_clock = None;
+    }
 }
 
 /// The playback options: unwrapping, kept bonds, trails, steps between
 /// frames and the time step.
-fn options_popup(ui: &mut Ui, timeline: &mut Timeline) {
+fn options_popup(ui: &mut Ui, timeline: &mut Timeline, track: &mut CameraTrack) {
     ui.set_min_width(300.0);
     ui.spacing_mut().item_spacing.y = 4.0;
+    if timeline.camera_only {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Length").color(TEXT));
+            widgets::number_field(ui, &mut timeline.length, LENGTH_RANGE, 1.0, 0, 64.0)
+                .on_hover_text("Frames of the camera animation");
+            let seconds = timeline.length as f32 / timeline.settings.fps.max(0.01);
+            ui.label(RichText::new(format!("frames ({seconds:.1} s)")).color(TEXT_MUTED));
+        });
+        ui.separator();
+        camera_options(ui, track);
+        return;
+    }
+    trajectory_options(ui, timeline);
+    ui.separator();
+    camera_options(ui, track);
+}
+
+/// Following the keys, the turntable and clearing the keys.
+fn camera_options(ui: &mut Ui, track: &mut CameraTrack) {
+    ui.label(caps("Camera", 9.5, TEXT_MUTED));
+    widgets::check(ui, &mut track.follow, "Camera follows the keys", true).on_hover_text(
+        "Showing a frame puts the camera where the keys and the turntable say; \
+         turn it off to look around while playing",
+    );
+    ui.horizontal(|ui| {
+        let mut on = track.turntable != 0.0;
+        if widgets::check(ui, &mut on, "Turntable", true)
+            .on_hover_text(
+                "Turns the view around the vertical over the whole timeline, so a loop closes",
+            )
+            .changed()
+        {
+            track.turntable = if on { 360.0 } else { 0.0 };
+        }
+        if on {
+            widgets::number_field(ui, &mut track.turntable, -3600.0..=3600.0, 1.0, 0, 56.0)
+                .on_hover_text("Degrees over the whole timeline; negative turns the other way");
+            ui.label(RichText::new("°").color(TEXT_MUTED));
+        }
+    });
+    ui.horizontal(|ui| {
+        let count = track.keys.len();
+        let text = match count {
+            0 => "No camera keys: ◆ Key or K keeps the view".to_owned(),
+            1 => "1 camera key".to_owned(),
+            n => format!("{n} camera keys"),
+        };
+        ui.label(RichText::new(text).font(mono(10.5)).color(TEXT_MUTED));
+        if count > 0 && text_button(ui, "Clear").on_hover_text("Delete every camera key").clicked()
+        {
+            track.keys.clear();
+        }
+    });
+}
+
+/// Unwrapping, kept bonds, trails, steps between frames and the time step.
+fn trajectory_options(ui: &mut Ui, timeline: &mut Timeline) {
     let settings = &mut timeline.settings;
     widgets::check(ui, &mut settings.unwrap, "Unwrap: atoms leave the cell", true).on_hover_text(
         "Atoms follow continuous paths instead of folding back into the cell. \
@@ -223,8 +343,10 @@ fn options_popup(ui: &mut Ui, timeline: &mut Timeline) {
     }
 }
 
-/// The frame slider; returns the frame clicked or dragged to.
-fn slider(ui: &mut Ui, timeline: &Timeline, width: f32) -> Option<usize> {
+/// The frame slider with the camera keys on it; returns the frame clicked
+/// or dragged to. Keys are clicked (go there), dragged (move) or
+/// right-clicked (delete).
+fn slider(ui: &mut Ui, timeline: &Timeline, track: &mut CameraTrack, width: f32) -> Option<usize> {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click_and_drag());
     let last = timeline.frames.saturating_sub(1);
     let (left, right) = (rect.left() + 6.0, rect.right() - 6.0);
@@ -233,7 +355,7 @@ fn slider(ui: &mut Ui, timeline: &Timeline, width: f32) -> Option<usize> {
         + f64::from(timeline.shown.step) / f64::from(timeline.settings.between + 1);
     let x = x_of(position.min(last as f64));
     let y = rect.center().y;
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
     painter.line_segment([pos2(left, y), pos2(right, y)], Stroke::new(2.0, LINE_STRONG));
     painter.line_segment([pos2(left, y), pos2(x, y)], Stroke::new(2.0, ACCENT));
     let active = response.hovered() || response.dragged();
@@ -243,6 +365,55 @@ fn slider(ui: &mut Ui, timeline: &Timeline, width: f32) -> Option<usize> {
         let t = ((p.x - left) / (right - left).max(1.0)).clamp(0.0, 1.0);
         (t * last as f32).round() as usize
     };
+    // Camera keys, over the slider so they take the pointer first.
+    let mut seek = None;
+    let mut moved = None;
+    let mut deleted = None;
+    for (i, key) in track.keys.iter().enumerate() {
+        let id = egui::Id::unique(("camera_key", i));
+        let kx = x_of(key.at.min(last as f64));
+        let hit = Rect::from_center_size(pos2(kx, y), vec2(12.0, 16.0));
+        let key_response = ui.interact(hit, id, Sense::click_and_drag());
+        let dragging = key_response.dragged();
+        let shown_x = match key_response.interact_pointer_pos().filter(|_| dragging) {
+            Some(p) => x_of(pointed(p) as f64),
+            None => kx,
+        };
+        let hot = key_response.hovered() || dragging;
+        let r = if hot { 6.0 } else { 5.0 };
+        let diamond = vec![
+            pos2(shown_x, y - r),
+            pos2(shown_x + r, y),
+            pos2(shown_x, y + r),
+            pos2(shown_x - r, y),
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            diamond,
+            if hot { TEXT_STRONG } else { WARN },
+            Stroke::new(1.0, CHROME),
+        ));
+        let key_response = key_response.on_hover_text(format!(
+            "Camera key at frame {}: click to go there, drag to move, right-click to delete",
+            place_text(key.at)
+        ));
+        if key_response.drag_stopped()
+            && let Some(p) = key_response.interact_pointer_pos()
+        {
+            moved = Some((i, pointed(p) as f64));
+        } else if key_response.clicked() {
+            seek = Some(key.at.round() as usize);
+        } else if key_response.secondary_clicked() {
+            deleted = Some(i);
+        }
+    }
+    if let Some((i, to)) = moved {
+        track.move_key(i, to);
+    } else if let Some(i) = deleted {
+        track.remove_key(i);
+    }
+    if seek.is_some() {
+        return seek;
+    }
     if let Some(p) = response.hover_pos()
         && !response.dragged()
     {
@@ -257,18 +428,23 @@ fn slider(ui: &mut Ui, timeline: &Timeline, width: f32) -> Option<usize> {
 
 /// `12.5 ps · step 12500`.
 fn time_text(timeline: &Timeline) -> String {
+    if timeline.camera_only {
+        let seconds = timeline.shown.frame as f32 / timeline.settings.fps.max(0.01);
+        return format!("{seconds:.2} s");
+    }
     let mut parts = Vec::new();
     if let Some(fs) = timeline.time_fs {
-        parts.push(if fs.abs() >= 10_000.0 {
-            format!("{:.2} ps", fs / 1000.0)
-        } else {
-            format!("{fs:.1} fs")
-        });
+        parts.push(fs_text(fs));
     }
     if let Some(step) = timeline.file_step {
         parts.push(format!("step {step}"));
     }
     parts.join(" · ")
+}
+
+/// A run's time: femtoseconds, or picoseconds past 10 ps.
+pub fn fs_text(fs: f64) -> String {
+    if fs.abs() >= 10_000.0 { format!("{:.2} ps", fs / 1000.0) } else { format!("{fs:.1} fs") }
 }
 
 fn repeat_label(repeat: Repeat) -> &'static str {

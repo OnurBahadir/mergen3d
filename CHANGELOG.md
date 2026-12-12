@@ -3,6 +3,53 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 7b: video and camera keys
+
+The second of three parts of Phase 7 (time series).
+
+### Video
+- **File → Export Video…** (and VIDEO… on the playback strip) renders a trajectory, a
+  turntable or a camera move as an AV1 MP4 (built in, with rav1e and an MP4 writer of our
+  own), a GIF, numbered PNG images, or an H.264 MP4 when ffmpeg is on the path. Size,
+  frames (first, last, every n-th), frames per second, quality, a corner label with the
+  frame, time and step, and the selection marks can be set.
+- Every frame is rendered like an exported image, at full quality, and encoded on another
+  thread while the window keeps responding. A progress window shows the time left; *Stop*
+  keeps a valid video of the frames made. The frame shown and the view come back
+  afterwards.
+
+### Camera keys
+- ◆ KEY on the strip (or `K`) keeps the view at the frame shown. Keys are diamonds on the
+  slider: a click goes there, a drag moves the key, a right click deletes it. The camera
+  moves smoothly between keys and eases in and out at the ends.
+- A turntable turns the view by a number of degrees around the vertical over the timeline,
+  on top of the keys. *Camera follows the keys* can be turned off to look around.
+- **View → Camera Animation** shows the strip without a trajectory, for a camera move of a
+  set number of frames (120 by default).
+- Each tab keeps its keys; projects save them with the turntable and the camera
+  animation.
+
+### Saving trajectories
+- **File → Save Trajectory As…** writes an XDATCAR, an extended XYZ or a LAMMPS dump: all
+  frames or a range with every n-th, unwrapped positions if asked.
+
+### Command line
+- `--video` (with `--offscreen`; `.mp4`, `.gif` or `.png`), `--video-codec av1|h264`,
+  `--video-size`, `--video-fps`, `--video-quality`, `--video-length`, `--frames F:L:N`,
+  `--turntable`, `--time-label`; `--save-trajectory` saves the frames and exits without a
+  window.
+
+### Fixes
+- A long status message is shortened to the room the readouts leave; it ran over them.
+
+### Development
+- New dependencies: `rav1e` (BSD-2, without its assembly, so no nasm is needed) and `gif`
+  (MIT).
+- An AV1 frame of a 320-atom run takes 202 ms at 1280x720 (rav1e's fastest preset, one tile
+  per thread); a 1920x1080 frame of 1,026,895 atoms takes 779 ms with *Keep bonds*, 284 ms
+  of it rendering. A 480x270 GIF frame takes 14 ms.
+- 538 tests (18 more than 7a).
+
 ## Unreleased — Phase 7a: trajectories and playback
 
 The first of three parts of Phase 7 (time series).

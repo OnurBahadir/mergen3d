@@ -1,6 +1,7 @@
 //! The shown tab's trajectory: starting and stopping its playback, showing
 //! the frames it prepares (keeping the selection and hidden atoms by atom
-//! and image), its trails, and the playback strip's readouts.
+//! and image), its trails, and the playback strip's readouts; a camera
+//! animation's clock without one, and the camera following the keys.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use rayon::prelude::*;
 
 use super::{PlaybackAction, Running, Timeline};
 use crate::cli::PlaybackArgs;
-use crate::playback::{Drawing, Playback, PlaybackSettings, Prepared};
+use crate::playback::{Drawing, FrameKey, Playback, PlaybackSettings, Prepared};
 use crate::scene::group_thousands;
 use crate::selection::SphereSet;
 
@@ -122,7 +123,22 @@ impl Running {
     }
 
     pub(super) fn playback_action(&mut self, action: PlaybackAction) {
-        let Some(playback) = &mut self.playback else { return };
+        if self.video.is_some() {
+            return;
+        }
+        let Some(playback) = &mut self.playback else {
+            if let Some(clock) = &mut self.ui.camera_clock {
+                match action {
+                    PlaybackAction::Toggle => clock.toggle(Instant::now()),
+                    PlaybackAction::Step(by) => clock.step(by),
+                    PlaybackAction::Seek(frame) => clock.seek(frame),
+                }
+                self.sync_timeline();
+                self.follow_camera();
+                self.window.request_redraw();
+            }
+            return;
+        };
         if self.ui.edit.active {
             self.ui.status.message = "Leave edit mode to play the trajectory".into();
             return;
@@ -139,6 +155,9 @@ impl Running {
     /// Takes the strip's settings and the frames the worker finished;
     /// returns when to look again.
     pub(super) fn poll_playback(&mut self) -> Option<Instant> {
+        if self.playback.is_none() {
+            return self.poll_camera_clock();
+        }
         let playback = self.playback.as_mut()?;
         if self.ui.edit.active && playback.playing {
             playback.pause();
@@ -164,9 +183,62 @@ impl Running {
         self.sync_timeline();
         let after = self.ui.timeline.as_ref().map(|t| (t.shown, t.frames, t.playing));
         if before != after {
+            self.follow_camera();
             self.window.request_redraw();
         }
         self.playback.as_ref()?.wake_at(Instant::now())
+    }
+
+    /// Runs a camera animation's clock: the strip's length, rate and
+    /// repeat, and the frame due; returns when to look again.
+    fn poll_camera_clock(&mut self) -> Option<Instant> {
+        let Some(clock) = self.ui.camera_clock.as_mut() else {
+            if self.ui.timeline.is_some() {
+                self.sync_timeline();
+                self.window.request_redraw();
+            }
+            return None;
+        };
+        if let Some(timeline) = self.ui.timeline.as_ref().filter(|t| t.camera_only) {
+            clock.fps = timeline.settings.fps;
+            clock.repeat = timeline.settings.repeat;
+            if timeline.length != clock.length {
+                clock.set_length(timeline.length);
+            }
+        }
+        let now = Instant::now();
+        let ticked = if self.video.is_none() { clock.tick(now) } else { None };
+        let wake = clock.wake_at(now);
+        let before = self.ui.timeline.as_ref().map(|t| (t.shown, t.frames, t.playing));
+        self.sync_timeline();
+        let after = self.ui.timeline.as_ref().map(|t| (t.shown, t.frames, t.playing));
+        if ticked.is_some() || before != after {
+            self.follow_camera();
+            self.window.request_redraw();
+        }
+        wake
+    }
+
+    /// Puts the camera where the keys and the turntable say as the frame
+    /// shown changes (not while a video is made, which places it itself).
+    pub(super) fn follow_camera(&mut self) {
+        let Some(timeline) = &self.ui.timeline else {
+            self.camera_place = None;
+            return;
+        };
+        if self.video.is_some() {
+            return;
+        }
+        let at = timeline.place();
+        let length = timeline.frames.max(1) as f64;
+        let Some(previous) = self.camera_place.replace(at) else { return };
+        let track = &self.ui.camera_track;
+        if !track.moves_camera() || (previous - at).abs() < 1e-9 {
+            return;
+        }
+        let camera = track.view_at(at, (&self.ui.camera, previous), length);
+        self.ui.set_camera_now(camera);
+        self.window.request_redraw();
     }
 
     /// Shows a frame the worker prepared.
@@ -209,7 +281,8 @@ impl Running {
                 self.upload_measure_labels();
             }
         }
-        let playing = self.playback.as_ref().is_some_and(|p| p.playing);
+        // A video settles its frames once it ends.
+        let playing = self.playback.as_ref().is_some_and(|p| p.playing) || self.video.is_some();
         if playing {
             self.frame_unsettled = true;
             // The selection's sphere numbers may have changed.
@@ -317,7 +390,25 @@ impl Running {
     /// The playback strip's readouts, from the shown tab's trajectory.
     pub(super) fn sync_timeline(&mut self) {
         let Some(playback) = &self.playback else {
-            self.ui.timeline = None;
+            self.ui.timeline = self.ui.camera_clock.as_ref().map(|clock| Timeline {
+                frames: clock.length,
+                indexing: false,
+                shown: FrameKey::frame(clock.shown),
+                file_step: None,
+                time_fs: None,
+                playing: clock.playing,
+                settings: PlaybackSettings {
+                    fps: clock.fps,
+                    repeat: clock.repeat,
+                    ..PlaybackSettings::default()
+                },
+                shown_fps: None,
+                prepare_ms: 0.0,
+                note: None,
+                trails_capped: false,
+                camera_only: true,
+                length: clock.length,
+            });
             return;
         };
         let note = playback.error.clone().or_else(|| playback.index_note());
@@ -334,6 +425,8 @@ impl Running {
             prepare_ms: playback.prepare_ms,
             note,
             trails_capped: capped,
+            camera_only: false,
+            length: playback.frame_count(),
         });
         let (frame, count) = (playback.shown.frame + 1, playback.frame_count());
         if playback.playing {

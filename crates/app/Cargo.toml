@@ -37,6 +37,8 @@ png.workspace = true
 tiff.workspace = true
 exr.workspace = true
 half.workspace = true
+gif.workspace = true
+rav1e.workspace = true
 serde_json.workspace = true
 # Plot text in PNG files: the Hack font the window uses.
 ab_glyph.workspace = true

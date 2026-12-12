@@ -73,7 +73,7 @@ pub fn open_headless(
     args: &crate::cli::PlaybackArgs,
     options: &ReadOptions,
     frames: Option<usize>,
-) -> anyhow::Result<(Scene, Duration)> {
+) -> anyhow::Result<(Scene, Duration, Option<Arc<Trajectory>>)> {
     let opened = open_path(path, options).map_err(|error| {
         if missing_lammps_types(&error).is_some() {
             error.context("give the elements of the atom types with --lammps-types, e.g. 1=Ti,2=O")
@@ -82,7 +82,7 @@ pub fn open_headless(
         }
     })?;
     let (scene, trajectory) = match opened {
-        Opened::Structures(mut scenes) => return Ok((scenes.remove(0), Duration::ZERO)),
+        Opened::Structures(mut scenes) => return Ok((scenes.remove(0), Duration::ZERO, None)),
         Opened::Trajectory(scene, trajectory) => (*scene, trajectory),
     };
     let mut measured = Duration::ZERO;
@@ -102,7 +102,7 @@ pub fn open_headless(
         trajectory.stopped().map_or_else(String::new, |s| format!("; {s}"))
     );
     let recipe = Recipe::new(&args.settings, &scene.bond_settings, scene.options);
-    let mut preparer = Preparer::new(trajectory);
+    let mut preparer = Preparer::new(trajectory.clone());
     let none = (&[][..], 0, 0);
     if args.play {
         let n = frames.unwrap_or(count).clamp(1, count);
@@ -143,7 +143,184 @@ pub fn open_headless(
             scene.show_frame(prepared.structure, *built);
         }
     }
-    Ok((scene, measured))
+    Ok((scene, measured, Some(trajectory)))
+}
+
+/// Frames of a trajectory prepared one after another, as a run without a
+/// window draws them into a video.
+pub struct HeadlessFrames {
+    preparer: Preparer,
+    recipe: Recipe,
+    generation: u64,
+}
+
+impl HeadlessFrames {
+    pub fn new(trajectory: Arc<Trajectory>, recipe: Recipe) -> Self {
+        Self { preparer: Preparer::new(trajectory), recipe, generation: 2 }
+    }
+
+    /// The frame at `key`: drawn in full the first time, then with kept
+    /// bonds only moved.
+    pub fn prepare(&mut self, key: FrameKey) -> anyhow::Result<Prepared> {
+        let none = (&[][..], 0, 0);
+        self.preparer.prepare(key, &self.recipe, self.generation, none).map_err(anyhow::Error::msg)
+    }
+}
+
+/// What a trajectory can be saved as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrajectoryOut {
+    #[default]
+    Xdatcar,
+    ExtXyz,
+    LammpsDump,
+}
+
+impl TrajectoryOut {
+    pub const ALL: [Self; 3] = [Self::Xdatcar, Self::ExtXyz, Self::LammpsDump];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Xdatcar => "VASP XDATCAR",
+            Self::ExtXyz => "Extended XYZ",
+            Self::LammpsDump => "LAMMPS dump",
+        }
+    }
+
+    /// A file name for a run called `stem`.
+    pub fn file_name(self, stem: &str) -> String {
+        match self {
+            Self::Xdatcar => "XDATCAR".to_owned(),
+            Self::ExtXyz => format!("{stem}.extxyz"),
+            Self::LammpsDump => format!("{stem}.lammpstrj"),
+        }
+    }
+
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Xdatcar => &["xdatcar"],
+            Self::ExtXyz => &["extxyz", "xyz"],
+            Self::LammpsDump => &["lammpstrj", "lammpsdump", "dump"],
+        }
+    }
+
+    /// The format a file name asks for.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        match TrajectoryFormat::from_path(path)? {
+            TrajectoryFormat::Xdatcar => Some(Self::Xdatcar),
+            TrajectoryFormat::Xyz => Some(Self::ExtXyz),
+            TrajectoryFormat::LammpsDump => Some(Self::LammpsDump),
+            TrajectoryFormat::Neb => None,
+        }
+    }
+}
+
+/// `--save-trajectory`: the trajectory given on the command line, saved
+/// as its options say.
+pub fn save_from_args(args: &crate::cli::Args) -> anyhow::Result<()> {
+    let (Some(input), Some(output)) = (&args.open, &args.video.save_trajectory) else {
+        return Ok(());
+    };
+    let format =
+        TrajectoryOut::from_path(output).context("name the file XDATCAR, .extxyz or .lammpstrj")?;
+    let options = ReadOptions { lammps_types: args.lammps_types.clone() };
+    let trajectory = match open_path(input, &options)? {
+        Opened::Trajectory(_, trajectory) => trajectory,
+        Opened::Structures(_) => anyhow::bail!("{} holds no trajectory", input.display()),
+    };
+    let started = Instant::now();
+    trajectory.index(&AtomicBool::new(false))?;
+    let save = args.video.saved(args.playback.settings.unwrap);
+    let frames = save.frames(trajectory.frame_count());
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let saved = save_trajectory(trajectory, output, format, &frames, save.unwrap, &done)?;
+    println!(
+        "saved {saved} frames as {} to {} in {:.1} s",
+        format.name(),
+        output.display(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+/// Writes frames `frames` (from 0) of `trajectory` to `path`, unwrapped if
+/// asked; `done` counts the frames written. Returns how many.
+pub fn save_trajectory(
+    trajectory: Arc<Trajectory>,
+    path: &Path,
+    format: TrajectoryOut,
+    frames: &[usize],
+    unwrap: bool,
+    done: &std::sync::atomic::AtomicUsize,
+) -> anyhow::Result<usize> {
+    use mergen3d_io::lammps::DumpWriter;
+    use mergen3d_io::xdatcar::XdatcarWriter;
+    use std::io::{BufWriter, Write as _};
+
+    enum Out {
+        Xdatcar(XdatcarWriter<BufWriter<std::fs::File>>),
+        Xyz(BufWriter<std::fs::File>),
+        Dump(DumpWriter<BufWriter<std::fs::File>>),
+    }
+    anyhow::ensure!(!frames.is_empty(), "no frames to save");
+    let first = &trajectory.first;
+    if format == TrajectoryOut::Xdatcar && first.lattice.is_none() {
+        anyhow::bail!("an XDATCAR needs a cell, and this trajectory has none");
+    }
+    let file = std::fs::File::create(path)
+        .with_context(|| format!("could not create {}", path.display()))?;
+    let mut file = Some(BufWriter::new(file));
+    let recipe = Recipe {
+        between: 0,
+        unwrap,
+        keep_bonds: false,
+        bond_settings: BondSettings::default(),
+        options: DisplayOptions::default(),
+    };
+    let mut preparer = Preparer::new(trajectory.clone());
+    let mut out = match format {
+        // Made with the first frame, which tells whether frames have cells.
+        TrajectoryOut::Xdatcar => None,
+        TrajectoryOut::ExtXyz => file.take().map(Out::Xyz),
+        TrajectoryOut::LammpsDump => {
+            file.take().map(|f| Out::Dump(DumpWriter::new(first, unwrap, f)))
+        }
+    };
+    for (n, &k) in frames.iter().enumerate() {
+        let what = || format!("frame {}", k + 1);
+        if out.is_none() {
+            // A header with every frame when the file gives a cell with each.
+            let own_cell = preparer.frame(k).map_err(anyhow::Error::msg).with_context(what)?;
+            let variable = own_cell.lattice.is_some();
+            let file = file.take().context("the file is gone")?;
+            out = Some(Out::Xdatcar(XdatcarWriter::new(first, variable, file)?));
+        }
+        let ((positions, lattice), step) = preparer
+            .placed(FrameKey::frame(k), &recipe, 0)
+            .map_err(anyhow::Error::msg)
+            .with_context(what)?;
+        match out.as_mut().context("no writer")? {
+            Out::Xdatcar(w) => w.frame(lattice.as_ref(), &positions)?,
+            Out::Xyz(w) => {
+                let mut structure =
+                    trajectory.structure(&Frame { positions, lattice, step, images: None });
+                if let Some(step) = step {
+                    structure.info.retain(|(k, _)| k != "step");
+                    structure.info.push(("step".to_owned(), step.to_string()));
+                }
+                w.write_all(mergen3d_io::xyz::write(&[structure])?.as_bytes())?;
+            }
+            Out::Dump(w) => w.frame(step.unwrap_or(k as i64), lattice.as_ref(), &positions)?,
+        }
+        done.store(n + 1, Ordering::Relaxed);
+    }
+    match out {
+        Some(Out::Xdatcar(w)) => drop(w.finish()?),
+        Some(Out::Xyz(mut w)) => w.flush()?,
+        Some(Out::Dump(w)) => drop(w.finish()?),
+        None => {}
+    }
+    Ok(frames.len())
 }
 
 fn group(n: usize) -> String {
@@ -1104,6 +1281,31 @@ impl Playback {
         self.target = Some(FrameKey::frame(frame.min(last)));
         self.due = None;
         self.pending = None;
+    }
+
+    /// Shows `key` (a frame or a step after it) once it is ready.
+    pub fn seek_key(&mut self, key: FrameKey) {
+        let last = self.frame_count().saturating_sub(1);
+        let frame = key.frame.min(last);
+        let step = if frame < last { key.step.min(self.recipe.between) } else { 0 };
+        self.target = Some(FrameKey { frame, step });
+        self.due = None;
+        self.pending = None;
+    }
+
+    /// Whether `key` is shown and nothing else is on its way.
+    pub fn showing(&self, key: FrameKey) -> bool {
+        self.shown == key && self.target.is_none()
+    }
+
+    /// Whether a frame sought is still on its way.
+    pub fn seeking(&self) -> bool {
+        self.target.is_some() || self.pending.is_some()
+    }
+
+    /// Steps drawn between neighbouring frames.
+    pub fn between(&self) -> u32 {
+        self.recipe.between
     }
 
     /// Seeks `frame` now if it is found, else once the index finds it (or

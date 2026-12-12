@@ -333,6 +333,21 @@ pub fn divider(ui: &mut Ui, height: f32) {
 
 /// One `KEY value` cell of the status bar, closed by a hairline on its right
 /// (or left, for cells laid out right to left).
+/// `text` as a status bar value at most `width` wide: cut short with an
+/// ellipsis if it is wider (the font is monospaced).
+pub fn shortened(ui: &Ui, text: &str, width: f32) -> String {
+    let full = galley(ui, egui::RichText::new(text).font(mono(10.5)));
+    let chars = text.chars().count();
+    if full.size().x <= width || chars == 0 {
+        return text.to_owned();
+    }
+    let per_char = full.size().x / chars as f32;
+    let keep = ((width / per_char).floor() as usize).saturating_sub(1).max(8);
+    let mut short: String = text.chars().take(keep).collect();
+    short.push('…');
+    short
+}
+
 pub fn status_cell(ui: &mut Ui, key: &str, value: &str, line_on_left: bool) {
     let key = (!key.is_empty()).then(|| galley(ui, caps(key, 9.5, TEXT_MUTED)));
     let value = galley(ui, egui::RichText::new(value).font(mono(10.5)));

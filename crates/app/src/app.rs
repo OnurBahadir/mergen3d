@@ -6,6 +6,7 @@ mod editing;
 mod surfaces;
 mod trajectory;
 mod transform;
+mod video_job;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -320,6 +321,13 @@ struct Running {
     playback_defaults: PlaybackSettings,
     /// How the next trajectory started plays, once (a project's).
     playback_once: Option<PlaybackSettings>,
+    /// The place on the timeline the camera was last put for, so it
+    /// follows the keys only as the place changes.
+    camera_place: Option<f64>,
+    /// A video being made; the 3D view waits meanwhile.
+    video: Option<video_job::VideoJob>,
+    /// A trajectory being saved to a file.
+    trajectory_saving: Option<video_job::TrajectorySaving>,
 }
 
 /// Rendering an image takes at most this long a frame, so the window stays
@@ -529,6 +537,9 @@ impl Running {
             read_options: ReadOptions { lammps_types: args.lammps_types.clone() },
             playback_defaults: args.playback.settings.clone(),
             playback_once: None,
+            camera_place: None,
+            video: None,
+            trajectory_saving: None,
         };
         running.ui.labels = args.labels;
         running.show_scene();
@@ -1422,9 +1433,12 @@ impl Running {
         }
         let playback_at = self.poll_playback();
         // Still frames keep coming until the accumulated image converges.
+        let saving = self.poll_save_trajectory();
         let continuous = self.bench.is_some()
             || self.ui.continuous
             || self.export.is_some()
+            || self.video.is_some()
+            || saving
             || self.renderer.needs_more_frames();
         let pick_at = self.picker.pending().then(|| Instant::now() + PICK_POLL);
         let poll_at = match (pick_at, playback_at) {
@@ -1517,8 +1531,9 @@ impl Running {
             let mut encoder = self
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-            // While an image renders, the 3D view keeps its last frame.
-            if self.export.is_none() {
+            // While an image or a video renders, the 3D view keeps its
+            // last frame.
+            if self.export.is_none() && self.video.is_none() {
                 if self.ui.background != self.cell_background {
                     self.upload_scene();
                 }
@@ -1587,6 +1602,7 @@ impl Running {
         }
 
         self.step_export();
+        self.step_video();
         self.update_status(started);
         if let Some(interval) = interval {
             self.record_benchmark_frame(interval, event_loop)?;
@@ -1597,8 +1613,8 @@ impl Running {
     /// Asks where to write the image the Export Image window describes,
     /// then starts rendering it.
     fn start_export(&mut self) {
-        if self.export.is_some() || self.export_write.is_some() {
-            self.ui.status.message = "Busy: an image is still being exported".into();
+        if self.export.is_some() || self.export_write.is_some() || self.video.is_some() {
+            self.ui.status.message = "Busy: an image or a video is still being made".into();
             return;
         }
         let options = self.ui.export;
@@ -1835,6 +1851,9 @@ impl Running {
                 self.ui.update_scene_radius(&self.scene);
             }
             Action::StartExport => self.start_export(),
+            Action::StartVideo => self.start_video(),
+            Action::CancelVideo => self.cancel_video(),
+            Action::StartSaveTrajectory => self.start_save_trajectory(),
             Action::CancelExport => {
                 if self.end_export().is_some() {
                     self.ui.status.message = "Image export cancelled".into();
@@ -2279,6 +2298,10 @@ impl Running {
     fn documents_locked(&self) -> Option<String> {
         if self.export.is_some() {
             Some("An image is being rendered".to_owned())
+        } else if self.video.is_some() {
+            Some("A video is being made".to_owned())
+        } else if self.trajectory_saving.is_some() {
+            Some("A trajectory is being saved".to_owned())
         } else {
             self.ui.busy.as_ref().map(|job| format!("Wait for: {job}"))
         }
@@ -2290,6 +2313,8 @@ impl Running {
         self.cancel_preview();
         // The empty start gives its tab to the first structure.
         if self.scene.info.blank {
+            self.ui.clear_animation();
+            self.camera_place = None;
             self.scene = scene;
             self.overlay = None;
             self.history.clear();
@@ -2312,6 +2337,8 @@ impl Running {
             playback: self.playback.take(),
         };
         self.ui.timeline = None;
+        self.ui.clear_animation();
+        self.camera_place = None;
         self.documents[self.active] = Some(shown);
         self.active += 1;
         self.documents.insert(self.active, None);
@@ -2340,8 +2367,10 @@ impl Running {
             playback.pause();
         }
         self.ui.timeline = None;
-        self.sync_timeline();
         self.ui.swap_view(&mut document.view);
+        self.sync_timeline();
+        // The camera follows the keys from the frame this tab shows.
+        self.camera_place = self.ui.timeline.as_ref().map(Timeline::place);
         self.documents[self.active] = Some(document);
         self.active = index;
         // Rebuilds started for the other scene no longer apply.

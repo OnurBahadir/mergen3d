@@ -6,8 +6,8 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 7 (time series): trajectories and playback (7a) are built; next come
-> video export and camera keyframes (7b), then vibrational modes (7c). Latest release:
+> **Status: Phase 7 (time series): trajectories and playback (7a) and video export with
+> camera keys (7b) are built; next come vibrational modes (7c). Latest release:
 > v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
@@ -39,7 +39,9 @@ morphologies. Written in Rust on wgpu and egui.
 > the Wulff shape of a crystal from the surface energies of its faces. Trajectories (VASP
 > XDATCAR, LAMMPS dumps, multi-frame XYZ, NEB folders) stream from disk and play under the
 > 3D view, a million atoms included, with atoms followed out of the cell and trails behind
-> them. Structures open in tabs, phases can be drawn over one another, a
+> them; they save again as XDATCAR, extended XYZ or LAMMPS dumps. A trajectory, a turntable
+> or a camera moving smoothly between kept views exports as an AV1 MP4, a GIF or numbered
+> PNG images. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
 > [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
@@ -120,7 +122,12 @@ of `h k l energy` lines) in `--wulff-unit j` or `ev`. In the window these option
 up the Diffraction and Analysis panels. Phase 7a adds, for a trajectory, `--frame 120`
 (from 1), `--play`, `--fps 24`, `--repeat loop|once|bounce`, `--between 3` (steps drawn
 between frames), `--dt 2` (fs per step), `--unwrap`, `--keep-bonds`, `--trail 30` (frames
-of trails behind the selected atoms) and `--lammps-types 1=Sr,2=Ti,3=O`. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+of trails behind the selected atoms) and `--lammps-types 1=Sr,2=Ti,3=O`. Phase 7b adds
+`--video run.mp4` (or `.gif`, or `.png` for numbered frames; with `--offscreen`),
+`--video-codec h264` (through ffmpeg), `--video-size 1920x1080`, `--video-fps 30`,
+`--video-quality 70`, `--video-length 120` (frames without a trajectory),
+`--frames 10:500:5` (first, last, every n-th), `--turntable 360`, `--time-label` and
+`--save-trajectory out.extxyz`, which saves and exits without a window. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
 
@@ -139,6 +146,10 @@ mergen3d calcite.cif --offscreen 64x64 --sites sites.csv --rdf-max 6 \
   --rdf-plot rdf.png                                            # GII 0.27 v.u.
 mergen3d Ni.cif --offscreen 64x64 --wulff 1,0,0,2.21/1,1,0,2.29/1,1,1,1.92 \
   --wulff-plot Ni.svg --wulff-table Ni.csv                      # 26 faces
+mergen3d XDATCAR --offscreen 1280x720 --video run.mp4 --frames ::2 \
+  --turntable 360 --time-label --dt 2                           # 100 frames, 4.2 MB
+mergen3d dump.lammpstrj --lammps-types 1=Sr,2=Ti,3=O --frames 5:50:5 \
+  --save-trajectory part.lammpstrj                              # 10 frames
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -593,6 +604,45 @@ A 1,026,895-atom XDATCAR (24 frames, 912 MB) opens in 0.18 s and its frames are 
 0.42 s; a frame decodes in 28 ms. With *Keep bonds* it plays at 14–16 frames per second,
 with bonds found every frame at 3.6 (see [Benchmarks](#benchmarks)).
 
+**File → Save Trajectory As…** writes the frames again as an XDATCAR, an extended XYZ or a
+LAMMPS dump (on the command line, by the name's extension): all frames or a range with
+every n-th, unwrapped if asked, with a progress bar. *Save Structure As* still writes the
+frame shown.
+
+### Video and camera keys
+
+**File → Export Video…**, or VIDEO… on the strip, renders a video:
+
+| Format | Made by | Notes |
+|---|---|---|
+| AV1 MP4 | built in (rav1e) | royalty-free; plays in current browsers and players |
+| H.264 MP4 | ffmpeg, if it is on the path | greyed out without ffmpeg |
+| GIF | built in | a palette per frame, at most 50 fps, looping |
+| PNG sequence | built in | `name_00001.png`, `name_00002.png`, … |
+
+The window sets the size (720p, 1080p, 1440p, 4K, the view's size, or any up to 8,192
+pixels a side), the frames (first, last, every n-th), frames per second and quality, and
+can write the frame, time and step into a corner. Every frame is rendered like an exported
+image, at full quality, while the window stays responsive; a progress window shows the
+time left, and *Stop* keeps a valid video of the frames made so far. The frame shown and
+the view come back afterwards.
+
+- **Camera keys:** ◆ KEY on the strip (or `K`) keeps the current view at the frame shown.
+  Keys show as diamonds on the slider: a click goes to one, a drag moves it, a right click
+  deletes it. Between keys the camera moves along a smooth curve and eases in and out at
+  the first and last key; the views play back while the trajectory plays and in the video.
+- **Turntable:** in the strip's options, the view turns by a number of degrees around the
+  vertical over the whole timeline, on top of the keys, so a loop closes. *Camera follows
+  the keys* can be turned off to look around while playing.
+- **Without a trajectory:** **View → Camera Animation** (or *Export Video*) shows the strip
+  for a camera move alone, 120 frames at 30 fps by default; its length is set in the
+  options, and its close button keeps the keys.
+- Each tab keeps its own keys, and a project saves them with the turntable and the camera
+  animation's length and speed.
+
+A 1280x720 AV1 frame of a small run takes about 0.2 s, a 1080p frame of 1,026,895 atoms
+0.78 s (see [Benchmarks](#benchmarks)).
+
 ### Panels and tabs
 
 Next to Output and Log, and the 2D Map, Diffraction and Analysis tabs described above, the
@@ -656,8 +706,8 @@ source file that is gone when saving is written as CIF (or XYZ without a cell) i
 as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
 a project lacks or gets wrong keep their current value, with a note in the Log panel. A
 trajectory is not copied into the project: its path, the frame shown and the playback
-settings are kept, with the frame itself as a record. Projects over 4 GiB are written as
-ZIP64.
+settings are kept, with the frame itself as a record. Camera keys, the turntable and a
+camera animation are kept too. Projects over 4 GiB are written as ZIP64.
 
 ### Exporting images
 
@@ -698,6 +748,7 @@ The Output panel lists the selection, with the distance when exactly two atoms a
 | `Ctrl+H`, `Ctrl+Shift+H` | Hide the selected atoms, show all |
 | `Home` | Fit to window |
 | `Space`, `←` `→`, `Shift+←` `Shift+→` | Play or pause a trajectory, step one frame, step 10 frames |
+| `K` | Keep the view as a camera key at the frame shown |
 | `Ctrl+N` | New structure |
 | `Ctrl+O` | Open a file in a new tab |
 | `Ctrl+S` | Save the project |
@@ -759,6 +810,16 @@ Trajectories (Phase 7a), timed with `--offscreen 800x600 --benchmark 12 --play` 
 | Decoding one frame | 28 ms |
 | A frame with bonds found again | 282 ms (3.6 frames/s) |
 | A frame with *Keep bonds* | 47 ms (14.2 frames/s; 16.4 shown in the window at 30 fps asked) |
+
+Videos (Phase 7b), made with `--offscreen` and `--video`; every frame is rendered at full
+quality and then encoded:
+
+| Video | Frames | A frame | File |
+|---|---|---|---|
+| 320 atoms, 1280x720 AV1, turntable and corner label | 100 | 202 ms | 4.2 MB |
+| 320 atoms, 480x270 GIF | 50 | 14 ms | 1.4 MB |
+| 1,026,895 atoms, 1920x1080 AV1, *Keep bonds* | 24 | 779 ms (284 ms rendering) | 3.3 MB |
+| 1,026,895 atoms, 1920x1080 AV1, bonds found every frame | 24 | 897 ms (297 ms rendering) | — |
 
 The target was 60 FPS with 1M atoms and about 2M bonds. Phase 0 drew plainly shaded spheres
 only (421 FPS at 1440p); these numbers include bonds, ambient occlusion, shadows, temporal
@@ -873,8 +934,8 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 7, time series:** trajectories and playback are built (7a); next come video
-   export and camera keyframes (7b), then phonon and vibrational modes (7c).
+1. **Phase 7, time series:** trajectories and playback (7a) and video export with camera
+   keys (7b) are built; next come phonon and vibrational modes (7c).
 2. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
    moments and frequencies from VASP (vasprun.xml, OUTCAR), Quantum ESPRESSO, CASTEP,
    FHI-aims, Gaussian and ORCA; a run opens at its last step and lists every step.

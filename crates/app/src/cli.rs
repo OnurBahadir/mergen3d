@@ -19,6 +19,9 @@ use crate::playback::{FPS_RANGE, MAX_BETWEEN, MAX_TRAIL_LENGTH, PlaybackSettings
 use crate::plot::PlotFormat;
 use crate::scene::AtomStyle;
 use crate::ui::{Amount, LabelMode};
+use crate::video::{
+    FPS_RANGE as VIDEO_FPS, MAX_SIDE as VIDEO_MAX_SIDE, VideoFormat, VideoSettings,
+};
 
 pub const USAGE: &str = "\
 MERGEN3D - Molecular & Electronic Rendering Graphics Engine
@@ -266,6 +269,21 @@ OPTIONS:
     --image-format <FMT>  png8, png16, tiff16 or exr [default: from the file name]
     --transparent         Give --image a transparent background
     --dpi <N>             Pixels per inch stored in --image [default: 300]
+    --video <PATH>        With --offscreen, render the trajectory's frames (or, without one,
+                          a turntable) as a video: .mp4 (AV1), .gif or .png (numbered frames)
+    --video-codec <C>     av1, or h264 through ffmpeg on the path [default: av1]
+    --video-size <WxH>    Size of --video [default: the --offscreen size]
+    --video-fps <N>       Frames per second of --video, 1 to 120 [default: 30]
+    --video-quality <N>   0 to 100; higher is a better picture in a larger file [default: 70]
+    --video-length <N>    Frames of a video without a trajectory [default: 120]
+    --frames <F:L:N>      Frames of --video or --save-trajectory, from 1: first, last and
+                          every N-th, e.g. 10:500:5 or ::2 [default: every frame]
+    --turntable <DEG>     Turn the view this many degrees around the vertical over --video
+    --time-label          Write the frame, time (with --dt) and step into the video's corner
+    --save-trajectory <PATH>
+                          Save the trajectory's frames (--frames, --unwrap) as XDATCAR,
+                          extended XYZ (.extxyz) or LAMMPS dump (.lammpstrj) by the name,
+                          then exit without opening a window
     -h, --help            Print this help
 ";
 
@@ -355,6 +373,85 @@ pub struct Args {
     pub playback: PlaybackArgs,
     /// Elements of LAMMPS atom types 1, 2, …
     pub lammps_types: Vec<Element>,
+    /// A video, and a trajectory saved, from the command line.
+    pub video: VideoArgs,
+}
+
+/// A video rendered without a window, and a trajectory saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VideoArgs {
+    pub path: Option<PathBuf>,
+    pub h264: bool,
+    pub size: Option<(u32, u32)>,
+    pub fps: u32,
+    pub quality: u8,
+    /// Frames of a video without a trajectory.
+    pub length: usize,
+    /// Frames from 1: the first, the last (none: the last) and every how
+    /// many.
+    pub frames: (usize, Option<usize>, usize),
+    /// Degrees turned over the video.
+    pub turntable: f32,
+    pub time_label: bool,
+    pub save_trajectory: Option<PathBuf>,
+}
+
+impl Default for VideoArgs {
+    fn default() -> Self {
+        Self {
+            path: None,
+            h264: false,
+            size: None,
+            fps: 30,
+            quality: 70,
+            length: 120,
+            frames: (1, None, 1),
+            turntable: 0.0,
+            time_label: false,
+            save_trajectory: None,
+        }
+    }
+}
+
+impl VideoArgs {
+    /// The video asked for, `size` pixels unless `--video-size` says
+    /// otherwise.
+    pub fn settings(&self, size: (u32, u32)) -> Option<(PathBuf, VideoSettings)> {
+        let path = self.path.clone()?;
+        let mut format = VideoFormat::from_path(&path)?;
+        if self.h264 {
+            format = VideoFormat::H264;
+        }
+        let (width, height) = self.size.unwrap_or(size);
+        let (first, last, every) = self.frames;
+        let settings = VideoSettings {
+            format,
+            width,
+            height,
+            fps: self.fps,
+            quality: self.quality,
+            first,
+            last: last.unwrap_or(usize::MAX),
+            every,
+            time_label: self.time_label,
+            marks: false,
+        };
+        Some((path, settings.fitted()))
+    }
+
+    /// The frames `--frames` takes for saving, as the Save Trajectory
+    /// window would.
+    pub fn saved(&self, unwrap: bool) -> crate::ui::TrajectorySave {
+        let (first, last, every) = self.frames;
+        crate::ui::TrajectorySave {
+            format: crate::playback::TrajectoryOut::Xdatcar,
+            first,
+            last: last.unwrap_or(usize::MAX),
+            every,
+            unwrap,
+            progress: None,
+        }
+    }
 }
 
 /// Trajectory options.
@@ -656,6 +753,7 @@ impl Default for Args {
             seed: 1,
             playback: PlaybackArgs::default(),
             lammps_types: Vec::new(),
+            video: VideoArgs::default(),
         }
     }
 }
@@ -756,6 +854,9 @@ pub enum Command {
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut parsed = Args::default();
     let mut supercell_given = false;
+    // Options that only mean something with --video, and --frames.
+    let mut video_flag = false;
+    let mut frames_given = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
@@ -1422,6 +1523,70 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--lammps-types" => {
                 parsed.lammps_types = parse_lammps_types(&value("--lammps-types")?)?;
             }
+            "--video" => parsed.video.path = Some(PathBuf::from(value("--video")?)),
+            "--video-codec" => {
+                parsed.video.h264 = match value("--video-codec")?.to_ascii_lowercase().as_str() {
+                    "av1" => false,
+                    "h264" | "h.264" | "avc" => true,
+                    other => bail!("--video-codec: `{other}` is not av1 or h264"),
+                };
+                video_flag = true;
+            }
+            "--video-size" => {
+                let (w, h) = parse_size(&value("--video-size")?)?;
+                if w > VIDEO_MAX_SIDE || h > VIDEO_MAX_SIDE {
+                    bail!("--video-size: at most {VIDEO_MAX_SIDE} pixels a side");
+                }
+                parsed.video.size = Some((w, h));
+                video_flag = true;
+            }
+            "--video-fps" => {
+                let fps: u32 = parse_number(&value("--video-fps")?, "--video-fps")?;
+                if !VIDEO_FPS.contains(&fps) {
+                    bail!("--video-fps must be {} to {}", VIDEO_FPS.start(), VIDEO_FPS.end());
+                }
+                parsed.video.fps = fps;
+                video_flag = true;
+            }
+            "--video-quality" => {
+                let quality: u8 = parse_number(&value("--video-quality")?, "--video-quality")?;
+                if quality > 100 {
+                    bail!("--video-quality must be 0 to 100");
+                }
+                parsed.video.quality = quality;
+                video_flag = true;
+            }
+            "--video-length" => {
+                let length: usize = parse_number(&value("--video-length")?, "--video-length")?;
+                if !crate::animation::LENGTH_RANGE.contains(&length) {
+                    bail!(
+                        "--video-length must be {} to {} frames",
+                        crate::animation::LENGTH_RANGE.start(),
+                        crate::animation::LENGTH_RANGE.end()
+                    );
+                }
+                parsed.video.length = length;
+                video_flag = true;
+            }
+            "--frames" => {
+                parsed.video.frames = parse_frames(&value("--frames")?)?;
+                frames_given = true;
+            }
+            "--turntable" => {
+                let degrees: f32 = parse_number(&value("--turntable")?, "--turntable")?;
+                if !(degrees.is_finite() && degrees.abs() <= 3600.0) {
+                    bail!("--turntable must be -3600 to 3600 degrees");
+                }
+                parsed.video.turntable = degrees;
+                video_flag = true;
+            }
+            "--time-label" => {
+                parsed.video.time_label = true;
+                video_flag = true;
+            }
+            "--save-trajectory" => {
+                parsed.video.save_trajectory = Some(PathBuf::from(value("--save-trajectory")?));
+            }
             "--zoom" => {
                 let zoom: f32 = parse_number(&value("--zoom")?, "--zoom")?;
                 if !(0.01..=100.0).contains(&zoom) {
@@ -1462,7 +1627,68 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             bail!("--image: name the file .png, .tif or .exr, or give --image-format");
         }
     }
+    check_video(&parsed, video_flag, frames_given)?;
     Ok(Command::Run(parsed))
+}
+
+/// What `--video` and `--save-trajectory` need.
+fn check_video(parsed: &Args, video_flag: bool, frames_given: bool) -> Result<()> {
+    let video = &parsed.video;
+    if let Some(path) = &video.path {
+        if parsed.offscreen.is_none() {
+            bail!("--video is only used together with --offscreen");
+        }
+        let format = VideoFormat::from_path(path)
+            .context("--video: name the file .mp4, .gif or .png (numbered frames)")?;
+        if video.h264 && format != VideoFormat::Av1 {
+            bail!("--video-codec h264 makes .mp4 files");
+        }
+        if video.h264 && !VideoFormat::H264.available() {
+            bail!("--video-codec h264 needs ffmpeg on the path (https://ffmpeg.org)");
+        }
+    } else if video_flag {
+        bail!("the --video-… options, --turntable and --time-label are used with --video");
+    }
+    if let Some(path) = &video.save_trajectory {
+        if parsed.open.is_none() {
+            bail!("--save-trajectory needs a trajectory file");
+        }
+        if parsed.offscreen.is_some() || video.path.is_some() {
+            bail!("--save-trajectory saves and exits: give it without --offscreen or --video");
+        }
+        if crate::playback::TrajectoryOut::from_path(path).is_none() {
+            bail!("--save-trajectory: name the file XDATCAR, .extxyz or .lammpstrj");
+        }
+    }
+    if frames_given && video.path.is_none() && video.save_trajectory.is_none() {
+        bail!("--frames is used with --video or --save-trajectory");
+    }
+    Ok(())
+}
+
+/// `F:L:N`: the first and last frames (from 1) and every how many; any
+/// may be left out (`10:`, `:200`, `::5`, `7`).
+fn parse_frames(text: &str) -> Result<(usize, Option<usize>, usize)> {
+    let parts: Vec<&str> = text.split(':').map(str::trim).collect();
+    if parts.len() > 3 {
+        bail!("--frames: `{text}` is not FIRST:LAST:EVERY");
+    }
+    let number = |part: Option<&&str>| -> Result<Option<usize>> {
+        match part.filter(|p| !p.is_empty()) {
+            Some(p) => Ok(Some(parse_number(p, "--frames")?)),
+            None => Ok(None),
+        }
+    };
+    let first = number(parts.first())?.unwrap_or(1);
+    let last = if parts.len() == 1 { Some(first) } else { number(parts.get(1))? };
+    let every = number(parts.get(2))?.unwrap_or(1);
+    if first == 0 || last == Some(0) || every == 0 {
+        bail!("--frames counts from 1");
+    }
+    if last.is_some_and(|last| last < first) {
+        bail!("--frames: the last frame comes before the first");
+    }
+    Ok((first, last, every))
 }
 
 /// `1=Ti,2=O`: the elements of atom types 1, 2, … (every type up to the
@@ -1966,6 +2192,55 @@ mod tests {
         assert!(run(&["--fix", "w"]).is_err());
         assert!(run(&["--new", "polymer"]).is_err());
         assert!(run(&["--new", "molecule", "a.cif"]).is_err());
+    }
+
+    #[test]
+    fn video_options_parse() {
+        let Command::Run(args) = run(&[
+            "run.xdatcar",
+            "--offscreen",
+            "640x480",
+            "--video",
+            "run.mp4",
+            "--video-size",
+            "1281x721",
+            "--video-fps",
+            "24",
+            "--frames",
+            "10:200:5",
+            "--turntable",
+            "360",
+            "--time-label",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let (path, settings) = args.video.settings((640, 480)).unwrap();
+        assert_eq!(path, PathBuf::from("run.mp4"));
+        assert_eq!(settings.format, VideoFormat::Av1);
+        // MP4 sides are made even.
+        assert_eq!((settings.width, settings.height, settings.fps), (1280, 720, 24));
+        assert_eq!((settings.first, settings.last, settings.every), (10, 200, 5));
+        assert!(settings.time_label);
+        assert_eq!(args.video.turntable, 360.0);
+        assert_eq!(parse_frames("::2").unwrap(), (1, None, 2));
+        assert_eq!(parse_frames("7").unwrap(), (7, Some(7), 1));
+        assert_eq!(parse_frames("3:").unwrap(), (3, None, 1));
+        assert!(parse_frames("0:5").is_err() && parse_frames("5:2").is_err());
+        assert!(parse_frames("1:2:3:4").is_err());
+        // --video needs --offscreen and a known extension; its options need it.
+        assert!(run(&["a.xyz", "--video", "a.mp4"]).is_err());
+        assert!(run(&["a.xyz", "--offscreen", "64x64", "--video", "a.avi"]).is_err());
+        assert!(run(&["a.xyz", "--turntable", "90"]).is_err());
+        assert!(run(&["a.xyz", "--frames", "1:5"]).is_err());
+        let Command::Run(saving) =
+            run(&["a.lammpstrj", "--save-trajectory", "out.extxyz", "--frames", "::10"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(saving.video.saved(false).frames(35), [0, 10, 20, 30]);
+        assert!(run(&["--save-trajectory", "out.extxyz"]).is_err());
+        assert!(run(&["a.xyz", "--save-trajectory", "out.cif"]).is_err());
     }
 
     #[test]

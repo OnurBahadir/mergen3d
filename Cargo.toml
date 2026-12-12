@@ -60,6 +60,10 @@ png = "0.18"
 tiff = { version = "0.11", default-features = false, features = ["deflate"] }
 exr = { version = "1.74", default-features = false }
 half = "2.7"
+# Video: GIF with per-frame palettes, and AV1 in pure Rust (without rav1e's
+# asm feature, so no nasm is needed to build).
+gif = "0.14"
+rav1e = { version = "0.8", default-features = false, features = ["threading"] }
 criterion = "0.8"
 # Project settings (.mergen) are JSON; so is the spglib reference of the tests.
 serde_json = { version = "1", features = ["float_roundtrip"] }

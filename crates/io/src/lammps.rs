@@ -862,6 +862,151 @@ pub fn read_data(
     Ok(structure)
 }
 
+/// A cell in LAMMPS's form, a along x and b in the xy plane: the cell
+/// vectors as columns, the bounds `lo hi` along x, y and z, and the tilts
+/// `xy xz yz` if any.
+fn lammps_cell(lattice: &Lattice) -> (DMat3, [[f64; 2]; 3], Option<DVec3>) {
+    let [a, b, c] = lattice.vectors();
+    let ax = a.length();
+    let unit = a / ax;
+    let bx = b.dot(unit);
+    let by = unit.cross(b).length();
+    let cx = c.dot(unit);
+    let cy = (b.dot(c) - bx * cx) / by;
+    let cz = (c.length_squared() - cx * cx - cy * cy).max(0.0).sqrt();
+    let rotated =
+        DMat3::from_cols(DVec3::new(ax, 0.0, 0.0), DVec3::new(bx, by, 0.0), DVec3::new(cx, cy, cz));
+    let tilted = [bx, cx, cy].iter().any(|t| t.abs() > 1e-10 * ax.max(1.0));
+    (rotated, [[0.0, ax], [0.0, by], [0.0, cz]], tilted.then(|| DVec3::new(bx, cx, cy)))
+}
+
+/// Writes a LAMMPS dump frame by frame (`id type element x y z`, or
+/// `xu yu zu` for unwrapped positions), so a long run never sits in memory.
+/// Types number the elements in the order they first appear; a crystal's
+/// cell is turned into LAMMPS's form as in data files, and a molecule gets
+/// a box 5 Å around each frame.
+#[derive(Debug)]
+pub struct DumpWriter<W> {
+    out: W,
+    elements: Vec<Element>,
+    types: Vec<usize>,
+    pbc: [bool; 3],
+    unwrapped: bool,
+}
+
+impl<W: std::io::Write> DumpWriter<W> {
+    pub fn new(first: &Structure, unwrapped: bool, out: W) -> Self {
+        let elements = first.atoms.elements().to_vec();
+        let mut kinds: Vec<Element> = Vec::new();
+        let types = elements
+            .iter()
+            .map(|e| match kinds.iter().position(|k| k == e) {
+                Some(k) => k + 1,
+                None => {
+                    kinds.push(*e);
+                    kinds.len()
+                }
+            })
+            .collect();
+        let pbc = if first.lattice.is_some() { first.pbc } else { [false; 3] };
+        Self { out, elements, types, pbc, unwrapped }
+    }
+
+    /// Writes the next frame: Cartesian positions in the first structure's
+    /// order, the frame's cell (or none) and the run's step.
+    pub fn frame(
+        &mut self,
+        step: i64,
+        lattice: Option<&Lattice>,
+        positions: &[DVec3],
+    ) -> Result<(), WriteError> {
+        if positions.len() != self.elements.len() {
+            return Err(WriteError::Unsupported {
+                format: Format::LammpsData,
+                what: format!(
+                    "a frame of {} atoms in a run of {}",
+                    positions.len(),
+                    self.elements.len()
+                ),
+            });
+        }
+        let mut text = String::with_capacity(positions.len() * 48 + 256);
+        let _ =
+            write!(text, "ITEM: TIMESTEP\n{step}\nITEM: NUMBER OF ATOMS\n{}\n", positions.len());
+        let flags: Vec<&str> = self.pbc.iter().map(|&p| if p { "pp" } else { "ff" }).collect();
+        let flags = flags.join(" ");
+        let placed: Vec<DVec3> = match lattice {
+            Some(lattice) => {
+                let (rotated, bounds, tilt) = lammps_cell(lattice);
+                match tilt {
+                    Some(t) => {
+                        let (xy, xz, yz) = (t.x, t.y, t.z);
+                        let low = 0f64.min(xy).min(xz).min(xy + xz);
+                        let high = 0f64.max(xy).max(xz).max(xy + xz);
+                        let _ = writeln!(text, "ITEM: BOX BOUNDS xy xz yz {flags}");
+                        let _ = writeln!(
+                            text,
+                            "{:.10} {:.10} {xy:.10}",
+                            bounds[0][0] + low,
+                            bounds[0][1] + high
+                        );
+                        let _ = writeln!(
+                            text,
+                            "{:.10} {:.10} {xz:.10}",
+                            bounds[1][0] + 0f64.min(yz),
+                            bounds[1][1] + 0f64.max(yz)
+                        );
+                        let _ =
+                            writeln!(text, "{:.10} {:.10} {yz:.10}", bounds[2][0], bounds[2][1]);
+                    }
+                    None => {
+                        let _ = writeln!(text, "ITEM: BOX BOUNDS {flags}");
+                        for [lo, hi] in bounds {
+                            let _ = writeln!(text, "{lo:.10} {hi:.10}");
+                        }
+                    }
+                }
+                positions.iter().map(|&p| rotated * lattice.to_fractional(p)).collect()
+            }
+            None => {
+                let low = positions.iter().fold(DVec3::splat(f64::INFINITY), |m, p| m.min(*p));
+                let high = positions.iter().fold(DVec3::splat(f64::NEG_INFINITY), |m, p| m.max(*p));
+                let (low, high) = if positions.is_empty() {
+                    (DVec3::ZERO, DVec3::ZERO)
+                } else {
+                    (low - 5.0, high + 5.0)
+                };
+                let _ = writeln!(text, "ITEM: BOX BOUNDS {flags}");
+                for axis in 0..3 {
+                    let _ = writeln!(text, "{:.10} {:.10}", low[axis], high[axis]);
+                }
+                positions.to_vec()
+            }
+        };
+        let names = if self.unwrapped { "xu yu zu" } else { "x y z" };
+        let _ = writeln!(text, "ITEM: ATOMS id type element {names}");
+        for (i, p) in placed.iter().enumerate() {
+            let _ = writeln!(
+                text,
+                "{} {} {} {:.8} {:.8} {:.8}",
+                i + 1,
+                self.types[i],
+                self.elements[i].symbol(),
+                p.x,
+                p.y,
+                p.z
+            );
+        }
+        self.out.write_all(text.as_bytes())?;
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<W, WriteError> {
+        self.out.flush()?;
+        Ok(self.out)
+    }
+}
+
 /// Writes a data file (atom style atomic, with bonds when the structure
 /// lists them). A crystal's cell is turned into LAMMPS's form, a along x
 /// and b in the xy plane; a molecule gets a box 5 Å around it.
@@ -879,50 +1024,36 @@ pub fn write_data(structure: &Structure) -> Result<String, WriteError> {
             kinds.push(element);
         }
     }
-    let (bounds, tilt, positions): ([[f64; 2]; 3], Option<DVec3>, Vec<DVec3>) = match structure
-        .lattice
-    {
-        Some(lattice) => {
-            let [a, b, c] = lattice.vectors();
-            let ax = a.length();
-            let unit = a / ax;
-            let bx = b.dot(unit);
-            let by = unit.cross(b).length();
-            let cx = c.dot(unit);
-            let cy = (b.dot(c) - bx * cx) / by;
-            let cz = (c.length_squared() - cx * cx - cy * cy).max(0.0).sqrt();
-            let rotated = DMat3::from_cols(
-                DVec3::new(ax, 0.0, 0.0),
-                DVec3::new(bx, by, 0.0),
-                DVec3::new(cx, cy, cz),
-            );
-            let positions = structure
-                .atoms
-                .positions()
-                .iter()
-                .map(|&p| rotated * lattice.to_fractional(p))
-                .collect();
-            let tilted = [bx, cx, cy].iter().any(|t| t.abs() > 1e-10);
-            ([[0.0, ax], [0.0, by], [0.0, cz]], tilted.then(|| DVec3::new(bx, cx, cy)), positions)
-        }
-        None => {
-            let positions = structure.atoms.positions().to_vec();
-            let low = positions.iter().fold(DVec3::splat(f64::INFINITY), |m, p| m.min(*p));
-            let high = positions.iter().fold(DVec3::splat(f64::NEG_INFINITY), |m, p| m.max(*p));
-            let (low, high) =
-                if positions.is_empty() { (DVec3::ZERO, DVec3::ZERO) } else { (low, high) };
-            let pad = 5.0;
-            (
-                [
-                    [low.x - pad, high.x + pad],
-                    [low.y - pad, high.y + pad],
-                    [low.z - pad, high.z + pad],
-                ],
-                None,
-                positions,
-            )
-        }
-    };
+    let (bounds, tilt, positions): ([[f64; 2]; 3], Option<DVec3>, Vec<DVec3>) =
+        match structure.lattice {
+            Some(lattice) => {
+                let (rotated, bounds, tilt) = lammps_cell(&lattice);
+                let positions = structure
+                    .atoms
+                    .positions()
+                    .iter()
+                    .map(|&p| rotated * lattice.to_fractional(p))
+                    .collect();
+                (bounds, tilt, positions)
+            }
+            None => {
+                let positions = structure.atoms.positions().to_vec();
+                let low = positions.iter().fold(DVec3::splat(f64::INFINITY), |m, p| m.min(*p));
+                let high = positions.iter().fold(DVec3::splat(f64::NEG_INFINITY), |m, p| m.max(*p));
+                let (low, high) =
+                    if positions.is_empty() { (DVec3::ZERO, DVec3::ZERO) } else { (low, high) };
+                let pad = 5.0;
+                (
+                    [
+                        [low.x - pad, high.x + pad],
+                        [low.y - pad, high.y + pad],
+                        [low.z - pad, high.z + pad],
+                    ],
+                    None,
+                    positions,
+                )
+            }
+        };
     let mut out = String::new();
     let title = crate::text::one_line(&structure.title);
     let _ = writeln!(

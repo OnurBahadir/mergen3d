@@ -143,6 +143,17 @@ impl Image {
         pixels.resize(count, [f16::ZERO; 4]);
         Ok(Self { width, height, pixels })
     }
+
+    /// The image as 8-bit sRGB rows of RGB, over its background.
+    pub fn rgb8(&self) -> Vec<u8> {
+        self.pixels
+            .par_iter()
+            .flat_map_iter(|&pixel| {
+                let [r, g, b, _] = straight_srgb(pixel);
+                [r, g, b].map(|c| (c * 255.0).round() as u8)
+            })
+            .collect()
+    }
 }
 
 /// One tile of the image, margins excluded.
@@ -211,6 +222,33 @@ impl ExportJob {
         settings: RenderSettings,
         screen_height: u32,
     ) -> Result<Self> {
+        Self::with_margins(path, options, camera, settings, screen_height, true)
+    }
+
+    /// A frame of a video: as an image, but one tile needs no wide margin
+    /// for ambient occlusion to match its neighbours, so less is drawn.
+    pub fn video_frame(
+        options: ExportOptions,
+        camera: &OrbitCamera,
+        settings: RenderSettings,
+        screen_height: u32,
+        target: Option<ViewportTarget>,
+    ) -> Result<Self> {
+        let single = tiles(options.width, options.height).len() == 1;
+        let mut job =
+            Self::with_margins(PathBuf::new(), options, camera, settings, screen_height, !single)?;
+        job.target = target;
+        Ok(job)
+    }
+
+    fn with_margins(
+        path: PathBuf,
+        options: ExportOptions,
+        camera: &OrbitCamera,
+        settings: RenderSettings,
+        screen_height: u32,
+        wide: bool,
+    ) -> Result<Self> {
         let ExportOptions { width, height, .. } = options;
         ensure!(
             (1..=MAX_SIDE).contains(&width) && (1..=MAX_SIDE).contains(&height),
@@ -218,7 +256,7 @@ impl ExportJob {
         );
         let pixel_scale = height as f32 / screen_height.max(1) as f32;
         let small = (SMALL_MARGIN * pixel_scale.max(1.0)).ceil() as u32 + 2;
-        let margin = if settings.ambient_occlusion > 0.0 {
+        let margin = if settings.ambient_occlusion > 0.0 && wide {
             (height / 4 + small).min(MAX_MARGIN)
         } else {
             small.min(MAX_MARGIN)
@@ -344,6 +382,11 @@ impl ExportJob {
     /// The finished image.
     pub fn into_image(self) -> Image {
         self.image
+    }
+
+    /// The finished image, and the render target for the next frame.
+    pub fn into_parts(self) -> (Image, Option<ViewportTarget>) {
+        (self.image, self.target)
     }
 }
 

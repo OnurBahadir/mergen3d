@@ -1,6 +1,7 @@
 //! MERGEN3D: Molecular & Electronic Rendering Graphics Engine.
 
 mod analysis;
+mod animation;
 mod app;
 mod arithmetic;
 mod bench;
@@ -28,6 +29,7 @@ mod slices;
 mod symmetry;
 mod ui;
 mod vectors;
+mod video;
 mod volume_render;
 
 use std::process::ExitCode;
@@ -48,6 +50,7 @@ fn main() -> ExitCode {
     let logs = logging::init();
     tracing::info!("MERGEN3D {}", env!("CARGO_PKG_VERSION"));
     let result = match args.offscreen {
+        _ if args.video.save_trajectory.is_some() => playback::save_from_args(&args),
         Some(size) => bench::run_offscreen(&args, size),
         None => app::run(args, logs),
     };
