@@ -185,7 +185,8 @@ fn part(tab: Tab) -> Part {
         | Tab::Log
         | Tab::Map
         | Tab::Diffraction
-        | Tab::Analysis => Part::Bottom,
+        | Tab::Analysis
+        | Tab::Modes => Part::Bottom,
     }
 }
 
@@ -239,7 +240,7 @@ mod tests {
     use super::*;
     use crate::ui::default_dock;
 
-    const BOTTOM: [Tab; 8] = [
+    const BOTTOM: [Tab; 9] = [
         Tab::Output,
         Tab::Atoms,
         Tab::Summary,
@@ -247,6 +248,7 @@ mod tests {
         Tab::Map,
         Tab::Diffraction,
         Tab::Analysis,
+        Tab::Modes,
         Tab::Log,
     ];
 

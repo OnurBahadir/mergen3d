@@ -11,6 +11,7 @@ mod diffraction;
 mod edit;
 mod icons;
 mod map;
+mod modes;
 mod panels;
 mod saved;
 mod surfaces;
@@ -89,6 +90,7 @@ pub enum Tab {
     Map,
     Diffraction,
     Analysis,
+    Modes,
 }
 
 /// Mouse tools of the left strip, as in VESTA.
@@ -450,6 +452,15 @@ pub enum Action {
     ShowAnalysis(crate::analysis::View),
     /// Ask for a file name, then write a table or plot of the Analysis panel.
     ExportAnalysis(AnalysisExport),
+    /// Show this vibrational mode of the tab's phonopy file, moving.
+    ShowMode(crate::modes::ModeKey),
+    /// Show the tab's primitive cell again, at rest.
+    CloseMode,
+    /// The MODES tab's amplitude, phase, frames or supercell changed:
+    /// the mode shown is made again.
+    ModeSettingsChanged,
+    /// The mode's arrows were shown or hidden.
+    ModeArrowsChanged,
     /// Ask for a file of face families and surface energies.
     OpenSurfaceEnergies,
     /// Ask for a file whose volumetric data becomes the next operand of
@@ -763,6 +774,7 @@ document_view! {
     volume_histogram: Vec<f32>,
     camera_track: crate::animation::CameraTrack,
     camera_clock: Option<crate::animation::CameraClock>,
+    modes: Option<crate::modes::ModesPanel>,
 }
 
 impl DocumentView {
@@ -884,6 +896,8 @@ pub struct UiState {
     pub diffraction: crate::diffraction::Diffraction,
     /// The Analysis panel: sites, radial distributions, Wulff shape.
     pub analysis: crate::analysis::AnalysisTab,
+    /// The vibrational modes of a tab opened from a phonopy file.
+    pub modes: Option<crate::modes::ModesPanel>,
     /// The phases drawn over the first structure, if any, as edited in
     /// the Objects panel and the Phase window.
     pub phases: Vec<PhaseRow>,
@@ -1040,6 +1054,7 @@ impl UiState {
             map: map::MapState::default(),
             diffraction: crate::diffraction::Diffraction::default(),
             analysis: crate::analysis::AnalysisTab::default(),
+            modes: None,
             phase_draft: None,
             labels: LabelMode::Off,
             label_note: None,
@@ -1159,10 +1174,15 @@ impl UiState {
         self.manual_vectors.clear();
         self.measurements.clear();
         self.picks.clear();
-        // Magnetic moments show on opening; other vectors wait to be asked.
+        // Magnetic moments and a mode's displacements show on opening;
+        // other vectors wait to be asked.
         self.vectors = match self.built.vector_columns.first() {
             Some(first) => VectorStyle {
-                show: first.name == mergen3d_io::columns::MAGNETIC_MOMENT,
+                show: [
+                    mergen3d_io::columns::MAGNETIC_MOMENT,
+                    mergen3d_io::columns::MODE_DISPLACEMENT,
+                ]
+                .contains(&first.name.as_str()),
                 ..VectorStyle::for_source(&first.name, first.longest)
             },
             None => VectorStyle::default(),
@@ -1478,7 +1498,7 @@ fn vector_sources(scene: &Scene) -> Vec<VectorSource> {
 }
 
 /// The panel `--tab` names: output, atoms, summary, symmetry, log, map,
-/// diffraction or analysis.
+/// diffraction, analysis or modes.
 pub fn tab_named(name: &str) -> Option<Tab> {
     match name {
         "output" => Some(Tab::Output),
@@ -1489,6 +1509,7 @@ pub fn tab_named(name: &str) -> Option<Tab> {
         "map" => Some(Tab::Map),
         "diffraction" => Some(Tab::Diffraction),
         "analysis" => Some(Tab::Analysis),
+        "modes" => Some(Tab::Modes),
         _ => None,
     }
 }
@@ -1505,6 +1526,7 @@ pub fn default_dock() -> DockState<Tab> {
         Tab::Map,
         Tab::Diffraction,
         Tab::Analysis,
+        Tab::Modes,
         Tab::Log,
     ];
     let [top, _output] = tree.split_below(NodeIndex::root(), 0.72, bottom);
@@ -1705,6 +1727,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Map => "2D MAP",
             Tab::Diffraction => "DIFFRACTION",
             Tab::Analysis => "ANALYSIS",
+            Tab::Modes => "MODES",
         };
         // No color: the dock tints active and inactive titles.
         RichText::new(title).font(theme::mono(10.5)).extra_letter_spacing(1.2).into()
@@ -1722,6 +1745,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Map => map::show(ui, self.state),
             Tab::Diffraction => diffraction::show(ui, self.state),
             Tab::Analysis => analysis::show(ui, self.state),
+            Tab::Modes => modes::show(ui, self.state),
         }
     }
 
@@ -1750,7 +1774,8 @@ impl egui_dock::TabViewer for Viewer<'_> {
             | Tab::Log
             | Tab::Map
             | Tab::Diffraction
-            | Tab::Analysis => [false, false],
+            | Tab::Analysis
+            | Tab::Modes => [false, false],
         }
     }
 }

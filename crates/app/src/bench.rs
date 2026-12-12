@@ -121,7 +121,7 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
             let options = mergen3d_io::ReadOptions { lammps_types: args.lammps_types.clone() };
             let frames = args.benchmark_frames.map(|n| n as usize);
             let (scene, playing, opened) =
-                crate::playback::open_headless(path, &args.playback, &options, frames)?;
+                crate::playback::open_headless(path, &args.playback, &args.mode, &options, frames)?;
             measured = playing;
             trajectory = opened;
             scene
@@ -394,10 +394,15 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         let labels = labels.iter().map(|(p, text)| (*p, text.as_str()));
         renderer.set_point_labels(&ctx.device, &ctx.queue, labels);
     }
-    // As in the window, magnetic moments show unless other vectors are asked for.
-    let moments = mergen3d_io::columns::MAGNETIC_MOMENT;
-    let shown_moments = scene.structure.column(moments).map(|_| (moments.to_owned(), None));
-    if let Some((source, scale)) = &args.vectors.clone().or(shown_moments) {
+    // As in the window, magnetic moments and a mode's displacements show
+    // unless other vectors are asked for.
+    let shown_by_default =
+        [mergen3d_io::columns::MAGNETIC_MOMENT, mergen3d_io::columns::MODE_DISPLACEMENT]
+            .into_iter()
+            .find(|name| scene.structure.column(name).is_some())
+            .map(|name| (name.to_owned(), None));
+    let mut arrows = None;
+    if let Some((source, scale)) = &args.vectors.clone().or(shown_by_default) {
         let none = std::collections::BTreeMap::new();
         match vectors::vectors(&scene.structure, source, &none) {
             Some(found) => {
@@ -409,6 +414,7 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
                 let mesh = vectors::build_arrows(&scene.display, &found, &style, |_| false);
                 tracing::info!("{} arrows", group_thousands(mesh.arrows.len()));
                 renderer.set_arrows(&ctx.device, &ctx.queue, &mesh.arrows);
+                arrows = Some(style);
             }
             None => tracing::warn!("--vectors: no per-atom vectors named {source:?}"),
         }
@@ -525,7 +531,13 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         if trajectory.is_some() && (!args.edits.is_empty() || !args.phases.is_empty()) {
             anyhow::bail!("--video of a trajectory draws its frames: give no edits or phases");
         }
-        let look = Look { palette: &palette, background, style: args.style, planes: &args.planes };
+        let look = Look {
+            palette: &palette,
+            background,
+            style: args.style,
+            planes: &args.planes,
+            arrows: arrows.as_ref(),
+        };
         let input = VideoInput { trajectory, camera: initial, screen_height: height };
         render_video(&ctx, &mut renderer, &mut scene, input, &look, args, path, &settings)?;
     }
@@ -538,6 +550,8 @@ struct Look<'a> {
     background: [u8; 3],
     style: AtomStyle,
     planes: &'a [([i32; 3], f64)],
+    /// Arrows drawn, which follow the atoms.
+    arrows: Option<&'a VectorStyle>,
 }
 
 impl Look<'_> {
@@ -553,6 +567,16 @@ impl Look<'_> {
         renderer.set_scene(&ctx.device, &ctx.queue, &gpu.geometry());
         self.upload_triangles(scene, ctx, renderer);
         gpu.spheres
+    }
+
+    /// The arrows at the atoms' places now.
+    fn upload_arrows(&self, scene: &Scene, ctx: &GpuContext, renderer: &mut Renderer) {
+        let Some(style) = self.arrows else { return };
+        let none = std::collections::BTreeMap::new();
+        if let Some(found) = vectors::vectors(&scene.structure, &style.source, &none) {
+            let mesh = vectors::build_arrows(&scene.display, &found, style, |_| false);
+            renderer.set_arrows(&ctx.device, &ctx.queue, &mesh.arrows);
+        }
     }
 
     /// Polyhedra (in the polyhedral style) and lattice planes.
@@ -613,6 +637,12 @@ fn render_video(
         Some(t) => (settings.places(t.frame_count(), between), t.frame_count()),
         None => ((0..args.video.length).map(FrameKey::frame).collect(), args.video.length),
     };
+    // A vibrational mode's frames are one period.
+    let mode_period = input
+        .trajectory
+        .as_ref()
+        .filter(|t| t.format == mergen3d_io::TrajectoryFormat::Mode)
+        .map(|t| t.frame_count());
     let mut frames = input.trajectory.map(|t| {
         let recipe = Recipe::new(&args.playback.settings, &scene.bond_settings, scene.options);
         HeadlessFrames::new(t, recipe)
@@ -651,8 +681,12 @@ fn render_video(
                     }
                 }
             }
+            look.upload_arrows(scene, ctx, renderer);
             if settings.time_label {
                 let mut parts = vec![format!("frame {}", place_text(at))];
+                if let Some(period) = mode_period {
+                    parts.push(format!("phase {:.0}°", 360.0 * at / period as f64));
+                }
                 let dt = args.playback.settings.dt_fs;
                 if dt > 0.0 {
                     let base = prepared.step.map_or(key.frame as f64, |s| s as f64);

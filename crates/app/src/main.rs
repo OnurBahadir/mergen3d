@@ -14,6 +14,7 @@ mod integrals;
 mod isosurfaces;
 mod logging;
 mod measure;
+mod modes;
 mod palette;
 mod phases;
 mod picking;

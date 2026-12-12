@@ -243,8 +243,9 @@ pub struct Scene {
     phases: Option<PhaseLayout>,
     /// The structure was edited: it no longer matches its file.
     pub edited: bool,
-    /// A frame of the trajectory at `path`, not that file's first
-    /// structure: projects keep it as a record.
+    /// A frame of the trajectory at `path`, or the cell of a phonopy file
+    /// of modes, not a structure read from that file: projects keep it as
+    /// a record.
     pub from_trajectory: bool,
 }
 
@@ -715,6 +716,21 @@ impl Scene {
             warnings,
             (format.short_name(), format.name()),
             trajectory.compression,
+            None,
+        );
+        scene.from_trajectory = true;
+        scene
+    }
+
+    /// The scene of a phonopy file's primitive cell.
+    pub fn from_phonons(phonons: &mergen3d_io::Phonons) -> Self {
+        let kind = phonons.kind;
+        let mut scene = Self::from_file(
+            &phonons.path,
+            phonons.structure(),
+            phonons.warnings.clone(),
+            (kind.short_name(), kind.name()),
+            phonons.compression,
             None,
         );
         scene.from_trajectory = true;

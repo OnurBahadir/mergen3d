@@ -59,6 +59,8 @@ pub struct Timeline {
     pub camera_only: bool,
     /// A camera animation's frames, as the strip edits them.
     pub length: usize,
+    /// A vibrational mode's phase angle at the place shown, in degrees.
+    pub phase: Option<f64>,
 }
 
 impl Timeline {
@@ -433,6 +435,9 @@ fn time_text(timeline: &Timeline) -> String {
         return format!("{seconds:.2} s");
     }
     let mut parts = Vec::new();
+    if let Some(phase) = timeline.phase {
+        parts.push(format!("phase {phase:.0}°"));
+    }
     if let Some(fs) = timeline.time_fs {
         parts.push(fs_text(fs));
     }

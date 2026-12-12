@@ -19,6 +19,9 @@ pub const MANUAL: &str = "manual";
 /// centered on their atom are longer, so both ends clear the ball.
 const AUTO_LENGTH: f64 = 1.5;
 const AUTO_LENGTH_CENTERED: f64 = 3.0;
+/// A mode's displacements start at the atom and are drawn longer, so the
+/// longest clears the ball by about an ångström.
+const AUTO_LENGTH_MODE: f64 = 2.5;
 /// Arrows shorter than this (Å) are left out.
 const SHORTEST: f64 = 1e-4;
 /// Default shaft radius in Å.
@@ -73,7 +76,7 @@ impl VectorStyle {
         Self {
             show: true,
             source: name.to_owned(),
-            scale: auto_scale(longest, anchor),
+            scale: auto_scale(name, longest, anchor),
             radius: ARROW_RADIUS,
             color: if moment { MOMENT_COLOR } else { ARROW_COLOR },
             anchor,
@@ -143,10 +146,11 @@ pub fn vector_columns(structure: &Structure) -> Vec<String> {
         .collect()
 }
 
-/// Scale that draws the longest vector 1.5 Å long, or 3 Å if arrows are
-/// centered on their atoms.
-pub fn auto_scale(longest: f64, anchor: Anchor) -> f64 {
+/// Scale that draws the longest vector of `source` 1.5 Å long (a mode's
+/// displacements 2.5 Å), or 3 Å if arrows are centered on their atoms.
+pub fn auto_scale(source: &str, longest: f64, anchor: Anchor) -> f64 {
     let length = match anchor {
+        Anchor::Tail if source == columns::MODE_DISPLACEMENT => AUTO_LENGTH_MODE,
         Anchor::Tail => AUTO_LENGTH,
         Anchor::Center => AUTO_LENGTH_CENTERED,
     };
@@ -158,6 +162,7 @@ pub fn source_name(source: &str) -> String {
     match source {
         columns::MAGNETIC_MOMENT => "Magnetic moments".to_owned(),
         columns::FORCES => "Forces".to_owned(),
+        columns::MODE_DISPLACEMENT => "Mode displacement".to_owned(),
         MANUAL => "Set by hand".to_owned(),
         other => other.to_owned(),
     }
@@ -168,6 +173,7 @@ pub fn unit(source: &str) -> &'static str {
     match source {
         columns::MAGNETIC_MOMENT => "μB",
         columns::FORCES => "eV/Å",
+        columns::MODE_DISPLACEMENT => "Å",
         _ => "",
     }
 }

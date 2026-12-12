@@ -13,6 +13,7 @@ pub mod element;
 pub mod formula;
 pub mod interface;
 pub mod lattice;
+pub mod modes;
 pub mod structure;
 pub mod surface;
 pub mod symop;

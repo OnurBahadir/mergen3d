@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::arithmetic::{self, DerivedField};
 use crate::isosurfaces::VolumeFile;
+use crate::modes::{ModeKey, ModeSettings};
 use crate::phases::{Phase, PhaseSettings, Placement};
 use crate::playback::PlaybackSettings;
 use crate::record;
@@ -32,8 +33,9 @@ const FORMAT: &str = "mergen3d-project";
 /// Version of `project.json` this build writes and reads in full: 2 adds
 /// isosurfaces and the file they are colored by; 3 slices, fields made by
 /// formulas (and their files) and volume rendering; 4 structures edited or
-/// built here, as exact records; 5 the trajectory a tab plays.
-pub const VERSION: u64 = 5;
+/// built here, as exact records; 5 the trajectory a tab plays; 6 the
+/// vibrational modes of a tab opened from a phonopy file.
+pub const VERSION: u64 = 6;
 const SETTINGS: &str = "project.json";
 
 /// Whether `path` names a project file.
@@ -132,6 +134,50 @@ pub struct ProjectTrajectory {
     pub settings: PlaybackSettings,
 }
 
+/// The modes of a tab opened from a phonopy file: where the file is (it
+/// is not copied into the project), the q-point listed, the mode shown and
+/// how, and its place in the period and playback. The cell shown is also
+/// kept as the first phase's record, shown if the file cannot be opened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectModes {
+    pub path: PathBuf,
+    pub selected_q: usize,
+    pub shown: Option<ModeKey>,
+    pub settings: ModeSettings,
+    pub frame: usize,
+    pub playback: Option<PlaybackSettings>,
+}
+
+impl ProjectModes {
+    fn to_json(&self) -> Value {
+        json!({
+            "path": self.path.display().to_string(),
+            "q": self.selected_q,
+            "shown": self.shown.map(|k| json!({ "q": k.q, "band": k.band })),
+            "settings": self.settings.to_json(),
+            "frame": self.frame,
+            "playback": self.playback.as_ref().map(PlaybackSettings::to_json),
+        })
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let index = |v: &Value| v.as_u64().map(|n| n as usize);
+        let shown = &value["shown"];
+        Some(Self {
+            path: PathBuf::from(value["path"].as_str()?),
+            selected_q: index(&value["q"]).unwrap_or(0),
+            shown: index(&shown["q"])
+                .zip(index(&shown["band"]))
+                .map(|(q, band)| ModeKey { q, band }),
+            settings: ModeSettings::from_json(&value["settings"]),
+            frame: index(&value["frame"]).unwrap_or(0),
+            playback: value["playback"]
+                .is_object()
+                .then(|| PlaybackSettings::from_json(&value["playback"])),
+        })
+    }
+}
+
 /// What a project holds: the phases of a tab, the first being the
 /// structure it opened, and its view settings (see
 /// [`crate::ui::UiState::project_view`]).
@@ -146,6 +192,7 @@ pub struct Project {
     pub operand_files: Vec<VolumeFile>,
     pub derived: Vec<DerivedField>,
     pub trajectory: Option<ProjectTrajectory>,
+    pub modes: Option<ProjectModes>,
 }
 
 /// A project as opened: its scenes built, with the saved boundaries and
@@ -167,6 +214,7 @@ pub struct OpenedRest {
     /// Fields to make again over the first scene's data, in order.
     pub derived: Vec<DerivedField>,
     pub trajectory: Option<ProjectTrajectory>,
+    pub modes: Option<ProjectModes>,
     /// What could not be read as saved.
     pub notes: Vec<String>,
 }
@@ -272,6 +320,7 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
             "frame": t.frame,
             "settings": t.settings.to_json(),
         })),
+        "modes": project.modes.as_ref().map(ProjectModes::to_json),
     });
     let text = serde_json::to_string_pretty(&settings).context("could not write the settings")?;
     let mut entries: Vec<(&str, &[u8])> = vec![(SETTINGS, text.as_bytes())];
@@ -484,6 +533,7 @@ pub fn open(path: &Path) -> Result<Opened> {
             operand_files,
             derived,
             trajectory,
+            modes: ProjectModes::from_json(&root["modes"]),
             notes,
         },
     })
@@ -705,6 +755,7 @@ mod tests {
             operand_files: Vec::new(),
             derived: Vec::new(),
             trajectory: None,
+            modes: None,
         };
         let saved = dir.join("both.mergen");
         assert!(write(&saved, &project).unwrap().is_empty());
@@ -736,6 +787,7 @@ mod tests {
             operand_files: Vec::new(),
             derived: Vec::new(),
             trajectory: None,
+            modes: None,
         };
         let dir = std::env::temp_dir().join(format!("mergen3d-project2-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -791,6 +843,7 @@ mod tests {
             operand_files: vec![operand],
             derived: vec![recipe.clone()],
             trajectory: None,
+            modes: None,
         };
         let path = dir.join("si.mergen");
         assert!(write(&path, &project).unwrap().is_empty());
@@ -827,6 +880,7 @@ mod tests {
             operand_files: Vec::new(),
             derived: Vec::new(),
             trajectory: None,
+            modes: None,
         };
         let notes = write(&path, &gone).unwrap();
         assert_eq!(notes.len(), 2, "{notes:?}");
@@ -904,6 +958,7 @@ mod tests {
             operand_files: Vec::new(),
             derived: Vec::new(),
             trajectory: None,
+            modes: None,
         };
         let path = dir.join("edited.mergen");
         assert!(write(&path, &project).unwrap().is_empty());
@@ -956,6 +1011,7 @@ mod tests {
             operand_files: Vec::new(),
             derived: Vec::new(),
             trajectory: None,
+            modes: None,
         };
         let notes = write(&path, &project).unwrap();
         assert_eq!(notes.len(), 1, "{notes:?}");

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use mergen3d_io::Trajectory;
+use mergen3d_io::{Trajectory, TrajectoryFormat};
 use mergen3d_render::{LineInstance, Picked};
 use rayon::prelude::*;
 
@@ -55,6 +55,11 @@ impl Running {
     /// Keeps the frame shown as a structure of its own; `why` is logged.
     pub(super) fn detach_trajectory(&mut self, why: &str) {
         let Some(playback) = &self.playback else { return };
+        if playback.trajectory.format == TrajectoryFormat::Mode
+            && let Some(modes) = &mut self.ui.modes
+        {
+            modes.shown = None;
+        }
         let message = format!(
             "Frame {} of {} is kept as a structure: {why}",
             playback.shown.frame + 1,
@@ -408,11 +413,18 @@ impl Running {
                 trails_capped: false,
                 camera_only: true,
                 length: clock.length,
+                phase: None,
             });
             return;
         };
         let note = playback.error.clone().or_else(|| playback.index_note());
         let capped = self.ui.timeline.as_ref().is_some_and(|t| t.trails_capped);
+        // A mode's frames are one period.
+        let phase = (playback.trajectory.format == TrajectoryFormat::Mode).then(|| {
+            let at = playback.shown.frame as f64
+                + f64::from(playback.shown.step) / f64::from(playback.settings.between + 1);
+            360.0 * at / playback.frame_count().max(1) as f64
+        });
         self.ui.timeline = Some(Timeline {
             frames: playback.frame_count(),
             indexing: playback.indexing(),
@@ -427,6 +439,7 @@ impl Running {
             trails_capped: capped,
             camera_only: false,
             length: playback.frame_count(),
+            phase,
         });
         let (frame, count) = (playback.shown.frame + 1, playback.frame_count());
         if playback.playing {

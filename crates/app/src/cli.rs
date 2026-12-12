@@ -258,6 +258,14 @@ OPTIONS:
     --unwrap              Atoms follow continuous paths out of the cell
     --keep-bonds          Keep the first frame's bonds and drawing; later frames only move
                           the atoms (fast, for solids) [default: bonds found every frame]
+    --mode <Q:BAND>       Show band BAND at q-point Q (both from 1, as the MODES panel
+                          numbers them) of a phonopy band.yaml, mesh.yaml or qpoints.yaml
+                          moving, one period looping in the supercell q needs
+    --mode-amplitude <Å>  Largest displacement of any atom [default: 0.5]
+    --mode-phase <DEG>    Phase of the mode's largest component [default: 0]
+    --mode-frames <N>     Frames of one period, 4 to 600 [default: 30]
+    --mode-supercell <AxBxC>
+                          Repeat the smallest supercell q fits this many times [default: 1x1x1]
     --trail <N>           Draw trails of the selected atoms over the last N frames
     --lammps-types <T=EL[,T=EL...]>
                           Elements of LAMMPS atom types, e.g. 1=Ti,2=O [default: the file's
@@ -375,6 +383,15 @@ pub struct Args {
     pub lammps_types: Vec<Element>,
     /// A video, and a trajectory saved, from the command line.
     pub video: VideoArgs,
+    /// The vibrational mode of a phonopy file shown at start.
+    pub mode: ModeArgs,
+}
+
+/// A vibrational mode picked on the command line, and how it is drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModeArgs {
+    pub key: Option<crate::modes::ModeKey>,
+    pub settings: crate::modes::ModeSettings,
 }
 
 /// A video rendered without a window, and a trajectory saved.
@@ -672,8 +689,8 @@ impl Args {
 }
 
 /// Panels `--tab` brings to the front.
-pub const TABS: [&str; 8] =
-    ["output", "atoms", "summary", "symmetry", "map", "diffraction", "analysis", "log"];
+pub const TABS: [&str; 9] =
+    ["output", "atoms", "summary", "symmetry", "map", "diffraction", "analysis", "modes", "log"];
 
 /// Names `--show` accepts.
 pub const WINDOWS: [&str; 21] = [
@@ -754,6 +771,7 @@ impl Default for Args {
             playback: PlaybackArgs::default(),
             lammps_types: Vec::new(),
             video: VideoArgs::default(),
+            mode: ModeArgs::default(),
         }
     }
 }
@@ -857,6 +875,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
     // Options that only mean something with --video, and --frames.
     let mut video_flag = false;
     let mut frames_given = false;
+    // Options that only mean something with --mode.
+    let mut mode_flag = false;
+    let mut fps_given = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
@@ -1490,6 +1511,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                     bail!("--fps must be between {} and {}", FPS_RANGE.start(), FPS_RANGE.end());
                 }
                 parsed.playback.settings.fps = fps;
+                fps_given = true;
             }
             "--repeat" => {
                 let text = value("--repeat")?;
@@ -1511,6 +1533,43 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 parsed.playback.settings.dt_fs = dt;
             }
             "--unwrap" => parsed.playback.settings.unwrap = true,
+            "--mode" => {
+                let text = value("--mode")?;
+                parsed.mode.key =
+                    Some(crate::modes::parse_mode(&text).map_err(anyhow::Error::msg)?);
+            }
+            "--mode-amplitude" => {
+                let amplitude: f64 = parse_number(&value("--mode-amplitude")?, "--mode-amplitude")?;
+                let range = crate::modes::AMPLITUDE_RANGE;
+                if !range.contains(&amplitude) {
+                    bail!("--mode-amplitude must be {} to {} Å", range.start(), range.end());
+                }
+                parsed.mode.settings.amplitude = amplitude;
+                mode_flag = true;
+            }
+            "--mode-phase" => {
+                let phase: f64 = parse_number(&value("--mode-phase")?, "--mode-phase")?;
+                if !phase.is_finite() {
+                    bail!("--mode-phase must be a number of degrees");
+                }
+                parsed.mode.settings.phase = phase;
+                mode_flag = true;
+            }
+            "--mode-frames" => {
+                let frames: u32 = parse_number(&value("--mode-frames")?, "--mode-frames")?;
+                let range = crate::modes::FRAMES_RANGE;
+                if !range.contains(&frames) {
+                    bail!("--mode-frames must be {} to {}", range.start(), range.end());
+                }
+                parsed.mode.settings.frames = frames;
+                mode_flag = true;
+            }
+            "--mode-supercell" => {
+                let text = value("--mode-supercell")?;
+                parsed.mode.settings.multiples = crate::modes::parse_multiples(&text)
+                    .map_err(|e| anyhow::anyhow!("--mode-supercell: {e}"))?;
+                mode_flag = true;
+            }
             "--keep-bonds" => parsed.playback.settings.keep_bonds = true,
             "--trail" => {
                 let length: u32 = parse_number(&value("--trail")?, "--trail")?;
@@ -1626,6 +1685,19 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
         if parsed.image_format.is_none() && ImageFormat::from_path(path).is_none() {
             bail!("--image: name the file .png, .tif or .exr, or give --image-format");
         }
+    }
+    if parsed.mode.key.is_some() {
+        if parsed.open.is_none() {
+            bail!("--mode needs a phonopy file: band.yaml, mesh.yaml or qpoints.yaml");
+        }
+        // A mode keeps the bonds of the cell at rest, and plays a period a
+        // second unless told otherwise.
+        parsed.playback.settings.keep_bonds = true;
+        if !fps_given {
+            parsed.playback.settings.fps = crate::modes::DEFAULT_FRAMES as f32;
+        }
+    } else if mode_flag {
+        bail!("the --mode-… options are used with --mode");
     }
     check_video(&parsed, video_flag, frames_given)?;
     Ok(Command::Run(parsed))
@@ -2241,6 +2313,43 @@ mod tests {
         assert_eq!(saving.video.saved(false).frames(35), [0, 10, 20, 30]);
         assert!(run(&["--save-trajectory", "out.extxyz"]).is_err());
         assert!(run(&["a.xyz", "--save-trajectory", "out.cif"]).is_err());
+    }
+
+    #[test]
+    fn mode_options_parse() {
+        let Command::Run(args) = run(&[
+            "band.yaml",
+            "--mode",
+            "3:4",
+            "--mode-amplitude",
+            "0.25",
+            "--mode-phase",
+            "-90",
+            "--mode-frames",
+            "48",
+            "--mode-supercell",
+            "2x1x3",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.mode.key, Some(crate::modes::ModeKey { q: 2, band: 3 }));
+        let s = &args.mode.settings;
+        assert_eq!((s.amplitude, s.phase, s.frames, s.multiples), (0.25, -90.0, 48, [2, 1, 3]));
+        // A mode keeps the bonds of its cell at rest and plays a period a second.
+        assert!(args.playback.settings.keep_bonds);
+        assert_eq!(args.playback.settings.fps, 30.0);
+        let Command::Run(args) = run(&["band.yaml", "--mode", "1:1", "--fps", "12"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(args.playback.settings.fps, 12.0);
+        assert!(run(&["--mode", "1:1"]).is_err());
+        assert!(run(&["band.yaml", "--mode", "0:1"]).is_err());
+        assert!(run(&["band.yaml", "--mode-amplitude", "0.2"]).is_err());
+        assert!(run(&["band.yaml", "--mode", "1:1", "--mode-amplitude", "9"]).is_err());
+        assert!(run(&["band.yaml", "--mode", "1:1", "--mode-frames", "2"]).is_err());
+        assert!(run(&["band.yaml", "--mode", "1:1", "--mode-supercell", "2x2"]).is_err());
     }
 
     #[test]

@@ -21,7 +21,9 @@ use anyhow::Context as _;
 use glam::{DMat3, DVec3, Vec3};
 use mergen3d_core::display::DisplayOptions;
 use mergen3d_core::{Element, Lattice, Structure};
-use mergen3d_io::{Frame, ReadError, ReadOptions, Trajectory, TrajectoryFormat};
+use mergen3d_io::{
+    Frame, PhononKind, Phonons, ReadError, ReadOptions, Trajectory, TrajectoryFormat,
+};
 use rayon::prelude::*;
 
 use crate::project;
@@ -33,13 +35,21 @@ pub enum Opened {
     Structures(Vec<Scene>),
     /// A trajectory, and the scene of its first frame.
     Trajectory(Box<Scene>, Arc<Trajectory>),
+    /// The vibrational modes of a phonopy file, and the scene of its
+    /// primitive cell.
+    Modes(Box<Scene>, Arc<Phonons>),
 }
 
-/// Opens a structure file, a trajectory, or a folder of NEB images. An XYZ
-/// file of several frames is a trajectory; of one, a structure with all its
-/// columns (forces, charges, …).
+/// Opens a structure file, a trajectory, a folder of NEB images, or a
+/// phonopy file of modes. An XYZ file of several frames is a trajectory; of
+/// one, a structure with all its columns (forces, charges, …).
 pub fn open_path(path: &Path, options: &ReadOptions) -> anyhow::Result<Opened> {
     let what = || format!("could not open {}", path.display());
+    if phonon_kind(path).is_some() {
+        let phonons = Phonons::open(path).with_context(what)?;
+        let scene = Scene::from_phonons(&phonons);
+        return Ok(Opened::Modes(Box::new(scene), Arc::new(phonons)));
+    }
     if let Some(format) = trajectory_format(path) {
         match Trajectory::open(path, options) {
             Ok(trajectory) if format != TrajectoryFormat::Xyz => {
@@ -71,6 +81,7 @@ pub fn open_path(path: &Path, options: &ReadOptions) -> anyhow::Result<Opened> {
 pub fn open_headless(
     path: &Path,
     args: &crate::cli::PlaybackArgs,
+    mode: &crate::cli::ModeArgs,
     options: &ReadOptions,
     frames: Option<usize>,
 ) -> anyhow::Result<(Scene, Duration, Option<Arc<Trajectory>>)> {
@@ -84,6 +95,11 @@ pub fn open_headless(
     let (scene, trajectory) = match opened {
         Opened::Structures(mut scenes) => return Ok((scenes.remove(0), Duration::ZERO, None)),
         Opened::Trajectory(scene, trajectory) => (*scene, trajectory),
+        Opened::Modes(scene, phonons) => match mode_given(&phonons, mode)? {
+            // The mode's supercell at rest; the frames move it.
+            Some(trajectory) => (Scene::from_trajectory(&trajectory), trajectory),
+            None => return Ok((*scene, Duration::ZERO, None)),
+        },
     };
     let mut measured = Duration::ZERO;
     let mut scene = scene;
@@ -144,6 +160,33 @@ pub fn open_headless(
         }
     }
     Ok((scene, measured, Some(trajectory)))
+}
+
+/// The mode `--mode` picks, as a trajectory of one period, if it picks one.
+fn mode_given(
+    phonons: &Phonons,
+    mode: &crate::cli::ModeArgs,
+) -> anyhow::Result<Option<Arc<Trajectory>>> {
+    let Some(key) = mode.key else { return Ok(None) };
+    anyhow::ensure!(
+        key.q < phonons.qpoints.len(),
+        "--mode: the file has {} q-points, not {}",
+        phonons.qpoints.len(),
+        key.q + 1
+    );
+    anyhow::ensure!(
+        key.band < phonons.band_count(),
+        "--mode: the file has {} bands, not {}",
+        phonons.band_count(),
+        key.band + 1
+    );
+    let (trajectory, made) = crate::modes::mode_trajectory(phonons, key, &mode.settings)?;
+    let [a, b, c] = made.counts;
+    println!(
+        "  mode: {} in {a} × {b} × {c} cells",
+        crate::modes::mode_title(phonons, key, mode.settings.unit)
+    );
+    Ok(Some(trajectory))
 }
 
 /// Frames of a trajectory prepared one after another, as a run without a
@@ -210,7 +253,7 @@ impl TrajectoryOut {
             TrajectoryFormat::Xdatcar => Some(Self::Xdatcar),
             TrajectoryFormat::Xyz => Some(Self::ExtXyz),
             TrajectoryFormat::LammpsDump => Some(Self::LammpsDump),
-            TrajectoryFormat::Neb => None,
+            TrajectoryFormat::Neb | TrajectoryFormat::Mode => None,
         }
     }
 }
@@ -226,6 +269,9 @@ pub fn save_from_args(args: &crate::cli::Args) -> anyhow::Result<()> {
     let options = ReadOptions { lammps_types: args.lammps_types.clone() };
     let trajectory = match open_path(input, &options)? {
         Opened::Trajectory(_, trajectory) => trajectory,
+        Opened::Modes(_, phonons) => mode_given(&phonons, &args.mode)?.with_context(|| {
+            format!("{} holds modes: pick one with --mode Q:BAND", input.display())
+        })?,
         Opened::Structures(_) => anyhow::bail!("{} holds no trajectory", input.display()),
     };
     let started = Instant::now();
@@ -361,6 +407,22 @@ pub fn reopen(opened: &mut project::Opened, options: &ReadOptions) -> Option<Arc
     }
     opened.first = scene;
     Some(Arc::new(trajectory))
+}
+
+/// Whether `path` is a phonopy file of modes, by its name (`band.yaml`,
+/// `mesh.yaml`, `qpoints.yaml`) or, for other YAML files, its first lines.
+pub fn phonon_kind(path: &Path) -> Option<PhononKind> {
+    if let Some(kind) = PhononKind::from_path(path) {
+        return Some(kind);
+    }
+    let extension = path.extension()?.to_str()?;
+    if !(extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")) {
+        return None;
+    }
+    let mut head = vec![0; 8192];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).ok()?;
+    head.truncate(read);
+    PhononKind::sniff(&String::from_utf8_lossy(&head))
 }
 
 /// A trajectory's format from its name, or from its first lines.
@@ -882,31 +944,48 @@ impl Preparer {
             structure.pbc = [false; 3];
         }
         let kept = self.kept.as_ref().filter(|k| recipe.keep_bonds && k.generation == generation);
+        let translations = lattice.map_or([DVec3::ZERO; 3], |l| l.vectors());
+        let place = |positions: &[DVec3], atom: u32, image: [i16; 3]| {
+            let [x, y, z] = image.map(f64::from);
+            positions[atom as usize]
+                + x * translations[0]
+                + y * translations[1]
+                + z * translations[2]
+        };
         let drawing = match kept {
             Some(kept) => {
                 let positions = structure.atoms.positions();
-                let translations = lattice.map_or([DVec3::ZERO; 3], |l| l.vectors());
                 Drawing::Moved(
                     kept.spheres
                         .par_iter()
-                        .map(|&(atom, image)| {
-                            let [x, y, z] = image.map(f64::from);
-                            positions[atom as usize]
-                                + x * translations[0]
-                                + y * translations[1]
-                                + z * translations[2]
-                        })
+                        .map(|&(atom, image)| place(positions, atom, image))
                         .collect(),
                 )
             }
             None => {
-                let built =
-                    scene::build(&structure, None, recipe.bond_settings.clone(), recipe.options);
+                // A mode keeps the bonds of the cell at rest, whatever the
+                // frame drawn first.
+                let rest = (recipe.keep_bonds && self.trajectory.format == TrajectoryFormat::Mode)
+                    .then_some(&self.trajectory.first);
+                let mut built = scene::build(
+                    rest.unwrap_or(&structure),
+                    None,
+                    recipe.bond_settings.clone(),
+                    recipe.options,
+                );
+                if rest.is_some() {
+                    let positions = structure.atoms.positions();
+                    built
+                        .display
+                        .spheres
+                        .par_iter_mut()
+                        .for_each(|s| s.position = place(positions, s.atom, s.image));
+                }
                 if recipe.keep_bonds {
                     self.kept = Some(Kept {
                         generation,
                         spheres: built.display.spheres.iter().map(|s| (s.atom, s.image)).collect(),
-                        reference: structure.atoms.positions().to_vec(),
+                        reference: rest.unwrap_or(&structure).atoms.positions().to_vec(),
                     });
                 }
                 Drawing::Built(Box::new(built))
@@ -1701,6 +1780,7 @@ mod tests {
             operand_files: Vec::new(),
             derived: Vec::new(),
             trajectory: Some(saved.clone()),
+            modes: None,
         };
         let path = dir.path.join("run.mergen");
         assert!(project::write(&path, &project).unwrap().is_empty());

@@ -9,12 +9,14 @@ pub mod compress;
 pub mod lammps;
 pub mod mol;
 pub mod pdb;
+pub mod phonopy;
 pub mod poscar;
 mod text;
 pub mod trajectory;
 pub mod volume;
 pub mod xdatcar;
 pub mod xyz;
+mod yaml;
 pub mod zip;
 
 use std::fmt;
@@ -22,7 +24,8 @@ use std::path::Path;
 
 pub use compress::Compression;
 use mergen3d_core::{Element, Structure, StructureError, Volume};
-pub use trajectory::{Frame, Trajectory, TrajectoryFormat};
+pub use phonopy::{PhononKind, Phonons};
+pub use trajectory::{Frame, FrameSource, Trajectory, TrajectoryFormat};
 pub use volume::VaspKind;
 
 /// What reading may need beyond the file itself.
@@ -52,6 +55,9 @@ pub mod columns {
     pub const MAGNETIC_MOMENT: &str = "magnetic_moment";
     /// Force on the atom (extended XYZ), Cartesian, in eV/Å.
     pub const FORCES: &str = "forces";
+    /// How a vibrational mode displaces the atom at phase 0, Cartesian, in
+    /// Å.
+    pub const MODE_DISPLACEMENT: &str = "mode_displacement";
 }
 
 /// How VASP files are named when they have no extension: a file whose name

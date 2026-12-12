@@ -11,13 +11,16 @@
 //! Files are read with positional reads rather than memory mapping, which
 //! would need unsafe code; copying a frame's bytes costs little next to
 //! parsing them. Compressed files are decompressed into memory.
+//!
+//! A trajectory can also be made from frames computed on request
+//! ([`Trajectory::computed`]): a vibrational mode plays this way.
 
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use glam::DVec3;
@@ -50,9 +53,12 @@ pub enum TrajectoryFormat {
     Xyz,
     /// A folder of NEB images `00`, `01`, … each with a POSCAR or CONTCAR.
     Neb,
+    /// One period of a vibrational mode, computed frame by frame.
+    Mode,
 }
 
 impl TrajectoryFormat {
+    /// The formats read from files and folders.
     pub const ALL: [Self; 4] = [Self::Xdatcar, Self::LammpsDump, Self::Xyz, Self::Neb];
 
     pub fn name(self) -> &'static str {
@@ -61,6 +67,7 @@ impl TrajectoryFormat {
             Self::LammpsDump => "LAMMPS dump",
             Self::Xyz => "XYZ / extended XYZ",
             Self::Neb => "NEB images",
+            Self::Mode => "vibrational mode",
         }
     }
 
@@ -71,6 +78,7 @@ impl TrajectoryFormat {
             Self::LammpsDump => "DUMP",
             Self::Xyz => "XYZ",
             Self::Neb => "NEB",
+            Self::Mode => "MODE",
         }
     }
 
@@ -80,7 +88,7 @@ impl TrajectoryFormat {
             Self::Xdatcar => &["xdatcar"],
             Self::LammpsDump => &["lammpstrj", "lammpsdump", "dump"],
             Self::Xyz => &["xyz", "extxyz"],
-            Self::Neb => &[],
+            Self::Neb | Self::Mode => &[],
         }
     }
 
@@ -151,11 +159,18 @@ struct Index {
     stopped: Option<String>,
 }
 
+/// Frames made on request rather than read: [`Trajectory::computed`].
+pub trait FrameSource: Send + Sync + std::fmt::Debug {
+    /// Frame `i`, below the count the trajectory was made with.
+    fn frame(&self, i: usize) -> Frame;
+}
+
 #[derive(Debug)]
 pub(crate) enum Data {
     File { path: PathBuf, file: File, len: u64 },
     Memory(Vec<u8>),
     Frames(Vec<Frame>),
+    Computed(Arc<dyn FrameSource>),
 }
 
 #[derive(Debug)]
@@ -164,6 +179,7 @@ pub(crate) enum Layout {
     Lammps(lammps::DumpLayout),
     Xyz(XyzLayout),
     Neb,
+    Computed,
 }
 
 #[derive(Debug)]
@@ -224,6 +240,7 @@ impl Trajectory {
                 (Layout::Xyz(layout), first, span)
             }
             TrajectoryFormat::Neb => unreachable!("folders are handled above"),
+            TrajectoryFormat::Mode => unreachable!("modes are not read from trajectory files"),
         };
         first.validate()?;
         first.columns.retain(|c| STATIC_COLUMNS.contains(&c.name.as_str()));
@@ -302,6 +319,29 @@ impl Trajectory {
         })
     }
 
+    /// A trajectory of `frames` frames that `source` computes, of the
+    /// atoms of `first`; `path` is the file they come from.
+    pub fn computed(
+        format: TrajectoryFormat,
+        path: PathBuf,
+        first: Structure,
+        frames: usize,
+        source: Arc<dyn FrameSource>,
+        warnings: Vec<String>,
+    ) -> Self {
+        let spans = (0..frames as u64).map(|i| (i, i + 1)).collect();
+        Self {
+            format,
+            path,
+            first,
+            warnings,
+            compression: Compression::None,
+            data: Data::Computed(source),
+            layout: Layout::Computed,
+            index: RwLock::new(Index { spans, complete: true, stopped: None }),
+        }
+    }
+
     pub fn atom_count(&self) -> usize {
         self.first.atoms.len()
     }
@@ -325,8 +365,10 @@ impl Trajectory {
     /// with one frame is better opened as a structure, with all its
     /// columns.
     pub fn has_more_frames(&self) -> Result<bool, ReadError> {
-        if let Data::Frames(frames) = &self.data {
-            return Ok(frames.len() > 1);
+        match &self.data {
+            Data::Frames(frames) => return Ok(frames.len() > 1),
+            Data::Computed(_) => return Ok(self.frame_count() > 1),
+            _ => {}
         }
         let end = self.read_index().spans.first().map_or(0, |s| s.1);
         let len = self.data.len();
@@ -383,7 +425,7 @@ impl Trajectory {
                 Layout::Xdatcar(layout) => layout.scan(&mut lines),
                 Layout::Lammps(layout) => layout.scan(&mut lines),
                 Layout::Xyz(layout) => scan_xyz(&mut lines, Some(layout.atoms)),
-                Layout::Neb => Ok(None),
+                Layout::Neb | Layout::Computed => Ok(None),
             };
             match found {
                 Ok(Some(span)) => batch.push(span),
@@ -411,8 +453,11 @@ impl Trajectory {
 
     /// Reads and decodes frame `i` (from 0).
     pub fn frame(&self, i: usize) -> Result<Frame, ReadError> {
-        if let Data::Frames(frames) = &self.data {
-            return frames.get(i).cloned().ok_or_else(|| no_frame(i));
+        match &self.data {
+            Data::Frames(frames) => return frames.get(i).cloned().ok_or_else(|| no_frame(i)),
+            Data::Computed(source) if i < self.frame_count() => return Ok(source.frame(i)),
+            Data::Computed(_) => return Err(no_frame(i)),
+            _ => {}
         }
         let span = self.read_index().spans.get(i).copied().ok_or_else(|| no_frame(i))?;
         let bytes = self.data.read(span)?;
@@ -420,7 +465,7 @@ impl Trajectory {
             Layout::Xdatcar(layout) => layout.decode(&bytes),
             Layout::Lammps(layout) => layout.decode(&bytes),
             Layout::Xyz(layout) => decode_xyz(layout, &bytes),
-            Layout::Neb => unreachable!("NEB frames are held in memory"),
+            Layout::Neb | Layout::Computed => unreachable!("these frames are not read"),
         };
         let frame = decoded.map_err(|m| ReadError::parse(format!("frame {}: {m}", i + 1)))?;
         debug_assert_eq!(frame.positions.len(), self.atom_count());
@@ -448,6 +493,7 @@ impl Data {
             Self::File { len, .. } => *len,
             Self::Memory(bytes) => bytes.len() as u64,
             Self::Frames(frames) => frames.len() as u64,
+            Self::Computed(_) => 0,
         }
     }
 
@@ -471,7 +517,7 @@ impl Data {
                     io::Error::new(io::ErrorKind::UnexpectedEof, "past the end of the data")
                 })
             }
-            Self::Frames(_) => Ok(Cow::Borrowed(&[])),
+            Self::Frames(_) | Self::Computed(_) => Ok(Cow::Borrowed(&[])),
         }
     }
 
@@ -488,7 +534,7 @@ impl Data {
                 let from = usize::try_from(from).map_err(io::Error::other)?.min(bytes.len());
                 Box::new(&bytes[from..])
             }
-            Self::Frames(_) => Box::new(io::empty()),
+            Self::Frames(_) | Self::Computed(_) => Box::new(io::empty()),
         };
         Ok(LineReader::new(inner, from))
     }

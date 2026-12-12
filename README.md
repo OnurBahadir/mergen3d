@@ -6,9 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 7 (time series): trajectories and playback (7a) and video export with
-> camera keys (7b) are built; next come vibrational modes (7c). Latest release:
-> v0.2.** MERGEN3D
+> **Status: Phase 7 (time series) is built: trajectories and playback (7a), video export
+> with camera keys (7b) and vibrational modes (7c); next come DFT outputs (Phase 8). Latest
+> release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic or stylized lighting, at over 60 FPS with a
@@ -41,7 +41,9 @@ morphologies. Written in Rust on wgpu and egui.
 > 3D view, a million atoms included, with atoms followed out of the cell and trails behind
 > them; they save again as XDATCAR, extended XYZ or LAMMPS dumps. A trajectory, a turntable
 > or a camera moving smoothly between kept views exports as an AV1 MP4, a GIF or numbered
-> PNG images. Structures open in tabs, phases can be drawn over one another, a
+> PNG images. Vibrational modes from phonopy's band, mesh and q-point files move in the
+> supercell their wave vector needs, with arrows along the displacements, exactly as
+> phonopy's own modulations. Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K. Without a file
 > the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
 > [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
@@ -127,7 +129,10 @@ of trails behind the selected atoms) and `--lammps-types 1=Sr,2=Ti,3=O`. Phase 7
 `--video-codec h264` (through ffmpeg), `--video-size 1920x1080`, `--video-fps 30`,
 `--video-quality 70`, `--video-length 120` (frames without a trajectory),
 `--frames 10:500:5` (first, last, every n-th), `--turntable 360`, `--time-label` and
-`--save-trajectory out.extxyz`, which saves and exits without a window. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
+`--save-trajectory out.extxyz`, which saves and exits without a window. Phase 7c adds, for
+a phonopy file, `--mode 9:3` (q-point and band, from 1), `--mode-amplitude 0.5` (Å),
+`--mode-phase 90` (degrees), `--mode-frames 30` and `--mode-supercell 2x1x1`; the mode
+plays like a trajectory, so `--video` and `--save-trajectory` take it too. Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
 
@@ -150,6 +155,8 @@ mergen3d XDATCAR --offscreen 1280x720 --video run.mp4 --frames ::2 \
   --turntable 360 --time-label --dt 2                           # 100 frames, 4.2 MB
 mergen3d dump.lammpstrj --lammps-types 1=Sr,2=Ti,3=O --frames 5:50:5 \
   --save-trajectory part.lammpstrj                              # 10 frames
+mergen3d band.yaml --mode 9:3 --mode-amplitude 0.6 --offscreen 800x600 \
+  --video mode.mp4 --time-label                                 # NaCl at X, 2x1x2 cells
 ```
 
 On Windows, Smart App Control must be off; otherwise it blocks locally built programs.
@@ -178,8 +185,8 @@ Project** (`Ctrl+S`) saves the tab as a project (see [Projects](#projects)).
 Any of these may be compressed with gzip, xz, bzip2 or zstd (`quartz.cif.gz`); compression is
 recognized on reading and applied on writing when the name ends in `.gz`, `.xz`, `.bz2` or
 `.zst`. Files whose name says nothing are recognized by their content. Reader notes (skipped
-rows, assumed values) go to the Log panel. Trajectories open the same way; see
-[Trajectories](#trajectories).
+rows, assumed values) go to the Log panel. Trajectories and phonopy's mode files open the
+same way; see [Trajectories](#trajectories) and [Vibrational modes](#vibrational-modes).
 
 ### Display
 
@@ -643,10 +650,42 @@ the view come back afterwards.
 A 1280x720 AV1 frame of a small run takes about 0.2 s, a 1080p frame of 1,026,895 atoms
 0.78 s (see [Benchmarks](#benchmarks)).
 
+### Vibrational modes
+
+phonopy's `band.yaml`, `mesh.yaml` and `qpoints.yaml` (compressed too, and other YAML
+files phonopy wrote) open like structure files: the tab shows the primitive cell, and the
+**MODES** tab of the bottom panel lists the q-points (with the band path's Γ, X, … and
+distances, or the mesh's weights) and the bands of the one picked, in THz, cm⁻¹ or meV.
+Imaginary frequencies, which phonopy writes as negative, show as `1.503i`; degenerate
+bands are marked `×2`, `×3`. A `qpoints.yaml` has no structure of its own: it takes the
+cell of a `phonopy.yaml`, `phonopy_disp.yaml`, `band.yaml` or `mesh.yaml` of the same run
+beside it. Lengths in Bohr (QE, ABINIT and other calculators) become Å.
+
+- **A mode moving:** a click on a band shows it in the smallest diagonal supercell its q
+  repeats in (2×1×2 cells for X of an fcc cell; up to 100 cells along an axis), one
+  period looping on the playback strip, which reads the phase angle. Displacements
+  follow phonopy's MODULATION exactly (mass-weighted, the phase fixed on the largest
+  component), so the frame at phase 0 is phonopy's modulated supercell.
+- **Settings:** the largest displacement of any atom (Å), the phase, frames of a period,
+  the supercell taken more times along a, b or c, and arrows along each atom's
+  displacement (they move with the atoms and keep their length when the amplitude
+  changes). **REST CELL** shows the primitive cell again.
+- The mode plays like any trajectory: *Keep bonds* keeps the bonds of the cell at rest,
+  camera keys and **Export Video…** work, and **Save Trajectory As…** writes the period
+  with the displacement pattern as a column.
+- A file without eigenvectors lists its frequencies and says how to get the modes
+  (phonopy's `--eigvecs`, `EIGENVECTORS = .TRUE.`).
+- A project keeps the file's path, the mode shown, its settings and the place in the
+  period, and makes the mode again on opening.
+
+A 158.5 MB `mesh.yaml` (64,000 q-points of a 40×40×40 mesh, with eigenvectors) opens in
+0.19 s, and its last mode, in 40×40×40 cells of 128,000 atoms, shows in 0.25 s (see
+[Benchmarks](#benchmarks)).
+
 ### Panels and tabs
 
-Next to Output and Log, and the 2D Map, Diffraction and Analysis tabs described above, the
-bottom panel has three more tabs:
+Next to Output and Log, and the 2D Map, Diffraction, Analysis and Modes tabs described
+above, the bottom panel has three more tabs:
 
 - **Atoms:** every atom in one table: site, element, fractional and Cartesian coordinates,
   occupancy, Wyckoff letter, the axes an atom is fixed along (selective dynamics), and up
@@ -706,8 +745,8 @@ source file that is gone when saving is written as CIF (or XYZ without a cell) i
 as a CHGCAR, LOCPOT or ELFCAR (else XSF) when it held volumetric data. Opening a project opens a new tab named after it. Settings
 a project lacks or gets wrong keep their current value, with a note in the Log panel. A
 trajectory is not copied into the project: its path, the frame shown and the playback
-settings are kept, with the frame itself as a record. Camera keys, the turntable and a
-camera animation are kept too. Projects over 4 GiB are written as ZIP64.
+settings are kept, with the frame itself as a record; so is a phonopy file, with the mode
+shown and its settings. Camera keys, the turntable and a camera animation are kept too. Projects over 4 GiB are written as ZIP64.
 
 ### Exporting images
 
@@ -821,6 +860,19 @@ quality and then encoded:
 | 1,026,895 atoms, 1920x1080 AV1, *Keep bonds* | 24 | 779 ms (284 ms rendering) | 3.3 MB |
 | 1,026,895 atoms, 1920x1080 AV1, bonds found every frame | 24 | 897 ms (297 ms rendering) | — |
 
+Vibrational modes (Phase 7c), timed with `--offscreen` and `--mode` on a `mesh.yaml` that
+phonopy wrote for a NaCl model on a 40×40×40 mesh without symmetry (64,000 q-points, with
+eigenvectors, 158.5 MB):
+
+| Step | Time |
+|---|---|
+| Opening (header, every q-point's frequencies; the scene included) | 0.19 s |
+| The last q-point's mode in 40×40×40 cells (128,000 atoms): eigenvectors, displacements, bonds, upload | 0.25 s |
+| A frame of that mode with *Keep bonds* | 4.2 ms (185 frames/s prepared) |
+| An 800x600 AV1 frame of NaCl at X (8 atoms, arrows) | 85 ms |
+
+The displacements match phonopy's modulations to 7·10⁻¹⁰ Å.
+
 The target was 60 FPS with 1M atoms and about 2M bonds. Phase 0 drew plainly shaded spheres
 only (421 FPS at 1440p); these numbers include bonds, ambient occlusion, shadows, temporal
 anti-aliasing and tone mapping.
@@ -881,12 +933,14 @@ crates/
   core/      data model: elements and color schemes, lattice, sites and atoms, symmetry
              operations, bond search, display model (boundary, completion), structure
              edits and their undo history, cell changes and doping, slabs, interfaces
-             and adsorption sites, volumetric grids, formulas, sphere integrals
+             and adsorption sites, volumetric grids, formulas, sphere integrals,
+             vibrational modes in commensurate supercells
   symmetry/  space-group detection (moyo), operations from Hall/H-M symbols and numbers
   geometry/  geometry on atom positions: convex hulls and polyhedra, displacement tensors,
              lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),
              slice planes and frames, contour lines
-  io/        file formats, format detection, compression, ZIP archives (project files)
+  io/        file formats, format detection, compression, ZIP archives (project files),
+             trajectories, phonopy's YAML files of modes
   analysis/  diffraction: scattering tables, structure factors, powder X-ray and neutron
              patterns, peak shapes, electron diffraction, measured patterns; bond valence
              and oxidation states, radial distributions, Wulff shapes
@@ -898,7 +952,7 @@ crates/
              integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
-tools/             corpus download, spglib and pymatgen reference scripts (Python)
+tools/             corpus download, spglib, pymatgen and phonopy reference scripts (Python)
 ```
 
 ## Development
@@ -921,7 +975,8 @@ from (`*.cell`). pymatgen is needed only to regenerate them with
 `tools/diffraction_reference.py`; the test file's header shows how. In the same way,
 `crates/analysis/tests/bond_valence.rs` and `wulff.rs` compare bond-valence sums, oxidation
 states and Wulff shapes with pymatgen's (`tools/bond_valence_reference.py`,
-`tools/wulff_reference.py`).
+`tools/wulff_reference.py`), and `crates/io/tests/phonopy.rs` compares modulated
+supercells with phonopy's, from files phonopy wrote (`tools/phonopy_reference.py`).
 
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU
@@ -934,16 +989,14 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 7, time series:** trajectories and playback (7a) and video export with camera
-   keys (7b) are built; next come phonon and vibrational modes (7c).
-2. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
+1. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
    moments and frequencies from VASP (vasprun.xml, OUTCAR), Quantum ESPRESSO, CASTEP,
    FHI-aims, Gaussian and ORCA; a run opens at its last step and lists every step.
-3. **Phase 9, path tracing:** a progressive path tracer with denoising for paper and cover
+2. **Phase 9, path tracing:** a progressive path tracer with denoising for paper and cover
    images.
-4. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
+3. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
    Actions for every release.
-5. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
+4. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
 
 Bader charges, a symmetry panel with adjustable tolerances, molecular orbitals computed on
 the GPU, IR and Raman spectra and a molecule builder are optional and come only on request.

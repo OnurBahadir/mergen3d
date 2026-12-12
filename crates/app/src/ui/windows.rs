@@ -1463,9 +1463,9 @@ fn vector_window(ctx: &egui::Context, state: &mut UiState) {
                 ui.horizontal(|ui| {
                     let per = if unit.is_empty() { "unit" } else { unit };
                     ui.label(RichText::new(format!("Å per {per}")).color(TEXT_MUTED));
-                    let tip = "The longest vector 1.5 Å long, or 3 Å if centered";
+                    let tip = "The longest vector 1.5 Å long (a mode's 2.5 Å), or 3 Å if centered";
                     if ui.small_button("Auto").on_hover_text(tip).clicked() {
-                        style.scale = vectors::auto_scale(longest, style.anchor);
+                        style.scale = vectors::auto_scale(&style.source, longest, style.anchor);
                         changed = true;
                     }
                 });

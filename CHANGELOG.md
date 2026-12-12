@@ -3,6 +3,49 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 7c: vibrational modes
+
+The last of three parts of Phase 7 (time series).
+
+### phonopy files
+- phonopy's `band.yaml`, `mesh.yaml` and `qpoints.yaml` (also compressed, and other YAML
+  files phonopy wrote, by their content) open like structure files and show the primitive
+  cell. A `qpoints.yaml` takes its cell from a `phonopy.yaml`, `phonopy_disp.yaml`,
+  `band.yaml` or `mesh.yaml` of the same run beside it; lengths in Bohr become Å.
+- Frequencies are read at once, eigenvectors only for the q-point asked for, so a large
+  mesh opens quickly: 0.19 s for a 158.5 MB `mesh.yaml` of 64,000 q-points.
+
+### The MODES tab
+- A new tab of the bottom panel lists the q-points (labels and distances of the band path,
+  or the mesh's weights) and the bands of the one picked, in THz, cm⁻¹ or meV; imaginary
+  frequencies show as `1.503i`, degenerate sets as `×2`, `×3`. A file without
+  eigenvectors says how to get them.
+- A click on a band shows the mode moving: one period, looping on the playback strip (which
+  reads the phase angle), in the smallest diagonal supercell its q repeats in. The
+  displacements are phonopy's MODULATION (checked against phonopy to 7·10⁻¹⁰ Å).
+- The largest displacement (Å), the phase, the frames of a period and a larger supercell
+  are set in the tab; arrows show each atom's displacement and move with it. *Keep bonds*
+  keeps the bonds of the cell at rest. **REST CELL** shows the primitive cell again.
+- A mode plays like a trajectory: camera keys, Export Video and Save Trajectory As work.
+- Each tab keeps its modes; projects (format 6) keep the file's path, the mode shown, its
+  settings and its place in the period, and make the mode again on opening.
+
+### Command line
+- `--mode Q:BAND` (from 1), `--mode-amplitude`, `--mode-phase`, `--mode-frames`,
+  `--mode-supercell AxBxC`; with `--offscreen` and `--video` a mode becomes a video, with
+  `--save-trajectory` a file of its period. `--tab modes` brings the tab to the front.
+
+### Fixes
+- Projects keep the absolute path of a trajectory given on the command line by a relative
+  one, so they open from any folder.
+
+### Development
+- `crates/io/tests/phonopy.rs` compares modulated supercells, frequencies and q-point
+  lists with files phonopy 4.14 wrote for rock salt, wurtzite and an unstable CsCl model
+  (`tools/phonopy_reference.py`). YAML is read by a small parser of our own; no new
+  dependencies.
+- 566 tests (28 more than 7b).
+
 ## Unreleased — Phase 7b: video and camera keys
 
 The second of three parts of Phase 7 (time series).
