@@ -52,6 +52,14 @@ pub fn open_path(path: &Path, options: &ReadOptions) -> anyhow::Result<Opened> {
     }
     if let Some(format) = trajectory_format(path) {
         match Trajectory::open(path, options) {
+            // ASE writes single structures as .traj too: one frame is a
+            // structure, which projects keep as a record.
+            Ok(trajectory)
+                if format == TrajectoryFormat::Ase
+                    && !trajectory.has_more_frames().with_context(what)? =>
+            {
+                return Ok(Opened::Structures(vec![Scene::from_trajectory(&trajectory)]));
+            }
             Ok(trajectory) if format != TrajectoryFormat::Xyz => {
                 let scene = Scene::from_trajectory(&trajectory);
                 return Ok(Opened::Trajectory(Box::new(scene), Arc::new(trajectory)));
@@ -107,11 +115,12 @@ pub fn open_headless(
     trajectory.index(&AtomicBool::new(false))?;
     let count = trajectory.frame_count();
     let seconds = started.elapsed().as_secs_f64();
-    // A rate only means something for large files.
-    let rate = (trajectory.byte_len() >= 1 << 26)
+    // A rate only means something for large files that are read through;
+    // an ASE trajectory's table gives the frames' places.
+    let rate = (trajectory.byte_len() >= 1 << 26 && trajectory.format != TrajectoryFormat::Ase)
         .then(|| format!(" ({:.2} GB/s)", trajectory.byte_len() as f64 / seconds.max(1e-9) / 1e9));
     println!(
-        "  trajectory: {count} frames of {} atoms found in {:.0} ms{}{}",
+        "  trajectory: {count} frames of {} atoms found in {:.1} ms{}{}",
         group(trajectory.atom_count()),
         seconds * 1e3,
         rate.unwrap_or_default(),
@@ -217,16 +226,18 @@ pub enum TrajectoryOut {
     Xdatcar,
     ExtXyz,
     LammpsDump,
+    Ase,
 }
 
 impl TrajectoryOut {
-    pub const ALL: [Self; 3] = [Self::Xdatcar, Self::ExtXyz, Self::LammpsDump];
+    pub const ALL: [Self; 4] = [Self::Xdatcar, Self::ExtXyz, Self::LammpsDump, Self::Ase];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Xdatcar => "VASP XDATCAR",
             Self::ExtXyz => "Extended XYZ",
             Self::LammpsDump => "LAMMPS dump",
+            Self::Ase => "ASE trajectory",
         }
     }
 
@@ -236,6 +247,7 @@ impl TrajectoryOut {
             Self::Xdatcar => "XDATCAR".to_owned(),
             Self::ExtXyz => format!("{stem}.extxyz"),
             Self::LammpsDump => format!("{stem}.lammpstrj"),
+            Self::Ase => format!("{stem}.traj"),
         }
     }
 
@@ -244,6 +256,7 @@ impl TrajectoryOut {
             Self::Xdatcar => &["xdatcar"],
             Self::ExtXyz => &["extxyz", "xyz"],
             Self::LammpsDump => &["lammpstrj", "lammpsdump", "dump"],
+            Self::Ase => &["traj"],
         }
     }
 
@@ -253,6 +266,7 @@ impl TrajectoryOut {
             TrajectoryFormat::Xdatcar => Some(Self::Xdatcar),
             TrajectoryFormat::Xyz => Some(Self::ExtXyz),
             TrajectoryFormat::LammpsDump => Some(Self::LammpsDump),
+            TrajectoryFormat::Ase => Some(Self::Ase),
             TrajectoryFormat::Neb | TrajectoryFormat::Mode => None,
         }
     }
@@ -264,8 +278,8 @@ pub fn save_from_args(args: &crate::cli::Args) -> anyhow::Result<()> {
     let (Some(input), Some(output)) = (&args.open, &args.video.save_trajectory) else {
         return Ok(());
     };
-    let format =
-        TrajectoryOut::from_path(output).context("name the file XDATCAR, .extxyz or .lammpstrj")?;
+    let format = TrajectoryOut::from_path(output)
+        .context("name the file XDATCAR, .extxyz, .lammpstrj or .traj")?;
     let options = ReadOptions { lammps_types: args.lammps_types.clone() };
     let trajectory = match open_path(input, &options)? {
         Opened::Trajectory(_, trajectory) => trajectory,
@@ -299,6 +313,7 @@ pub fn save_trajectory(
     unwrap: bool,
     done: &std::sync::atomic::AtomicUsize,
 ) -> anyhow::Result<usize> {
+    use mergen3d_io::ase::TrajWriter;
     use mergen3d_io::lammps::DumpWriter;
     use mergen3d_io::xdatcar::XdatcarWriter;
     use std::io::{BufWriter, Write as _};
@@ -307,6 +322,7 @@ pub fn save_trajectory(
         Xdatcar(XdatcarWriter<BufWriter<std::fs::File>>),
         Xyz(BufWriter<std::fs::File>),
         Dump(DumpWriter<BufWriter<std::fs::File>>),
+        Ase(TrajWriter<BufWriter<std::fs::File>>),
     }
     anyhow::ensure!(!frames.is_empty(), "no frames to save");
     let first = &trajectory.first;
@@ -331,6 +347,10 @@ pub fn save_trajectory(
         TrajectoryOut::LammpsDump => {
             file.take().map(|f| Out::Dump(DumpWriter::new(first, unwrap, f)))
         }
+        TrajectoryOut::Ase => match file.take() {
+            Some(f) => Some(Out::Ase(TrajWriter::new(first, f)?)),
+            None => None,
+        },
     };
     for (n, &k) in frames.iter().enumerate() {
         let what = || format!("frame {}", k + 1);
@@ -341,7 +361,7 @@ pub fn save_trajectory(
             let file = file.take().context("the file is gone")?;
             out = Some(Out::Xdatcar(XdatcarWriter::new(first, variable, file)?));
         }
-        let ((positions, lattice), step) = preparer
+        let ((positions, lattice), Stamp { step, energy }) = preparer
             .placed(FrameKey::frame(k), &recipe, 0)
             .map_err(anyhow::Error::msg)
             .with_context(what)?;
@@ -349,14 +369,19 @@ pub fn save_trajectory(
             Out::Xdatcar(w) => w.frame(lattice.as_ref(), &positions)?,
             Out::Xyz(w) => {
                 let mut structure =
-                    trajectory.structure(&Frame { positions, lattice, step, images: None });
+                    trajectory.structure(&Frame { positions, lattice, step, images: None, energy });
+                // The first frame's info, but this frame's step and energy.
+                structure.info.retain(|(k, _)| k != "step" && !k.eq_ignore_ascii_case("energy"));
                 if let Some(step) = step {
-                    structure.info.retain(|(k, _)| k != "step");
                     structure.info.push(("step".to_owned(), step.to_string()));
+                }
+                if let Some(energy) = energy {
+                    structure.info.push(("energy".to_owned(), format!("{energy:?}")));
                 }
                 w.write_all(mergen3d_io::xyz::write(&[structure])?.as_bytes())?;
             }
             Out::Dump(w) => w.frame(step.unwrap_or(k as i64), lattice.as_ref(), &positions)?,
+            Out::Ase(w) => w.frame(lattice.as_ref(), &positions, energy)?,
         }
         done.store(n + 1, Ordering::Relaxed);
     }
@@ -364,6 +389,7 @@ pub fn save_trajectory(
         Some(Out::Xdatcar(w)) => drop(w.finish()?),
         Some(Out::Xyz(mut w)) => w.flush()?,
         Some(Out::Dump(w)) => drop(w.finish()?),
+        Some(Out::Ase(w)) => drop(w.finish()?),
         None => {}
     }
     Ok(frames.len())
@@ -515,6 +541,12 @@ pub struct PlaybackSettings {
 }
 
 impl PlaybackSettings {
+    /// Δt in fs for `trajectory`: the one set, else the file's time step
+    /// (ASE's molecular dynamics), else 0.
+    pub fn dt_for(&self, trajectory: &Trajectory) -> f64 {
+        if self.dt_fs > 0.0 { self.dt_fs } else { trajectory.time_step_fs.unwrap_or(0.0) }
+    }
+
     /// As projects keep them.
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
@@ -602,6 +634,15 @@ impl Recipe {
     }
 }
 
+/// What the file says of a frame besides where its atoms are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stamp {
+    /// The run's step.
+    pub step: Option<i64>,
+    /// The energy in eV.
+    pub energy: Option<f64>,
+}
+
 /// A frame made ready to show.
 #[derive(Debug)]
 pub struct Prepared {
@@ -609,8 +650,8 @@ pub struct Prepared {
     pub generation: u64,
     pub structure: Arc<Structure>,
     pub drawing: Drawing,
-    /// The run's step at the frame, if the file says.
-    pub step: Option<i64>,
+    /// The run's step and energy at the frame, if the file says.
+    pub stamp: Stamp,
     pub trails: Trails,
     /// Time the worker took, in ms.
     pub millis: f64,
@@ -870,7 +911,7 @@ impl Preparer {
         key: FrameKey,
         recipe: &Recipe,
         generation: u64,
-    ) -> Result<(Placed, Option<i64>), String> {
+    ) -> Result<(Placed, Stamp), String> {
         let pbc = self.trajectory.first.pbc;
         let a = self.frame(key.frame)?;
         let lattice_a = self.lattice_of(&a);
@@ -921,7 +962,7 @@ impl Preparer {
                 .zip(&kept.reference)
                 .for_each(|(p, r)| *p = *r + shortest(m, inverse, pbc, *p - *r));
         }
-        Ok(((positions, lattice), a.step))
+        Ok(((positions, lattice), Stamp { step: a.step, energy: a.energy }))
     }
 
     fn frame_count(&self) -> usize {
@@ -936,9 +977,9 @@ impl Preparer {
         trail: (&[u32], u32, u64),
     ) -> Result<Prepared, String> {
         let started = Instant::now();
-        let ((positions, lattice), step) = self.placed(key, recipe, generation)?;
+        let ((positions, lattice), stamp) = self.placed(key, recipe, generation)?;
         let mut structure =
-            self.trajectory.structure(&Frame { positions, lattice, step: None, images: None });
+            self.trajectory.structure(&Frame { positions, lattice, ..Frame::default() });
         if recipe.unwrap {
             // Atoms are drawn where they are, not folded into the cell.
             structure.pbc = [false; 3];
@@ -997,7 +1038,7 @@ impl Preparer {
             generation,
             structure: Arc::new(structure),
             drawing,
-            step,
+            stamp,
             trails,
             millis: started.elapsed().as_secs_f64() * 1e3,
         })
@@ -1218,8 +1259,8 @@ pub struct Playback {
     pub trajectory: Arc<Trajectory>,
     pub settings: PlaybackSettings,
     pub shown: FrameKey,
-    /// The run's step at the frame shown, if the file says.
-    pub shown_step: Option<i64>,
+    /// The run's step and energy at the frame shown, if the file says.
+    pub shown_stamp: Stamp,
     pub playing: bool,
     forward: bool,
     due: Option<Instant>,
@@ -1268,10 +1309,11 @@ impl Playback {
     /// them; frame 0 is shown.
     pub fn start(
         trajectory: Arc<Trajectory>,
-        settings: PlaybackSettings,
+        mut settings: PlaybackSettings,
         bonds: &BondSettings,
         options: DisplayOptions,
     ) -> std::io::Result<Self> {
+        settings.dt_fs = settings.dt_for(&trajectory);
         let cancel = Arc::new(AtomicBool::new(false));
         let index_error = Arc::new(Mutex::new(None));
         if !trajectory.is_indexed() {
@@ -1298,7 +1340,7 @@ impl Playback {
             trajectory,
             settings,
             shown: FrameKey::default(),
-            shown_step: None,
+            shown_stamp: Stamp::default(),
             playing: false,
             forward: true,
             due: None,
@@ -1349,7 +1391,7 @@ impl Playback {
     /// The time at the frame shown, in fs, when a time step is set.
     pub fn time_fs(&self) -> Option<f64> {
         (self.settings.dt_fs > 0.0).then(|| {
-            let base = self.shown_step.map_or(self.shown.frame as f64, |s| s as f64);
+            let base = self.shown_stamp.step.map_or(self.shown.frame as f64, |s| s as f64);
             base * self.settings.dt_fs
         })
     }
@@ -1621,7 +1663,7 @@ impl Playback {
             self.target = None;
         }
         self.shown = prepared.key;
-        self.shown_step = prepared.step;
+        self.shown_stamp = prepared.stamp;
         self.prepare_ms = if self.prepare_ms == 0.0 {
             prepared.millis
         } else {
@@ -1744,6 +1786,95 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.path);
             }
         }
+    }
+
+    #[test]
+    fn ase_trajectories_open_and_save() {
+        let (dir, xdatcar) = crossing(4);
+        let traj = dir.path.join("crossing.traj");
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let format = TrajectoryOut::from_path(&traj).unwrap();
+        assert_eq!(format, TrajectoryOut::Ase);
+        let saved = save_trajectory(xdatcar.clone(), &traj, format, &[0, 1, 2, 3], false, &done);
+        assert_eq!(saved.unwrap(), 4);
+        let Opened::Trajectory(scene, again) = open_path(&traj, &ReadOptions::default()).unwrap()
+        else {
+            panic!("a .traj of four frames is a trajectory");
+        };
+        assert_eq!(scene.info.name, "crossing.traj");
+        again.index(&AtomicBool::new(false)).unwrap();
+        assert_eq!(again.frame_count(), 4);
+        for k in 0..4 {
+            assert_eq!(again.frame(k).unwrap().positions, xdatcar.frame(k).unwrap().positions);
+        }
+        // One frame is a structure, kept by projects as a record.
+        let one = dir.path.join("one.traj");
+        save_trajectory(xdatcar, &one, TrajectoryOut::Ase, &[2], false, &done).unwrap();
+        let Opened::Structures(scenes) = open_path(&one, &ReadOptions::default()).unwrap() else {
+            panic!("a .traj of one frame is a structure");
+        };
+        assert_eq!(scenes.len(), 1);
+        assert!(scenes[0].from_trajectory);
+        assert_eq!(scenes[0].structure.atoms.positions()[0].x, 7.0);
+    }
+
+    #[test]
+    fn frame_energies_reach_the_strip_and_saved_files() {
+        let dir = tempdir::Dir::new("energies");
+        let path = dir.path.join("md.extxyz");
+        let frame = |e: f64, x: f64| {
+            format!(
+                "2\nLattice=\"6 0 0 0 6 0 0 0 6\" Properties=species:S:1:pos:R:3 energy={e} pbc=\"T T T\"\nAr {x} 1 1\nAr 3 3 3\n"
+            )
+        };
+        let text: String =
+            (0..3).map(|k| frame(-1.5 - 0.25 * f64::from(k), 1.0 + 0.1 * f64::from(k))).collect();
+        std::fs::write(&path, text).unwrap();
+        let Opened::Trajectory(_, trajectory) = open_path(&path, &ReadOptions::default()).unwrap()
+        else {
+            panic!("three frames are a trajectory");
+        };
+        trajectory.index(&AtomicBool::new(false)).unwrap();
+        let mut preparer = Preparer::new(trajectory.clone());
+        let r = recipe(false, 0, false);
+        let (_, stamp) = preparer.placed(FrameKey::frame(2), &r, 0).unwrap();
+        assert_eq!(stamp, Stamp { step: None, energy: Some(-2.0) });
+        // Each frame keeps its own energy (the first frame's info used to
+        // give every frame its energy).
+        let out = dir.path.join("again.extxyz");
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        save_trajectory(trajectory.clone(), &out, TrajectoryOut::ExtXyz, &[0, 1, 2], false, &done)
+            .unwrap();
+        let again = Trajectory::open(&out, &ReadOptions::default()).unwrap();
+        again.index(&AtomicBool::new(false)).unwrap();
+        let energies: Vec<Option<f64>> = (0..3).map(|k| again.frame(k).unwrap().energy).collect();
+        assert_eq!(energies, [Some(-1.5), Some(-1.75), Some(-2.0)]);
+        let traj = dir.path.join("again.traj");
+        save_trajectory(trajectory, &traj, TrajectoryOut::Ase, &[1, 2], false, &done).unwrap();
+        let again = Trajectory::open(&traj, &ReadOptions::default()).unwrap();
+        again.index(&AtomicBool::new(false)).unwrap();
+        let energies: Vec<Option<f64>> = (0..2).map(|k| again.frame(k).unwrap().energy).collect();
+        assert_eq!(energies, [Some(-1.75), Some(-2.0)]);
+    }
+
+    #[test]
+    fn the_files_time_step_is_taken_when_none_is_set() {
+        let (_dir, xdatcar) = crossing(3);
+        let mut trajectory = Arc::into_inner(xdatcar).unwrap();
+        let settings = PlaybackSettings::default();
+        assert_eq!(settings.dt_for(&trajectory), 0.0);
+        trajectory.time_step_fs = Some(2.0);
+        assert_eq!(settings.dt_for(&trajectory), 2.0);
+        let set = PlaybackSettings { dt_fs: 0.5, ..PlaybackSettings::default() };
+        assert_eq!(set.dt_for(&trajectory), 0.5);
+        let playback = Playback::start(
+            Arc::new(trajectory),
+            settings,
+            &BondSettings::default(),
+            DisplayOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(playback.settings.dt_fs, 2.0);
     }
 
     fn recipe(unwrap: bool, between: u32, keep_bonds: bool) -> Recipe {

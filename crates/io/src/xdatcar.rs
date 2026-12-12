@@ -194,7 +194,13 @@ impl Layout {
         if positions.len() != self.atoms {
             return Err(format!("{} positions, not {}", positions.len(), self.atoms));
         }
-        Ok(Frame { positions, lattice, step: configuration_number(config), images: None })
+        Ok(Frame {
+            positions,
+            lattice,
+            step: configuration_number(config),
+            images: None,
+            energy: None,
+        })
     }
 }
 

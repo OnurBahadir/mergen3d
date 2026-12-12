@@ -1,5 +1,6 @@
 //! Trajectories: many frames of one set of atoms, read from disk frame by
-//! frame (VASP XDATCAR, LAMMPS dumps, multi-frame XYZ, NEB image folders).
+//! frame (VASP XDATCAR, LAMMPS dumps, multi-frame XYZ, ASE trajectories,
+//! NEB image folders).
 //!
 //! [`Trajectory::open`] reads the header and the first frame.
 //! [`Trajectory::index`] then finds where every other frame lies, in one
@@ -28,7 +29,7 @@ use mergen3d_core::{Element, Lattice, Structure};
 use rayon::prelude::*;
 
 use crate::text::{real, symbol_or_number};
-use crate::{Compression, ReadError, ReadOptions, columns, lammps, xdatcar, xyz};
+use crate::{Compression, ReadError, ReadOptions, ase, columns, lammps, xdatcar, xyz};
 
 /// One frame: where the atoms are, and what changes with them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -44,6 +45,9 @@ pub struct Frame {
     /// image flags or unwrapped coordinates): `positions` plus these cells
     /// are the unwrapped positions.
     pub images: Option<Vec<[i32; 3]>>,
+    /// The energy in eV, when the file gives one with every frame (ASE
+    /// trajectories, extended XYZ `energy=`).
+    pub energy: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,6 +55,8 @@ pub enum TrajectoryFormat {
     Xdatcar,
     LammpsDump,
     Xyz,
+    /// ASE's binary trajectory (ULM, `.traj`).
+    Ase,
     /// A folder of NEB images `00`, `01`, … each with a POSCAR or CONTCAR.
     Neb,
     /// One period of a vibrational mode, computed frame by frame.
@@ -59,13 +65,14 @@ pub enum TrajectoryFormat {
 
 impl TrajectoryFormat {
     /// The formats read from files and folders.
-    pub const ALL: [Self; 4] = [Self::Xdatcar, Self::LammpsDump, Self::Xyz, Self::Neb];
+    pub const ALL: [Self; 5] = [Self::Xdatcar, Self::LammpsDump, Self::Xyz, Self::Ase, Self::Neb];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Xdatcar => "VASP XDATCAR",
             Self::LammpsDump => "LAMMPS dump",
             Self::Xyz => "XYZ / extended XYZ",
+            Self::Ase => "ASE trajectory",
             Self::Neb => "NEB images",
             Self::Mode => "vibrational mode",
         }
@@ -77,6 +84,7 @@ impl TrajectoryFormat {
             Self::Xdatcar => "XDATCAR",
             Self::LammpsDump => "DUMP",
             Self::Xyz => "XYZ",
+            Self::Ase => "TRAJ",
             Self::Neb => "NEB",
             Self::Mode => "MODE",
         }
@@ -88,6 +96,7 @@ impl TrajectoryFormat {
             Self::Xdatcar => &["xdatcar"],
             Self::LammpsDump => &["lammpstrj", "lammpsdump", "dump"],
             Self::Xyz => &["xyz", "extxyz"],
+            Self::Ase => &["traj"],
             Self::Neb | Self::Mode => &[],
         }
     }
@@ -106,7 +115,7 @@ impl TrajectoryFormat {
         let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
         // The extension first: `dump.xyz` is an XYZ file.
         let by_extension = extension.and_then(|extension| {
-            [Self::Xdatcar, Self::LammpsDump, Self::Xyz]
+            [Self::Xdatcar, Self::LammpsDump, Self::Xyz, Self::Ase]
                 .into_iter()
                 .find(|f| f.extensions().contains(&extension.as_str()))
         });
@@ -123,6 +132,9 @@ impl TrajectoryFormat {
 
     /// From the start of a file's text.
     pub fn sniff(head: &str) -> Option<Self> {
+        if ["- of Ulm", "AFFormat", "PickleTrajectory"].iter().any(|m| head.starts_with(m)) {
+            return Some(Self::Ase);
+        }
         let lines: Vec<&str> = head.lines().take(12).collect();
         let first = lines.iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
         if first.starts_with("ITEM: TIMESTEP") {
@@ -145,6 +157,9 @@ pub struct Trajectory {
     /// Things assumed or repaired while opening.
     pub warnings: Vec<String>,
     pub compression: Compression,
+    /// Femtoseconds per step of [`Frame::step`], when the file says (ASE's
+    /// molecular dynamics).
+    pub time_step_fs: Option<f64>,
     data: Data,
     layout: Layout,
     index: RwLock<Index>,
@@ -178,6 +193,7 @@ pub(crate) enum Layout {
     Xdatcar(xdatcar::Layout),
     Lammps(lammps::DumpLayout),
     Xyz(XyzLayout),
+    Ase(ase::Layout),
     Neb,
     Computed,
 }
@@ -226,6 +242,7 @@ impl Trajectory {
             .or_else(|| TrajectoryFormat::sniff(&String::from_utf8_lossy(&head)))
             .ok_or(ReadError::UnknownFormat)?;
         let mut warnings = Vec::new();
+        let mut time_step_fs = None;
         let (layout, mut first, span) = match format {
             TrajectoryFormat::Xdatcar => {
                 let (layout, first, span) = xdatcar::open(&data, &mut warnings)?;
@@ -239,6 +256,11 @@ impl Trajectory {
                 let (layout, first, span) = open_xyz(&data, &mut warnings)?;
                 (Layout::Xyz(layout), first, span)
             }
+            TrajectoryFormat::Ase => {
+                let (layout, first, span, time_step) = ase::open(&data, &mut warnings)?;
+                time_step_fs = time_step;
+                (Layout::Ase(layout), first, span)
+            }
             TrajectoryFormat::Neb => unreachable!("folders are handled above"),
             TrajectoryFormat::Mode => unreachable!("modes are not read from trajectory files"),
         };
@@ -251,6 +273,7 @@ impl Trajectory {
             first,
             warnings,
             compression,
+            time_step_fs,
             data,
             layout,
             index: RwLock::new(index),
@@ -302,6 +325,7 @@ impl Trajectory {
                 lattice: s.lattice,
                 step: name.parse().ok(),
                 images: None,
+                energy: None,
             })
             .collect();
         first.validate()?;
@@ -313,6 +337,7 @@ impl Trajectory {
             first,
             warnings,
             compression: Compression::None,
+            time_step_fs: None,
             data: Data::Frames(frames),
             layout: Layout::Neb,
             index: RwLock::new(Index { spans, complete: true, stopped: None }),
@@ -336,6 +361,7 @@ impl Trajectory {
             first,
             warnings,
             compression: Compression::None,
+            time_step_fs: None,
             data: Data::Computed(source),
             layout: Layout::Computed,
             index: RwLock::new(Index { spans, complete: true, stopped: None }),
@@ -369,6 +395,9 @@ impl Trajectory {
             Data::Frames(frames) => return Ok(frames.len() > 1),
             Data::Computed(_) => return Ok(self.frame_count() > 1),
             _ => {}
+        }
+        if let Layout::Ase(layout) = &self.layout {
+            return Ok(layout.frame_count() > 1);
         }
         let end = self.read_index().spans.first().map_or(0, |s| s.1);
         let len = self.data.len();
@@ -425,6 +454,7 @@ impl Trajectory {
                 Layout::Xdatcar(layout) => layout.scan(&mut lines),
                 Layout::Lammps(layout) => layout.scan(&mut lines),
                 Layout::Xyz(layout) => scan_xyz(&mut lines, Some(layout.atoms)),
+                Layout::Ase(layout) => layout.scan(&self.data, self.frame_count() + batch.len()),
                 Layout::Neb | Layout::Computed => Ok(None),
             };
             match found {
@@ -465,6 +495,7 @@ impl Trajectory {
             Layout::Xdatcar(layout) => layout.decode(&bytes),
             Layout::Lammps(layout) => layout.decode(&bytes),
             Layout::Xyz(layout) => decode_xyz(layout, &bytes),
+            Layout::Ase(layout) => layout.decode(&bytes, &self.data, i),
             Layout::Neb | Layout::Computed => unreachable!("these frames are not read"),
         };
         let frame = decoded.map_err(|m| ReadError::parse(format!("frame {}: {m}", i + 1)))?;
@@ -1021,6 +1052,7 @@ fn decode_xyz(layout: &XyzLayout, bytes: &[u8]) -> Result<Frame, String> {
         lattice: frame.lattice,
         step: None,
         images: None,
+        energy: frame.energy,
     })
 }
 

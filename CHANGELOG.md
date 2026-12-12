@@ -3,6 +3,40 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased — Phase 7d: ASE trajectories
+
+Asked for after Phase 9: ASE's `.traj` files did not open.
+
+### ASE trajectories
+- `.traj` files (the binary ULM files of `ase.io.Trajectory` and `ase.io.write`) open and
+  play like the other trajectories: positions, the cell (a zero cell is none) and pbc of
+  every frame. The file's table gives every frame's place at once; frames that repeat the
+  header must have the same atoms, else the trajectory ends before them, as in the other
+  formats. Older `AFFormat` files, big-endian arrays, float32 and int32 arrays, compressed
+  files (`.traj.gz` and the others) are read too; a file of one frame opens as a structure.
+- `FixAtoms` and `FixCartesian` become selective dynamics; other constraints are named in
+  the Log. Old pickle trajectories and other ULM files (such as GPAW's) are refused with the
+  reason.
+- Runs of ASE's molecular dynamics give the step of each frame and the time step: *Δt*
+  fills in by itself, so the strip reads fs or ps.
+- **Save Trajectory As** and `--save-trajectory run.traj` write ASE trajectories as ASE
+  lays them out: ASE reads them back and can append to them. Fixed atoms go in as
+  `FixAtoms`, or `FixCartesian` when fixed along some axes only.
+
+### Energies
+- The energy of each frame (ASE trajectories; extended XYZ `energy=`) is shown in the strip
+  after the time and the step (`E -705.926 eV`) and written into the video's corner with
+  *Time label*.
+- Fixed: saving a trajectory as extended XYZ gave every frame the first frame's energy; each
+  frame now keeps its own.
+
+### Checks and speed
+- A user's 300 K Langevin run (120 atoms, 701 frames, ASE 3.29) reads as ASE reads it, bit
+  for bit (positions, cells, energies); written again, ASE reads the same back, and appends
+  to it. `tools/ase_traj.py` makes the reference and does the comparisons.
+- 1,026,895 atoms, 24 frames (600 MB): opened in 56 ms, frames found in 0.3 ms, a frame
+  decoded in 13.5 ms (28 ms from an XDATCAR); 19 frames/s with *Keep bonds*.
+
 ## Unreleased — Phase 9b: pastel look and vector images
 
 The second part of Phase 9 (rendering for papers and covers).

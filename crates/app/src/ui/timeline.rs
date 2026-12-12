@@ -45,6 +45,8 @@ pub struct Timeline {
     pub shown: FrameKey,
     /// The run's step at the frame shown, if the file says.
     pub file_step: Option<i64>,
+    /// The energy of the frame shown in eV, if the file says.
+    pub energy: Option<f64>,
     pub time_fs: Option<f64>,
     pub playing: bool,
     pub settings: PlaybackSettings,
@@ -80,10 +82,12 @@ pub fn place_text(at: f64) -> String {
     }
 }
 
-/// The strip in `rect`.
 /// Width of the time and step readout: `12345.67 ps · step 12345678`.
 const TIME_WIDTH: f32 = 176.0;
+/// Room for `E -12345.678 eV`.
+const ENERGY_WIDTH: f32 = 112.0;
 
+/// The strip in `rect`.
 pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
     let Some(timeline) = state.timeline.as_mut() else { return };
     let track = &mut state.camera_track;
@@ -174,6 +178,18 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
             mono(11.0),
             TEXT_MUTED,
         );
+        // The frame's energy in a slot of its own, when the file gives it.
+        if let Some(energy) = timeline.energy {
+            let (slot, response) = ui.allocate_exact_size(vec2(ENERGY_WIDTH, 24.0), Sense::hover());
+            ui.painter_at(slot).text(
+                slot.left_center(),
+                Align2::LEFT_CENTER,
+                energy_text(energy),
+                mono(11.0),
+                TEXT_MUTED,
+            );
+            response.on_hover_text(format!("Energy of the frame shown: {energy} eV"));
+        }
         widgets::number_field(ui, &mut timeline.settings.fps, FPS_RANGE, 0.1, 1, 44.0)
             .on_hover_text("Frames (or steps between frames) shown per second");
         ui.label(caps("fps", 9.5, TEXT_MUTED));
@@ -329,8 +345,9 @@ fn trajectory_options(ui: &mut Ui, timeline: &mut Timeline) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Δt").color(TEXT));
         widgets::number_field(ui, &mut settings.dt_fs, 0.0..=1.0e6, 0.05, 3, 72.0).on_hover_text(
-            "Femtoseconds per step of the run (LAMMPS timestep, XDATCAR configuration), \
-             or per frame when the file numbers none; 0 shows no time",
+            "Femtoseconds per step of the run (LAMMPS timestep, XDATCAR configuration, \
+             ASE MD step), or per frame when the file numbers none; 0 shows no time. \
+             An ASE trajectory of molecular dynamics fills in its own time step",
         );
         ui.label(RichText::new("fs per step").color(TEXT_MUTED));
     });
@@ -445,6 +462,11 @@ fn time_text(timeline: &Timeline) -> String {
         parts.push(format!("step {step}"));
     }
     parts.join(" · ")
+}
+
+/// A frame's energy: `E -705.926 eV`.
+pub fn energy_text(ev: f64) -> String {
+    format!("E {ev:.3} eV")
 }
 
 /// A run's time: femtoseconds, or picoseconds past 10 ps.
@@ -596,5 +618,6 @@ mod tests {
         timeline.time_fs = Some(25_000.0);
         timeline.file_step = Some(25_000);
         assert_eq!(time_text(&timeline), "25.00 ps · step 25000");
+        assert_eq!(energy_text(-705.925_920_286_434_8), "E -705.926 eV");
     }
 }

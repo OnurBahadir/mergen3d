@@ -400,6 +400,7 @@ impl Running {
                 indexing: false,
                 shown: FrameKey::frame(clock.shown),
                 file_step: None,
+                energy: None,
                 time_fs: None,
                 playing: clock.playing,
                 settings: PlaybackSettings {
@@ -429,7 +430,8 @@ impl Running {
             frames: playback.frame_count(),
             indexing: playback.indexing(),
             shown: playback.shown,
-            file_step: playback.shown_step,
+            file_step: playback.shown_stamp.step,
+            energy: playback.shown_stamp.energy,
             time_fs: playback.time_fs(),
             playing: playback.playing,
             settings: playback.settings.clone(),

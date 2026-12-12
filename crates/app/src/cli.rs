@@ -34,8 +34,9 @@ USAGE:
 ARGS:
     <FILE>                Structure file to open (CIF, POSCAR/CHGCAR/LOCPOT/ELFCAR, XYZ/extXYZ,
                           PDB, MOL/SDF, XSF, cube, LAMMPS data, optionally .gz/.xz/.bz2/.zst),
-                          a trajectory (XDATCAR, LAMMPS dump, multi-frame XYZ/extXYZ) or a
-                          folder of NEB images 00, 01, …; without it the window starts empty.
+                          a trajectory (XDATCAR, LAMMPS dump, multi-frame XYZ/extXYZ, ASE
+                          .traj) or a folder of NEB images 00, 01, …; without it the window
+                          starts empty.
                           Further files open in tabs of their own; options apply to the first
 
 OPTIONS:
@@ -258,7 +259,8 @@ OPTIONS:
     --repeat <MODE>       loop, once or bounce [default: loop]
     --between <N>         Steps drawn between neighbouring frames, 0 to 9 [default: 0]
     --dt <FS>             Femtoseconds per step of the run (per frame if the file numbers
-                          none), for the time shown [default: none]
+                          none), for the time shown [default: the time step of ASE's
+                          molecular dynamics in a .traj, else none]
     --unwrap              Atoms follow continuous paths out of the cell
     --keep-bonds          Keep the first frame's bonds and drawing; later frames only move
                           the atoms (fast, for solids) [default: bonds found every frame]
@@ -301,11 +303,12 @@ OPTIONS:
     --frames <F:L:N>      Frames of --video or --save-trajectory, from 1: first, last and
                           every N-th, e.g. 10:500:5 or ::2 [default: every frame]
     --turntable <DEG>     Turn the view this many degrees around the vertical over --video
-    --time-label          Write the frame, time (with --dt) and step into the video's corner
+    --time-label          Write the frame, time (with --dt), step and energy into the video's
+                          corner
     --save-trajectory <PATH>
                           Save the trajectory's frames (--frames, --unwrap) as XDATCAR,
-                          extended XYZ (.extxyz) or LAMMPS dump (.lammpstrj) by the name,
-                          then exit without opening a window
+                          extended XYZ (.extxyz), LAMMPS dump (.lammpstrj) or ASE trajectory
+                          (.traj) by the name, then exit without opening a window
     -h, --help            Print this help
 ";
 

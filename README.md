@@ -6,9 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 9 is built: the path tracer (9a), the Pastel look and SVG/PDF export of
-> the scene (9b). Phase 7 (time series) is complete; Phase 8 (DFT outputs) is set aside for
-> now. Latest release: v0.2.** MERGEN3D
+> **Status: Phase 9 is complete: the path tracer (9a), the Pastel look and SVG/PDF export
+> of the scene (9b). Phase 7d adds ASE trajectories (`.traj`) to the time series of Phase 7;
+> Phase 8 (DFT outputs) is set aside for now. Latest release: v0.2.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic, toon or pastel lighting, at over 60 FPS with a
@@ -37,9 +37,10 @@ morphologies. Written in Rust on wgpu and egui.
 > tables as CSV. An Analysis panel lists each site's neighbours, bond-valence sum, oxidation
 > state and polyhedron distortion, plots partial and total radial distributions, and draws
 > the Wulff shape of a crystal from the surface energies of its faces. Trajectories (VASP
-> XDATCAR, LAMMPS dumps, multi-frame XYZ, NEB folders) stream from disk and play under the
-> 3D view, a million atoms included, with atoms followed out of the cell and trails behind
-> them; they save again as XDATCAR, extended XYZ or LAMMPS dumps. A trajectory, a turntable
+> XDATCAR, LAMMPS dumps, multi-frame XYZ, ASE `.traj`, NEB folders) stream from disk and
+> play under the 3D view, a million atoms included, with atoms followed out of the cell,
+> trails behind them and each frame's energy; they save again as XDATCAR, extended XYZ,
+> LAMMPS dumps or ASE trajectories. A trajectory, a turntable
 > or a camera moving smoothly between kept views exports as an AV1 MP4, a GIF or numbered
 > PNG images. Vibrational modes from phonopy's band, mesh and q-point files move in the
 > supercell their wave vector needs, with arrows along the displacements, exactly as
@@ -142,7 +143,9 @@ plays like a trajectory, so `--video` and `--save-trajectory` take it too. Phase
 `--no-denoise`, `--aperture 0.5` (lens radius in Å) and `--focus 40` (Å from the eye).
 Phase 9b adds `--lighting pastel` (and `toon`, the same as `stylized`), `--pastel 0.7` (how
 far colors are lightened) and vector images: `--image scene.svg` or `scene.pdf` with
-`--offscreen`.
+`--offscreen`. Phase 7d opens ASE trajectories (`md.traj`) and writes them with
+`--save-trajectory run.traj`; `--dt` defaults to the time step of an ASE MD run, and
+`--time-label` adds the frame's energy.
 Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
@@ -166,6 +169,7 @@ mergen3d XDATCAR --offscreen 1280x720 --video run.mp4 --frames ::2 \
   --turntable 360 --time-label --dt 2                           # 100 frames, 4.2 MB
 mergen3d dump.lammpstrj --lammps-types 1=Sr,2=Ti,3=O --frames 5:50:5 \
   --save-trajectory part.lammpstrj                              # 10 frames
+mergen3d md.traj --frames ::10 --save-trajectory every10.traj  # ASE reads it back
 mergen3d band.yaml --mode 9:3 --mode-amplitude 0.6 --offscreen 800x600 \
   --video mode.mp4 --time-label                                 # NaCl at X, 2x1x2 cells
 mergen3d --demo --offscreen 1920x1080 --image cover.png --render --samples 256 \
@@ -595,7 +599,8 @@ plays in a strip under the 3D view:
 |---|---|---|
 | VASP XDATCAR | `XDATCAR*`, `.xdatcar` | fixed cell and NPT runs (the header repeated before each block); the configuration number is the step |
 | LAMMPS dump | `.lammpstrj` `.lammpsdump` `.dump`, `dump.*` | `dump atom` and `dump custom`: wrapped, scaled (`xs`) or unwrapped (`xu`) coordinates, image flags, an `element` column, orthogonal and triclinic boxes; atoms put in `id` order |
-| XYZ / extended XYZ | `.xyz` `.extxyz` | a file of several frames; the cell may change per frame |
+| XYZ / extended XYZ | `.xyz` `.extxyz` | a file of several frames; the cell may change per frame; `energy=` per frame |
+| ASE trajectory | `.traj` | the ULM files of `ase.io.Trajectory` and `ase.io.write`: positions, the cell, pbc and the energy of each frame; `FixAtoms` and `FixCartesian` become selective dynamics; ASE's molecular dynamics give the step and Δt; a file of one frame opens as a structure |
 | VASP NEB | a folder | the numbered folders `00`, `01`, … (CONTCAR, else POSCAR): **File → Open NEB Folder…** or the folder on the command line |
 
 Compressed trajectories open too. LAMMPS numbers atom types: their elements come from the
@@ -607,15 +612,15 @@ window asks (on the command line: `--lammps-types 1=Ti,2=O`).
   one shown, so a trajectory larger than the memory plays. Every frame holds the same
   atoms; the cell may change.
 - **The strip:** first, previous, play/pause, next and last frame; the frame and the count
-  (a `…` while frames are still being found); a slider; the time and the file's step;
-  frames per second; LOOP, ONCE or BOUNCE. `Space` plays and pauses, `←` and `→` step
+  (a `…` while frames are still being found); a slider; the time, the file's step and the
+  frame's energy (ASE trajectories, extended XYZ `energy=`); frames per second; LOOP, ONCE or BOUNCE. `Space` plays and pauses, `←` and `→` step
   (`Shift` for 10 frames). Each tab keeps its own playback.
 - **Options:** *Unwrap* lets atoms leave the cell along continuous paths (from the file's
   image flags, or counted frame by frame); *Keep bonds* keeps the first frame's bonds and
   only moves the atoms, much faster for large solids (by default bonds are found again for
   every frame); *Trails* draw where the selected atoms were over the last frames, fading
   into the background; *Steps between frames* smooth slow playback; *Δt* turns steps into
-  fs or ps.
+  fs or ps (an ASE trajectory of molecular dynamics fills it in).
 - The selection and hidden atoms stay with their atoms from frame to frame. Polyhedra,
   hydrogen bonds, vectors, labels and measurements follow the frame; the panels catch up
   when playback pauses. Editing a frame, or drawing a phase over it, keeps that frame as a
@@ -626,12 +631,16 @@ window asks (on the command line: `--lammps-types 1=Ti,2=O`).
 
 A 1,026,895-atom XDATCAR (24 frames, 912 MB) opens in 0.18 s and its frames are found in
 0.42 s; a frame decodes in 28 ms. With *Keep bonds* it plays at 14–16 frames per second,
-with bonds found every frame at 3.6 (see [Benchmarks](#benchmarks)).
+with bonds found every frame at 3.6. The same atoms as an ASE trajectory (600 MB) open in
+56 ms, the file's table gives every frame's place at once, and a frame decodes in 13.5 ms
+(19 frames per second with *Keep bonds*; see [Benchmarks](#benchmarks)).
 
-**File → Save Trajectory As…** writes the frames again as an XDATCAR, an extended XYZ or a
-LAMMPS dump (on the command line, by the name's extension): all frames or a range with
-every n-th, unwrapped if asked, with a progress bar. *Save Structure As* still writes the
-frame shown.
+**File → Save Trajectory As…** writes the frames again as an XDATCAR, an extended XYZ, a
+LAMMPS dump or an ASE trajectory (on the command line, by the name's extension): all frames
+or a range with every n-th, unwrapped if asked, with a progress bar. Extended XYZ and ASE
+trajectories keep each frame's energy; ASE reads the `.traj` files back and can append to
+them, and fixed atoms go in as `FixAtoms` (or `FixCartesian` when fixed along some axes).
+*Save Structure As* still writes the frame shown.
 
 ### Video and camera keys
 
@@ -913,6 +922,16 @@ Trajectories (Phase 7a), timed with `--offscreen 800x600 --benchmark 12 --play` 
 | Decoding one frame | 28 ms |
 | A frame with bonds found again | 282 ms (3.6 frames/s) |
 | A frame with *Keep bonds* | 47 ms (14.2 frames/s; 16.4 shown in the window at 30 fps asked) |
+
+The same frames as an ASE trajectory (Phase 7d; 600 MB, written in 0.8 s):
+
+| Step | Time |
+|---|---|
+| Opening (header and first frame) | 56 ms |
+| Finding the 24 frames (the file's table; each frame's JSON checked) | 0.3 ms |
+| Decoding one frame | 13.5 ms |
+| A frame with bonds found again | 291 ms (3.4 frames/s) |
+| A frame with *Keep bonds* | 32 ms (19.0 frames/s) |
 
 Videos (Phase 7b), made with `--offscreen` and `--video`; every frame is rendered at full
 quality and then encoded:

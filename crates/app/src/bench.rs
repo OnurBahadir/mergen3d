@@ -25,7 +25,7 @@ use crate::scene::{AtomStyle, BALL_AND_STICK_BOND, Scene, cell_color, group_thou
 use crate::selection::{SphereSet, labelled};
 use crate::slices;
 use crate::ui::render::RenderOptions;
-use crate::ui::timeline::{fs_text, place_text};
+use crate::ui::timeline::{energy_text, fs_text, place_text};
 use crate::ui::{BACKGROUND, UiState};
 use crate::vector_image;
 use crate::vectors::{self, VectorStyle};
@@ -715,6 +715,11 @@ fn render_video(
         .as_ref()
         .filter(|t| t.format == mergen3d_io::TrajectoryFormat::Mode)
         .map(|t| t.frame_count());
+    // Δt as set, or the file's time step.
+    let dt = input
+        .trajectory
+        .as_ref()
+        .map_or(args.playback.settings.dt_fs, |t| args.playback.settings.dt_for(t));
     let mut frames = input.trajectory.map(|t| {
         let recipe = Recipe::new(&args.playback.settings, &scene.bond_settings, scene.options);
         HeadlessFrames::new(t, recipe)
@@ -759,12 +764,12 @@ fn render_video(
                 if let Some(period) = mode_period {
                     parts.push(format!("phase {:.0}°", 360.0 * at / period as f64));
                 }
-                let dt = args.playback.settings.dt_fs;
                 if dt > 0.0 {
-                    let base = prepared.step.map_or(key.frame as f64, |s| s as f64);
+                    let base = prepared.stamp.step.map_or(key.frame as f64, |s| s as f64);
                     parts.push(fs_text(base * dt));
                 }
-                parts.extend(prepared.step.map(|s| format!("step {s}")));
+                parts.extend(prepared.stamp.step.map(|s| format!("step {s}")));
+                parts.extend(prepared.stamp.energy.map(energy_text));
                 label = Some(parts.join(" · "));
             }
         }

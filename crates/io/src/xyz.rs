@@ -269,6 +269,8 @@ pub(crate) struct FrameLayout {
     pub position_at: usize,
     /// Tokens on an atom line.
     pub tokens: usize,
+    /// `energy=` of an extended XYZ frame, in eV.
+    pub energy: Option<f64>,
 }
 
 /// The layout a frame's comment line describes (plain XYZ: species, x, y, z).
@@ -301,7 +303,8 @@ pub(crate) fn frame_layout(comment: &str) -> Result<FrameLayout, String> {
     let (Some((species_at, species_is_number)), Some(position_at)) = (species, position) else {
         return Err("Properties must include species (or Z) and pos".into());
     };
-    Ok(FrameLayout { lattice, species_at, species_is_number, position_at, tokens: offset })
+    let energy = value("energy").and_then(|e| e.trim().parse::<f64>().ok());
+    Ok(FrameLayout { lattice, species_at, species_is_number, position_at, tokens: offset, energy })
 }
 
 /// `species:S:1:pos:R:3:forces:R:3` → properties.

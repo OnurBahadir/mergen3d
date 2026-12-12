@@ -4,6 +4,7 @@
 //! xz, bzip2 and zstd compression is undone transparently on reading and
 //! applied on writing when the file name asks for it (`.cif.gz`).
 
+pub mod ase;
 pub mod cif;
 pub mod compress;
 pub mod lammps;

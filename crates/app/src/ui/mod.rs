@@ -1903,7 +1903,7 @@ fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
         if ui
             .add_enabled(trajectory, Button::new("Save Trajectory As..."))
             .on_hover_text(
-                "Frames of the open trajectory as an XDATCAR, extended XYZ or LAMMPS dump",
+                "Frames of the open trajectory as an XDATCAR, extended XYZ, LAMMPS dump or ASE trajectory",
             )
             .on_disabled_hover_text("No trajectory is open")
             .clicked()

@@ -651,7 +651,13 @@ impl DumpLayout {
                 images[slot] = row.image;
             }
         }
-        Ok(Frame { positions, lattice: Some(header.lattice), step: header.step, images })
+        Ok(Frame {
+            positions,
+            lattice: Some(header.lattice),
+            step: header.step,
+            images,
+            energy: None,
+        })
     }
 }
 

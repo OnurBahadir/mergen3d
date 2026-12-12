@@ -239,7 +239,7 @@ impl FrameSource for ModeFrames {
             .map(|(&p, (&re, &im))| p + re * cos + im * sin)
             .collect();
         // The strip shows the phase angle instead of a step.
-        Frame { positions, lattice: None, step: None, images: None }
+        Frame { positions, ..Frame::default() }
     }
 }
 

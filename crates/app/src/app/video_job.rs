@@ -16,7 +16,7 @@ use crate::animation::CameraTrack;
 use crate::export::{ExportJob, ExportOptions, ImageFormat, Progress};
 use crate::playback::{self, FrameKey};
 use crate::ui::VideoProgress;
-use crate::ui::timeline::{fs_text, place_text};
+use crate::ui::timeline::{energy_text, fs_text, place_text};
 use crate::video::{VideoFormat, VideoSettings, VideoWriter, Written, draw_label};
 
 pub(super) struct VideoJob {
@@ -258,7 +258,8 @@ impl Running {
                         if job.settings.time_label {
                             let mut parts = vec![format!("frame {}", place_text(job.place(key)))];
                             parts.extend(playback.time_fs().map(fs_text));
-                            parts.extend(playback.shown_step.map(|s| format!("step {s}")));
+                            parts.extend(playback.shown_stamp.step.map(|s| format!("step {s}")));
+                            parts.extend(playback.shown_stamp.energy.map(energy_text));
                             label = Some(parts.join(" · "));
                         }
                     }
