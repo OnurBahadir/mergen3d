@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -11,13 +11,13 @@ authors = ["The MERGEN3D Developers"]
 repository = "https://github.com/OnurBahadir/mergen3d"
 
 [workspace.dependencies]
-mergen3d-analysis = { path = "crates/analysis", version = "0.2.0" }
-mergen3d-core = { path = "crates/core", version = "0.2.0" }
-mergen3d-geometry = { path = "crates/geometry", version = "0.2.0" }
-mergen3d-io = { path = "crates/io", version = "0.2.0" }
-mergen3d-pathtracer = { path = "crates/pathtracer", version = "0.2.0" }
-mergen3d-render = { path = "crates/render", version = "0.2.0" }
-mergen3d-symmetry = { path = "crates/symmetry", version = "0.2.0" }
+mergen3d-analysis = { path = "crates/analysis", version = "0.3.0" }
+mergen3d-core = { path = "crates/core", version = "0.3.0" }
+mergen3d-geometry = { path = "crates/geometry", version = "0.3.0" }
+mergen3d-io = { path = "crates/io", version = "0.3.0" }
+mergen3d-pathtracer = { path = "crates/pathtracer", version = "0.3.0" }
+mergen3d-render = { path = "crates/render", version = "0.3.0" }
+mergen3d-symmetry = { path = "crates/symmetry", version = "0.3.0" }
 
 # Crystal symmetry (pure Rust, spglib's successor). Its matrices are nalgebra's.
 moyo = "0.22"
@@ -69,6 +69,8 @@ criterion = "0.8"
 # Project settings (.mergen) are JSON; so is the spglib reference of the tests.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+# The Windows exe's icon and version resource (build time only).
+winresource = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

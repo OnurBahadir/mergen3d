@@ -10,6 +10,7 @@ mod command;
 mod diffraction;
 mod editor;
 mod export;
+mod icon_art;
 mod integrals;
 mod isosurfaces;
 mod logging;

@@ -1,0 +1,84 @@
+name: Release
+
+# Pushing a tag such as v0.3.0 builds the Windows zip, tries it in a clean
+# folder and attaches it to a draft release. The draft is published by hand,
+# after the zip has been downloaded and tried.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      # The C runtime goes into the exe: no Visual C++ redistributable needed.
+      RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: The tag matches the version
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object name -eq 'mergen3d').version
+          if ("v$version" -ne '${{ github.ref_name }}') {
+            throw "the tag is ${{ github.ref_name }} but the workspace version is $version"
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - run: cargo build --release --locked -p mergen3d
+
+      - name: Package
+        run: |
+          $name = "mergen3d-$env:VERSION-windows-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/release/mergen3d.exe "$name/mergen3d-cli.exe"
+          Copy-Item target/release/mergen3d.exe "$name/mergen3d.exe"
+          python tools/winexe.py subsystem "$name/mergen3d.exe" windows
+          if ($LASTEXITCODE -ne 0) { throw "the subsystem was not set" }
+          Copy-Item README.md, CHANGELOG.md, LICENSE-MIT, LICENSE-APACHE $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+          Get-Content "$name.zip.sha256"
+          "NAME=$name" >> $env:GITHUB_ENV
+
+      - name: Try the zip in a clean folder
+        env:
+          # Windows' software GPU: the runner has no graphics card.
+          WGPU_BACKEND: dx12
+          WGPU_ADAPTER_NAME: Microsoft Basic Render Driver
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP try
+          Expand-Archive "$env:NAME.zip" $folder
+          $app = Join-Path $folder $env:NAME
+          python tools/winexe.py check "$app/mergen3d.exe" windows
+          if ($LASTEXITCODE -ne 0) { throw "mergen3d.exe is not as it should be" }
+          python tools/winexe.py check "$app/mergen3d-cli.exe" console
+          if ($LASTEXITCODE -ne 0) { throw "mergen3d-cli.exe is not as it should be" }
+          $cif = (Resolve-Path tests/corpus/cod/1010334.cif).Path
+          & "$app/mergen3d-cli.exe" $cif --offscreen 640x360 --image "$folder/cli.png"
+          if ($LASTEXITCODE -ne 0) { throw "mergen3d-cli.exe failed ($LASTEXITCODE)" }
+          $window = Start-Process "$app/mergen3d.exe" -Wait -PassThru -ArgumentList @(
+            "`"$cif`"", '--offscreen', '640x360', '--image', "`"$folder/window.png`"")
+          if ($window.ExitCode -ne 0) { throw "mergen3d.exe failed ($($window.ExitCode))" }
+          foreach ($image in 'cli.png', 'window.png') {
+            if (-not (Test-Path "$folder/$image")) { throw "$image was not written" }
+          }
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create '${{ github.ref_name }}' "$env:NAME.zip" "$env:NAME.zip.sha256"
+          --draft --verify-tag --title '${{ github.ref_name }}'
+          --notes 'Release notes to follow.'

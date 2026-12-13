@@ -30,7 +30,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
-use winit::window::{Window, WindowId};
+use winit::window::{Icon, Window, WindowId};
 
 use crate::arithmetic;
 use crate::bench::{BENCH_YAW_STEP, FrameStats, WARMUP_FRAMES, save_png};
@@ -350,8 +350,14 @@ impl Running {
         let (width, height) = args.window_size;
         let attributes = Window::default_attributes()
             .with_title("MERGEN3D")
+            .with_window_icon(icon(32))
             .with_inner_size(LogicalSize::new(width, height))
             .with_min_inner_size(LogicalSize::new(800, 500));
+        #[cfg(windows)]
+        let attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attributes.with_taskbar_icon(icon(64))
+        };
         let window = Arc::new(event_loop.create_window(attributes)?);
 
         let instance = wgpu::Instance::new(
@@ -3760,6 +3766,11 @@ impl Running {
         tracing::info!("saved {}", path.display());
         Ok(())
     }
+}
+
+/// The program's icon at `size` pixels, for the window and the taskbar.
+fn icon(size: u32) -> Option<Icon> {
+    Icon::from_rgba(crate::icon_art::icon_rgba(size), size, size).ok()
 }
 
 /// The last part of a path, for titles and messages.

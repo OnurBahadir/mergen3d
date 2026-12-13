@@ -6,9 +6,10 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: Phase 9 is complete: the path tracer (9a), the Pastel look and SVG/PDF export
-> of the scene (9b). Phase 7d adds ASE trajectories (`.traj`) to the time series of Phase 7;
-> Phase 8 (DFT outputs) is set aside for now. Latest release: v0.2.** MERGEN3D
+> **Status: v0.3 (Phases 6, 7 and 9) is the latest release, the first with a ready-made
+> Windows program ([Download](#download)). Phase 9 added the path tracer and the Pastel
+> look; Phase 7d, ASE trajectories (`.traj`). Phase 8 (DFT outputs) is set aside for
+> now.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic, toon or pastel lighting, at over 60 FPS with a
@@ -60,6 +61,27 @@ The interface has its own look, "Instrument": graphite panels with hairline bord
 accent, and Å rulers, readouts and an axis compass around the 3D view. The panels dock and
 can be dragged around. Controls for features that are not built yet are shown greyed out;
 their tooltips name the phase that brings them.
+
+## Download
+
+**Windows (64-bit, Windows 10 or 11):** download `mergen3d-0.3.0-windows-x64.zip` from the
+[release page](https://github.com/OnurBahadir/mergen3d/releases/latest), unzip it anywhere
+and run `mergen3d.exe`. Nothing is installed and nothing else is needed but a GPU with
+DirectX 12 or Vulkan.
+
+- `mergen3d.exe` opens the window, without a console; drop files on it or use *Open With*.
+- `mergen3d-cli.exe` is the same program with a console, for the command line below
+  (`mergen3d-cli --help`, `--offscreen`, `--video`, `--benchmark`): the examples that say
+  `mergen3d` work with `mergen3d-cli`.
+- The program is not signed, so the first time Windows says *Windows protected your PC*:
+  click **More info**, then **Run anyway**. To check the download first, compare its
+  SHA-256 with the `.sha256` file next to the zip on the release page:
+
+  ```powershell
+  Get-FileHash .\mergen3d-0.3.0-windows-x64.zip -Algorithm SHA256
+  ```
+
+**Linux and macOS:** no ready-made program yet; build it from source as below.
 
 ## Build and run
 
@@ -1056,10 +1078,12 @@ crates/
              materials, environments and HDR images, à-trous denoiser
   app/       the mergen3d binary: window, egui UI, tabs, phases, edit mode and gizmo,
              projects and native structure records, image export, volume arithmetic and
-             integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks
+             integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks;
+             its icon, drawn by code (build.rs writes the exe's .ico on Windows)
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
-tools/             corpus download, spglib, pymatgen and phonopy reference scripts (Python)
+tools/             corpus download, spglib, pymatgen, phonopy and ASE reference scripts, the
+                   release's exe tool (Python)
 ```
 
 ## Development
@@ -1070,6 +1094,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check licenses bans sources
 ```
+
+Releases: pushing a tag such as `v0.3.0` makes GitHub Actions build the Windows zip, try
+both programs in a clean folder and attach the zip to a draft release
+([release.yml](.github/workflows/release.yml)), which is published after the zip has been
+tried by hand. `tools/winexe.py` makes `mergen3d.exe` from `mergen3d-cli.exe` (it sets the
+exe's subsystem) and checks that neither needs the Visual C++ runtime.
 
 The corpus tests (`crates/io/tests/corpus.rs`) read every file in `tests/corpus/cod`, write
 and read each structure in every format, and compare the detected symmetry with spglib's
@@ -1100,9 +1130,8 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **v0.3 with ready-made binaries:** a Windows zip and a Linux package built by GitHub
-   Actions for every release.
-2. **Phase 10, v1.0:** a command palette, a user guide and an example gallery.
+1. **Phase 10, v1.0:** a command palette, a user guide and an example gallery; a ready-made
+   Linux package (put off in v0.3) and full installers if wanted.
 
 **Phase 8, DFT and quantum-chemistry outputs** (structures, energies, forces, magnetic
 moments and frequencies from VASP, Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA)

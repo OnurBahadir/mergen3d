@@ -3,11 +3,45 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
-## Unreleased — Phase 7d: ASE trajectories
+## v0.3.0 — Phases 6, 7 and 9: analysis, time series and path tracing
+
+The third release adds diffraction and structure analysis (Phase 6), time series (Phase 7:
+trajectories and playback, video and camera keys, vibrational modes, ASE trajectories) and
+a path tracer with the Pastel look and vector images (Phase 9). It is the first release
+with a ready-made program: a zip for 64-bit Windows. The phases are listed newest first.
+
+### Ready-made program for Windows
+
+- `mergen3d-0.3.0-windows-x64.zip` on the release page: unzip it and run `mergen3d.exe`;
+  nothing is installed and no Visual C++ runtime is needed (the C runtime is inside the
+  exe). `mergen3d.exe` opens without a console window; `mergen3d-cli.exe` is the same
+  program with a console, for the command line (`--help`, `--offscreen`, `--video`,
+  `--benchmark`).
+- An icon for the program, its window and the taskbar: the MERGEN3D mark of the toolbar
+  on a dark tile, drawn by code at every size from 16 to 256 px (sharp lines at the small
+  ones).
+- The program is not signed, so Windows asks once before it first runs (*More info → Run
+  anyway*); the `.sha256` file next to the zip checks the download. Linux and macOS build
+  from source.
+
+#### Development
+
+- `release.yml`: a tag `v*` makes GitHub Actions check the tag against the version, build
+  the zip (`--locked`, static C runtime), try both programs in a clean folder on Windows'
+  software GPU and attach the zip and its SHA-256 to a draft release, which is published
+  by hand.
+- `tools/winexe.py` sets an exe's subsystem (how `mergen3d.exe` is made from
+  `mergen3d-cli.exe`), lists the DLLs it imports and checks both.
+- The icon is drawn by `icon_art.rs`, which the build script shares to write the `.ico`;
+  the exe's version resource names it MERGEN3D. One new build-time package:
+  `winresource` (MIT).
+- Every crate is at version 0.3.0.
+
+### Phase 7d: ASE trajectories
 
 Asked for after Phase 9: ASE's `.traj` files did not open.
 
-### ASE trajectories
+#### ASE trajectories
 - `.traj` files (the binary ULM files of `ase.io.Trajectory` and `ase.io.write`) open and
   play like the other trajectories: positions, the cell (a zero cell is none) and pbc of
   every frame. The file's table gives every frame's place at once; frames that repeat the
@@ -23,25 +57,25 @@ Asked for after Phase 9: ASE's `.traj` files did not open.
   lays them out: ASE reads them back and can append to them. Fixed atoms go in as
   `FixAtoms`, or `FixCartesian` when fixed along some axes only.
 
-### Energies
+#### Energies
 - The energy of each frame (ASE trajectories; extended XYZ `energy=`) is shown in the strip
   after the time and the step (`E -705.926 eV`) and written into the video's corner with
   *Time label*.
 - Fixed: saving a trajectory as extended XYZ gave every frame the first frame's energy; each
   frame now keeps its own.
 
-### Checks and speed
+#### Checks and speed
 - A user's 300 K Langevin run (120 atoms, 701 frames, ASE 3.29) reads as ASE reads it, bit
   for bit (positions, cells, energies); written again, ASE reads the same back, and appends
   to it. `tools/ase_traj.py` makes the reference and does the comparisons.
 - 1,026,895 atoms, 24 frames (600 MB): opened in 56 ms, frames found in 0.3 ms, a frame
   decoded in 13.5 ms (28 ms from an XDATCAR); 19 frames/s with *Keep bonds*.
 
-## Unreleased — Phase 9b: pastel look and vector images
+### Phase 9b: pastel look and vector images
 
 The second part of Phase 9 (rendering for papers and covers).
 
-### Pastel
+#### Pastel
 - *Stylized* lighting has two looks: **Toon** (banded shading, black contours, as before)
   and **Pastel**: soft colors lightened toward white, no shading or shadows, outlined in a
   darker shade of each color. Pick them under LIGHT in the Style panel or in
@@ -49,7 +83,7 @@ The second part of Phase 9 (rendering for papers and covers).
   default) and *Outlines* the lines.
 - Projects keep the look and the lightness.
 
-### Vector images
+#### Vector images
 - **Export Image** writes SVG and PDF too. Atoms, bonds, the cell, polyhedra, lattice
   planes, arrows, measurements and labels become shapes, painted back to front;
   isosurfaces, slices and volume rendering go in as pictures, one under the shapes and one
@@ -63,20 +97,20 @@ The second part of Phase 9 (rendering for papers and covers).
   labels of atoms that other shapes hide are left out, as in the view.
 - The dpi sets the page: a pixel of the image size is 72/dpi points.
 
-### Command line
+#### Command line
 - `--lighting pastel` (and `toon`, the same as `stylized`), `--pastel 0.7`;
   `--image scene.svg` or `scene.pdf` with `--offscreen` (or `--image-format svg|pdf`).
 
-### Speed (reference machine)
+#### Speed (reference machine)
 - The 8,640-atom demo at 1920×1080: 23,437 shapes, SVG in 0.1 s (9.1 MB), PDF in 0.2 s
   (2.9 MB).
 - 975,560 atoms at 1920×1080: 320,326 shapes, SVG in 0.5 s (36 MB), PDF in 0.8 s (13 MB).
 
-## Unreleased — Phase 9a: path tracer
+### Phase 9a: path tracer
 
 The first of two parts of Phase 9 (rendering for papers and covers).
 
-### Path tracing
+#### Path tracing
 - **RENDER** on the toolbar turns the 3D view into a path-traced picture that adds samples
   while the view is still and starts over when it changes (256 by default, *Stop at*); the
   window keeps responding. Lines, slices, volume rendering, labels and marks are drawn over
@@ -94,20 +128,20 @@ The first of two parts of Phase 9 (rendering for papers and covers).
   depth, and keeps edges sharp.
 - Projects keep the render settings (an HDR image by its path).
 
-### Command line
+#### Command line
 - `--render` path traces the 3D view in the window, or `--image` with `--offscreen`;
   `--samples`, `--bounces`, `--environment studio|sky|gradient|FILE`, `--no-denoise`,
   `--aperture`, `--focus`; `--show render` opens the Render window. Offscreen runs print the
   hierarchy's size and build time and the samples per second.
 
-### Speed (reference machine)
+#### Speed (reference machine)
 - The 8,640-atom demo at 1920×1080 with 256 samples in 13.8 s; at 3840×2160 with 1,024
   samples in 202 s.
 - The preview of the demo: 40.7 samples per second in a 1211×503 view (12 at 1080p).
 - 975,560 atoms: the hierarchy of 4.5 million shapes in 0.96 s, 11.1 samples per second
   at 1080p.
 
-### Development
+#### Development
 - A new crate, `mergen3d-pathtracer`: a SAH bounding volume hierarchy built in parallel, a
   WGSL compute kernel and an à-trous denoiser; rays are traced in software, so it runs on
   every adapter. No new dependencies.
@@ -116,11 +150,11 @@ The first of two parts of Phase 9 (rendering for papers and covers).
   against a 256-sample one by more than 40 %.
 - 583 tests (17 more than 7c).
 
-## Unreleased — Phase 7c: vibrational modes
+### Phase 7c: vibrational modes
 
 The last of three parts of Phase 7 (time series).
 
-### phonopy files
+#### phonopy files
 - phonopy's `band.yaml`, `mesh.yaml` and `qpoints.yaml` (also compressed, and other YAML
   files phonopy wrote, by their content) open like structure files and show the primitive
   cell. A `qpoints.yaml` takes its cell from a `phonopy.yaml`, `phonopy_disp.yaml`,
@@ -128,7 +162,7 @@ The last of three parts of Phase 7 (time series).
 - Frequencies are read at once, eigenvectors only for the q-point asked for, so a large
   mesh opens quickly: 0.19 s for a 158.5 MB `mesh.yaml` of 64,000 q-points.
 
-### The MODES tab
+#### The MODES tab
 - A new tab of the bottom panel lists the q-points (labels and distances of the band path,
   or the mesh's weights) and the bands of the one picked, in THz, cm⁻¹ or meV; imaginary
   frequencies show as `1.503i`, degenerate sets as `×2`, `×3`. A file without
@@ -143,27 +177,27 @@ The last of three parts of Phase 7 (time series).
 - Each tab keeps its modes; projects (format 6) keep the file's path, the mode shown, its
   settings and its place in the period, and make the mode again on opening.
 
-### Command line
+#### Command line
 - `--mode Q:BAND` (from 1), `--mode-amplitude`, `--mode-phase`, `--mode-frames`,
   `--mode-supercell AxBxC`; with `--offscreen` and `--video` a mode becomes a video, with
   `--save-trajectory` a file of its period. `--tab modes` brings the tab to the front.
 
-### Fixes
+#### Fixes
 - Projects keep the absolute path of a trajectory given on the command line by a relative
   one, so they open from any folder.
 
-### Development
+#### Development
 - `crates/io/tests/phonopy.rs` compares modulated supercells, frequencies and q-point
   lists with files phonopy 4.14 wrote for rock salt, wurtzite and an unstable CsCl model
   (`tools/phonopy_reference.py`). YAML is read by a small parser of our own; no new
   dependencies.
 - 566 tests (28 more than 7b).
 
-## Unreleased — Phase 7b: video and camera keys
+### Phase 7b: video and camera keys
 
 The second of three parts of Phase 7 (time series).
 
-### Video
+#### Video
 - **File → Export Video…** (and VIDEO… on the playback strip) renders a trajectory, a
   turntable or a camera move as an AV1 MP4 (built in, with rav1e and an MP4 writer of our
   own), a GIF, numbered PNG images, or an H.264 MP4 when ffmpeg is on the path. Size,
@@ -174,7 +208,7 @@ The second of three parts of Phase 7 (time series).
   keeps a valid video of the frames made. The frame shown and the view come back
   afterwards.
 
-### Camera keys
+#### Camera keys
 - ◆ KEY on the strip (or `K`) keeps the view at the frame shown. Keys are diamonds on the
   slider: a click goes there, a drag moves the key, a right click deletes it. The camera
   moves smoothly between keys and eases in and out at the ends.
@@ -185,20 +219,20 @@ The second of three parts of Phase 7 (time series).
 - Each tab keeps its keys; projects save them with the turntable and the camera
   animation.
 
-### Saving trajectories
+#### Saving trajectories
 - **File → Save Trajectory As…** writes an XDATCAR, an extended XYZ or a LAMMPS dump: all
   frames or a range with every n-th, unwrapped positions if asked.
 
-### Command line
+#### Command line
 - `--video` (with `--offscreen`; `.mp4`, `.gif` or `.png`), `--video-codec av1|h264`,
   `--video-size`, `--video-fps`, `--video-quality`, `--video-length`, `--frames F:L:N`,
   `--turntable`, `--time-label`; `--save-trajectory` saves the frames and exits without a
   window.
 
-### Fixes
+#### Fixes
 - A long status message is shortened to the room the readouts leave; it ran over them.
 
-### Development
+#### Development
 - New dependencies: `rav1e` (BSD-2, without its assembly, so no nasm is needed) and `gif`
   (MIT).
 - An AV1 frame of a 320-atom run takes 202 ms at 1280x720 (rav1e's fastest preset, one tile
@@ -206,11 +240,11 @@ The second of three parts of Phase 7 (time series).
   of it rendering. A 480x270 GIF frame takes 14 ms.
 - 538 tests (18 more than 7a).
 
-## Unreleased — Phase 7a: trajectories and playback
+### Phase 7a: trajectories and playback
 
 The first of three parts of Phase 7 (time series).
 
-### Reading trajectories
+#### Reading trajectories
 - VASP XDATCAR (fixed-cell and NPT runs, the header repeated before each block), LAMMPS
   dumps (`dump atom` and `dump custom`: wrapped, scaled or unwrapped coordinates, image
   flags, an `element` column, orthogonal and triclinic boxes), XYZ and extended XYZ files
@@ -226,7 +260,7 @@ The first of three parts of Phase 7 (time series).
 - LAMMPS data files open and save as structures (atom styles atomic, charge, full,
   molecular, bond and angle; written as atomic, with bonds when there are any).
 
-### Playback
+#### Playback
 - A strip under the 3D view while a trajectory is shown: first, previous, play/pause, next
   and last frame, the frame and the count, a slider, the time and the file's step, frames
   per second, LOOP, ONCE or BOUNCE, and an options popup. `Space` plays and pauses, `←` and
@@ -243,24 +277,24 @@ The first of three parts of Phase 7 (time series).
   frame, or drawing a phase over it, keeps that frame as a structure of its own.
 - **File → Open NEB Folder…**; the open dialog lists trajectories.
 
-### Projects
+#### Projects
 - Project version 5 keeps a trajectory's path, the frame shown and the playback settings,
   with the frame itself as a record, and opens the trajectory again at that frame; if it
   has moved, the saved frame is shown. The trajectory is not copied into the project.
 - Projects write ZIP64 when an entry or the archive passes 4 GiB, so volumetric data over
   4 GiB can be saved.
 
-### Command line
+#### Command line
 - `--frame`, `--play`, `--fps`, `--repeat loop|once|bounce`, `--between`, `--dt`,
   `--unwrap`, `--keep-bonds`, `--trail` and `--lammps-types 1=Ti,2=O`; a NEB folder can be
   named like a file. With `--offscreen`, a trajectory is indexed and its frame drawn, and
   `--play` prints how fast frames are prepared.
 
-### Fixes
+#### Fixes
 - The status bar's tool hint is shortened to the room the readouts leave; a long hint
   overlapped the GPU readout.
 
-### Development
+#### Development
 - A 1,026,895-atom XDATCAR of 24 frames (912 MB) opens in 178 ms, its frames are found in
   418 ms (2.2 GB/s) and a frame decodes in 28 ms. A frame is prepared in 282 ms with bonds
   found again (3.6 frames/s) and in 47 ms with *Keep bonds* (14.2 frames/s; 16.4 shown in
@@ -270,7 +304,7 @@ The first of three parts of Phase 7 (time series).
   unsafe code.
 - 520 tests (30 more than the empty start).
 
-## Unreleased — Empty start
+### Empty start
 
 - The window starts empty, with a "No structure" tab and a note in the 3D view (Ctrl+O
   opens a file, Ctrl+N makes a new structure); the first file opened or structure made
@@ -284,11 +318,11 @@ The first of three parts of Phase 7 (time series).
   Symmetry menu item's tooltip were brought in line.
 - 490 tests (1 more: when the window starts empty and when it shows the demo).
 
-## Unreleased — Phase 6b: structure analysis and crystal shapes
+### Phase 6b: structure analysis and crystal shapes
 
 The second of three parts of Phase 6 (analysis).
 
-### Sites, bond valence and distortion
+#### Sites, bond valence and distortion
 - `mergen3d-analysis` computes bond-valence sums over the pairs within 4 Å that pymatgen
   counts (one of the two elements in O'Keeffe and Brese's electronegative list, the more
   electronegative atom taking the valence as negative), with R₀ of each pair from Brese and
@@ -301,13 +335,13 @@ The second of three parts of Phase 6 (analysis).
   and weighted mean bond length (Hoppe's ECoN), beside the distortion index, quadratic
   elongation, volume and shape they had.
 
-### Radial distributions
+#### Radial distributions
 - Partial g(r) of every element pair, normalized by the number density, and their total
   weighted by concentrations; occupancies weigh atoms and pairs. Gaussian smoothing, range
   and step; running coordination numbers n(r), counted before smoothing. Molecules and slabs
   give pair counts per Å.
 
-### Crystal shapes
+#### Crystal shapes
 - Wulff shapes from face families and surface energies (J/m² or eV/Å²): families spread over
   the space group's rotations and the inversion, the shape is the intersection of their
   half-spaces (a convex hull of the dual points), with its faces, edges and vertices; each
@@ -319,14 +353,14 @@ The second of three parts of Phase 6 (analysis).
   separated by spaces, commas, semicolons or tabs, with comments and a header naming the
   unit.
 
-### Plots
+#### Plots
 - Filled polygons on the screen and in SVG, PDF and PNG files; plots without axes, drawn at
   an equal scale, and in square files.
 - Legends sit in a box of their own, in the top corner where fewer data run (so rising
   running coordination numbers no longer pass under them), and continue in more columns
   when the plot is too short for one.
 
-### Analysis panel
+#### Analysis panel
 - An **Analysis** tab in the bottom panel, opened by **Utilities → Coordination & Bond
   Valence…**, **Radial Distribution…** or **Crystal Shape (Wulff)…** (no longer greyed out),
   with **Sites**, **RDF** and **Wulff** views. Sites and distributions are computed in the
@@ -344,14 +378,14 @@ The second of three parts of Phase 6 (analysis).
   with the lattice axes; the families' areas, clicking one outlines its faces; the shape's
   measures; **Plot…**, **Energies CSV…** and **Table CSV…**.
 
-### Command line
+#### Command line
 - `--sites`, `--rdf`, `--rdf-plot`, `--wulff-plot` and `--wulff-table` write the files of
   the structure after the edits, in the window and with `--offscreen`, with their times;
   `--gga`, `--rdf-max`, `--rdf-step`, `--rdf-sigma`, `--rdf-pairs`, `--rdf-n`, `--wulff`
   and `--wulff-unit` set them up, and the panel in the window, opened on the view they are
   about. `--tab analysis` brings the panel to the front.
 
-### Development
+#### Development
 - Bond-valence sums and oxidation states match pymatgen's BVAnalyzer on 60 COD structures:
   the sums to 10⁻⁶, the oxidation states of 48 structures (1,250 atoms) exactly, the other
   12 refused by both. Wulff shapes of 9 crystals (cubic to monoclinic) match pymatgen's
@@ -361,11 +395,11 @@ The second of three parts of Phase 6 (analysis).
   pymatgen.
 - 489 tests (37 more than Phase 6a with the close buttons).
 
-## Unreleased — Phase 6a: diffraction
+### Phase 6a: diffraction
 
 The first of three parts of Phase 6 (analysis).
 
-### Powder diffraction
+#### Powder diffraction
 - A new crate, `mergen3d-analysis`, computes powder patterns of a crystal: X-rays from a Cu,
   Mo, Co, Fe, Cr or Ag anode (Kα1, and Kα2 at half intensity scaled by its own
   Lorentz–polarization factor) or at any wavelength, and neutrons at any wavelength.
@@ -380,16 +414,16 @@ The first of three parts of Phase 6 (analysis).
 - Pseudo-Voigt peak shapes of a constant or Caglioti width and a Lorentzian fraction make
   the curve; measured patterns are read from xy, xye and csv files.
 
-### Electron diffraction
+#### Electron diffraction
 - Kinematic patterns of the zero-order Laue zone along a zone axis [u v w]: relativistic
   wavelength from the voltage, camera constant λL, spots out to a reach in Å⁻¹ with their
   intensities, the x axis along the nearest strong spot.
 
-### Plots
+#### Plots
 - One plot model draws on the screen and into SVG, PDF (a small writer of its own, base-14
   fonts) and PNG (an anti-aliased rasterizer with the Hack font) files, alike.
 
-### Diffraction panel
+#### Diffraction panel
 - A **Diffraction** tab in the bottom panel, opened by **Utilities → Powder Diffraction
   Pattern…** or **Electron Diffraction…**, with **Powder**, **Table** and **Electron**
   views. Patterns are computed in a background thread, one at a time, and again after an
@@ -403,14 +437,14 @@ The first of three parts of Phase 6 (analysis).
 - **Plot…** saves the view as SVG, PDF or PNG, drawn for paper; **Peaks CSV…**,
   **Curve CSV…** and **CSV…** (spots) save the tables.
 
-### Command line
+#### Command line
 - `--peaks`, `--pattern`, `--powder-plot`, `--spots` and `--saed-plot` write the files of
   the structure after the edits, in the window and with `--offscreen`; `--diffraction`,
   `--no-alpha2`, `--two-theta`, `--no-thermal`, `--fwhm`, `--caglioti`, `--eta`, `--step`,
   `--measured`, `--zone`, `--voltage`, `--camera-length` and `--g-max` set them up, and the
   panel in the window.
 
-### Close buttons
+#### Close buttons
 - The X of every window lights up under the pointer: a red square behind a white X, darker
   while pressed.
 - The error window has an X as well as its OK button.
@@ -421,7 +455,7 @@ The first of three parts of Phase 6 (analysis).
   they open with, splitting off the bottom panel, the 3D view or the style panel again if
   every tab of it was dragged out.
 
-### Development
+#### Development
 - The powder patterns match pymatgen 2026.10.24: 67 reference patterns of 31 structures
   (Si, NaCl, rutile, thermal factors, 26 COD structures of every crystal system) agree to
   10⁻⁵° and 10⁻⁶ of the intensities, 11,384 peaks. The references and the atoms they were
@@ -431,18 +465,18 @@ The first of three parts of Phase 6 (analysis).
   the source).
 - 452 tests (34 more than the hardening round).
 
-## Unreleased — v0.2 hardening
+### v0.2 hardening
 
 A short round between Phase 5 and Phase 6.
 
-### Command line
+#### Command line
 - `--offscreen` makes the command line's edits (`--slab`, `--adsorb`, `--supercell`,
   `--move`, …) as the window does and draws the edited structure, with the atoms the edits
   leave selected; `--save-structure` and `--new` work there too. The window and an
   offscreen run share one function per edit, which turns the structure and its selection into
   the edit.
 
-### Fixes found by trying the window by hand
+#### Fixes found by trying the window by hand
 - **File dialogs** on Windows list VASP's files without an extension (POSCAR, CONTCAR,
   CHGCAR, LOCPOT, …) next to `*.vasp`, and a name typed without an extension is saved as
   typed: CHGCAR stays CHGCAR, not CHGCAR.vasp.
@@ -463,7 +497,7 @@ A short round between Phase 5 and Phase 6.
 - **Select › Below Height:** a click in the height field no longer closes the menu, so a
   height can be typed; before, it could only be dragged.
 
-### Development
+#### Development
 - A separate **Advisories** workflow checks the dependencies against the RustSec advisory
   database on every push and weekly; a new advisory shows red there without failing CI.
 - serde_json 1.0.157 (RUSTSEC-2026-0649 and -0650).

@@ -46,5 +46,10 @@ serde_json.workspace = true
 ab_glyph.workspace = true
 epaint_default_fonts.workspace = true
 
+[build-dependencies]
+# The exe's icon (drawn by src/icon_art.rs) and version resource on Windows.
+png.workspace = true
+winresource.workspace = true
+
 [lints]
 workspace = true
