@@ -199,7 +199,7 @@ impl Analysis {
             CrystalSystem::Cubic => 'c',
         };
         let centering = match self.hm_symbol.chars().next().unwrap_or('P') {
-            'A' | 'B' | 'C' => 'C',
+            'A'..='C' => 'C',
             other => other,
         };
         format!("{family}{centering}")

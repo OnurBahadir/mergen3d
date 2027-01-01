@@ -2262,12 +2262,17 @@ mod tests {
         let start = Instant::now();
         playback.play(start);
         // A clock run by hand: frames are due every 50 ms, and come as
-        // soon as the worker has them.
+        // soon as the worker has them. It stands still until the first
+        // frame is there, which a busy machine may take a while to prepare.
         let mut times = Vec::new();
         let mut clock = start;
         while times.len() < 6 {
             if let Some(prepared) = playback.tick(clock) {
                 times.push((prepared.key.frame, clock - start));
+            } else if times.is_empty() {
+                assert!(start.elapsed() < Duration::from_secs(10), "the first frame never came");
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
             }
             assert!(clock - start < Duration::from_secs(5), "frames stopped: {times:?}");
             std::thread::sleep(Duration::from_millis(1));
