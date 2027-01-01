@@ -42,7 +42,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 | 9b | Pastel and vector images | 2026-12-12 | `bf00372` | 597 | ✔ |
 | 7d | ASE trajectories | 2026-12-13 | `67ddaac` | 608 | ✔ |
 | — | Release step → **v0.3.0** (tag, release and Windows zip) | 2026-12-13 | `3230c12` | 610 | ✔ |
-| 7e | Molecular-dynamics analysis | 2027-01-01 | — | 639 | ✔ |
+| 7e | Molecular-dynamics analysis | 2027-01-01 | `a756855` | 639 | ✔ |
 
 - **Code:** 8 crates (`core`, `geometry`, `io`, `render`, `symmetry`, `analysis`, `pathtracer`, `app`; binary `mergen3d`), about 98,500 lines of Rust and WGSL (generated tables included). All tests pass, 13 more run with `--ignored` (timings and reference helpers); clippy (`-D warnings`), rustfmt and cargo-deny are clean.
 - **CI (GitHub Actions):** rustfmt; on Windows (WARP) and Linux (lavapipe) clippy, all tests (GPU tests included) and a short offscreen benchmark (`--supercell 8 --offscreen 640x360 --benchmark 30`); cargo-deny (licenses, bans, sources). Green on `6be52cb` (2026-12-09); a separate `Advisories` job checks RustSec advisories on every push and once a week.
@@ -240,7 +240,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 - ~~`.traj` written by *Save Trajectory As* and `--save-trajectory`, laid out as ASE writes it (ASE reads it back and appends to it); a one-frame `.traj` opens as a structure~~ ✔
 - ~~Done when: every frame of the user's file reads as ASE reads it, bit for bit; ASE reads back what is written; made-up files cover the variants; 608 tests; README (Trajectories, command line, benchmarks), CHANGELOG~~ ✔
 
-**Phase 7e — Molecular-dynamics analysis** (2027-01-01; approved)
+**Phase 7e — Molecular-dynamics analysis** (2027-01-01; approved, `a756855`)
 - ~~The MD view of the Analysis tab: energies, temperature, bond lengths and measurements against time over one axis, averages over a range of frames; mean squared displacement with the diffusion coefficient; the radial distribution averaged over the run; CSV, SVG, PDF, PNG and the command line~~ ✔
 - ~~Velocities and masses read from ASE trajectories, extended XYZ and LAMMPS dumps~~ ✔
 - ~~Frames of runs with many small frames found quickly (65 s → 0.1 s for 100,000); atoms at the cell's faces no longer vanish and come back while a run plays~~ ✔
@@ -248,7 +248,7 @@ Finished work is struck through (~~work~~ ✔); measurements and details are in 
 
 ### 0.3 Next
 
-**Now: Phase 7e — molecular-dynamics analysis — was approved on 2027-01-01** (639 tests; §5 "Phase 7e results"; committed locally, not pushed); the user picks what comes after it. Before it, v0.3.0 was released on 2026-12-13 (`3230c12`, 610 tests; §5 "Release step decisions" and "Release step results"), the first release with a ready-made Windows program. Next in the phase order is Phase 10 (v1.0), started only when the user asks; the Linux package was put off (§0.4). Phase 7d — ASE trajectories (`.traj` read and written, the energy of each frame in the strip), asked for after Phase 9, was approved on 2026-12-13 and pushed (`67ddaac`, 608 tests; §5 "Phase 7d decisions" and "Phase 7d results"). Phase 9 is complete: 9a, the path tracer, and 9b, the Pastel style and SVG/PDF export, were approved and pushed (`6e3e31f`, `bf00372`; §5 "Phase 9a results" and "Phase 9b results"). Phase 7 is complete: 7a, 7b and 7c were approved and pushed (`ac04d96`, `881fd47`, `ed49aae`; §5 "Phase 7a results" to "Phase 7c results"). Phase 8 is below, set aside (2026-12-12). Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
+**Now: Phase 7e — molecular-dynamics analysis — was approved on 2027-01-01** (`a756855`, 639 tests; §5 "Phase 7e results"; committed locally, not pushed); the user picks what comes after it. Before it, v0.3.0 was released on 2026-12-13 (`3230c12`, 610 tests; §5 "Release step decisions" and "Release step results"), the first release with a ready-made Windows program. Next in the phase order is Phase 10 (v1.0), started only when the user asks; the Linux package was put off (§0.4). Phase 7d — ASE trajectories (`.traj` read and written, the energy of each frame in the strip), asked for after Phase 9, was approved on 2026-12-13 and pushed (`67ddaac`, 608 tests; §5 "Phase 7d decisions" and "Phase 7d results"). Phase 9 is complete: 9a, the path tracer, and 9b, the Pastel style and SVG/PDF export, were approved and pushed (`6e3e31f`, `bf00372`; §5 "Phase 9a results" and "Phase 9b results"). Phase 7 is complete: 7a, 7b and 7c were approved and pushed (`ac04d96`, `881fd47`, `ed49aae`; §5 "Phase 7a results" to "Phase 7c results"). Phase 8 is below, set aside (2026-12-12). Phase 6c is below, set aside (2026-12-09). Phase 6b was approved (what it did is in §0.2, details in §5 "Phase 6b results").
 
 **Left open from Phase 4** (closes with Phase 8's corpus of real files)
 - Trying real VASP outputs and comparing them visually (CHGCAR, LOCPOT, ELFCAR, PARCHG; spin-polarized and noncollinear). 4a–4c were built on synthetic data. The files can come from the user or be downloaded from an open data set (permission is asked before downloading).
