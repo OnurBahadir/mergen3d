@@ -6,6 +6,7 @@ use mergen3d_core::LatticeParameters;
 use mergen3d_core::demo::{SRTIO3_A, perovskite_atom_count};
 use tracing::Level;
 
+use super::commands::Cmd;
 use super::theme::{
     ACCENT, ERROR, HOVER, LINE_SOFT, RAISED, TEXT, TEXT_DISABLED, TEXT_MUTED, TEXT_STRONG, WARN,
     caps, mono,
@@ -19,8 +20,8 @@ use crate::scene::{AtomStyle, SiteRow, fraction, group_thousands};
 /// Site rows listed in the Objects panel; the Output panel lists them all.
 const MAX_SITE_ROWS: usize = 200;
 
-/// Display styles in VESTA's order; their keys are 1 to 5.
-const STYLES: [(&str, AtomStyle); 5] = [
+/// Display styles in VESTA's order; their keys start as 1 to 5.
+pub(super) const STYLES: [(&str, AtomStyle); 5] = [
     ("Ball & stick", AtomStyle::BallAndStick),
     ("Space filling", AtomStyle::SpaceFilling),
     ("Polyhedral", AtomStyle::Polyhedral),
@@ -46,10 +47,10 @@ fn padded(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
 pub fn objects(ui: &mut Ui, state: &mut UiState) {
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-    widgets::section_header(ui, 1, "Style", Some("keys 1–5"));
+    widgets::section_header(ui, 1, "Style", Some("keys"));
     ui.add_space(4.0);
-    for (i, (label, style)) in STYLES.into_iter().enumerate() {
-        let key = (i + 1).to_string();
+    for (label, style) in STYLES {
+        let key = state.keymap.text(Cmd::Style(style));
         if widgets::radio_row(ui, style == state.style, label, &key, true).clicked() {
             state.set_style(style);
         }

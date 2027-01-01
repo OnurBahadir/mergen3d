@@ -13,9 +13,7 @@ impl Running {
     /// Brings the Diffraction panel to the front with `view`.
     pub(super) fn show_diffraction(&mut self, view: View) {
         self.ui.diffraction.view = view;
-        if let Some(path) = self.dock.find_tab(&Tab::Diffraction) {
-            let _ = self.dock.set_active_tab(path);
-        }
+        self.show_panel(Tab::Diffraction);
     }
 
     /// Takes the command line's diffraction settings and writes the files

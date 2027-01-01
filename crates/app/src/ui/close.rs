@@ -151,6 +151,13 @@ fn window_layer(surface: SurfaceIndex) -> LayerId {
     LayerId::new(Order::Middle, Id::unique(format!("window {surface:?}")))
 }
 
+/// Where a floating dock window lies, as `WindowState` takes its place and
+/// size (which egui_dock itself does not tell).
+pub(super) fn floating_place(ctx: &Context, surface: SurfaceIndex) -> Option<Rect> {
+    let place = ctx.memory(|memory| memory.area_rect(window_layer(surface).id))?;
+    (place.is_finite() && place.is_positive()).then_some(place)
+}
+
 /// The tab bar in the top right corner of a floating window.
 fn top_right_tab_bar(tree: &Tree<Tab>) -> Option<Rect> {
     let leaf = tree
@@ -195,8 +202,11 @@ fn part(tab: Tab) -> Part {
 /// tabs dragged out) is split off again where the default layout has it.
 fn redock(dock: &mut DockState<Tab>, surface: SurfaceIndex) {
     let Some(Surface::Window(tree, _)) = dock.remove_surface(surface) else { return };
-    let mut tabs: Vec<Tab> =
-        tree.iter().filter_map(|node| node.tabs()).flatten().copied().collect();
+    dock_tabs(dock, tree.iter().filter_map(|node| node.tabs()).flatten().copied().collect());
+}
+
+/// Puts tabs the main window lacks where they start (see [`redock`]).
+pub(super) fn dock_tabs(dock: &mut DockState<Tab>, mut tabs: Vec<Tab>) {
     tabs.sort_by_key(|tab| part(*tab));
     let main = dock.main_surface_mut();
     for tab in tabs {
@@ -238,7 +248,7 @@ mod tests {
     use egui::{Event, PointerButton, RawInput, pos2};
 
     use super::*;
-    use crate::ui::default_dock;
+    use crate::ui::{default_dock, layout};
 
     const BOTTOM: [Tab; 9] = [
         Tab::Output,
@@ -347,6 +357,36 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(ctx.memory(|memory| memory.area_rect(window_layer(surface).id)).is_some());
+    }
+
+    #[test]
+    fn a_floating_window_opens_again_where_it_was() {
+        let show = |ctx: &Context, dock: &mut DockState<Tab>| {
+            for _ in 0..3 {
+                let size = vec2(1400.0, 900.0);
+                let screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), size));
+                let mut output =
+                    ctx.run_ui(RawInput { screen_rect, ..RawInput::default() }, |ui| {
+                        egui_dock::DockArea::new(dock).show_inside(ui, &mut Blank);
+                    });
+                output.textures_delta.clear();
+            }
+        };
+        let ctx = Context::default();
+        let mut dock = default_dock();
+        let surface = floating(&mut dock, &[Tab::Log]);
+        let state = dock.get_window_state_mut(surface).unwrap();
+        state.set_position(pos2(300.0, 200.0)).set_size(vec2(640.0, 180.0));
+        show(&ctx, &mut dock);
+        let place = floating_place(&ctx, surface).unwrap();
+        assert!((place.min - pos2(300.0, 200.0)).length() < 1.0, "{place:?}");
+        assert!((place.size() - vec2(640.0, 180.0)).length() < 2.0, "{place:?}");
+        let saved = layout::to_json(&dock, &ctx);
+        // In another run, and once more.
+        let ctx = Context::default();
+        let mut dock = layout::from_json(&saved);
+        show(&ctx, &mut dock);
+        assert_eq!(layout::to_json(&dock, &ctx), saved);
     }
 
     struct Blank;

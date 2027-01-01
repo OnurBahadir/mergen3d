@@ -14,7 +14,9 @@ use mergen3d_render::OrbitCamera;
 
 use super::adsorb::{self, AdsorbUi};
 use super::close::{self, ShowWindow};
+use super::commands::{Cmd, tip};
 use super::icons::Icon;
+use super::shortcuts::{Keymap, Shortcut};
 use super::theme::{ACCENT, CHROME, LINE, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono};
 use super::widgets::{self, Segment};
 use super::{Action, UiState};
@@ -72,7 +74,7 @@ impl EditTool {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             EditTool::Select => "Select",
             EditTool::Move => "Move",
@@ -82,36 +84,55 @@ impl EditTool {
         }
     }
 
-    /// The key printed on its button: what starts the same thing from the
-    /// keyboard.
-    pub fn key(self) -> &'static str {
+    /// The command that starts the same thing from the keyboard: its key is
+    /// printed on the tool's button.
+    pub fn command(self) -> Option<Cmd> {
         match self {
-            EditTool::Select => "",
-            EditTool::Move => "G",
-            EditTool::Turn => "R",
-            EditTool::Add => "⇧A",
-            EditTool::Adsorb => "",
+            EditTool::Move => Some(Cmd::MoveAtoms),
+            EditTool::Turn => Some(Cmd::TurnAtoms),
+            EditTool::Add => Some(Cmd::AddElement),
+            EditTool::Select | EditTool::Adsorb => None,
         }
     }
 
-    pub fn hint(self) -> &'static str {
-        match self {
-            EditTool::Select => {
-                "Click to select · drag a box · G move · R turn · X delete · Shift+D duplicate · E element · Tab leaves edit mode"
-            }
-            EditTool::Move => {
-                "Drag an arrow along its axis or the square in the view plane · drag empty space to orbit"
-            }
-            EditTool::Turn => {
-                "Drag a ring to turn about its axis or the outer ring about the view axis · drag empty space to orbit"
-            }
-            EditTool::Add => {
-                "Click an atom to bond a new one to it, or empty space to place one there · Shift+A picks the element"
-            }
-            EditTool::Adsorb => {
-                "Click a marked site to put the molecule there; it stays selected · drag the arrows, G or R to adjust it"
+    pub fn hint(self, keymap: &Keymap) -> String {
+        let (what, commands): (&str, &[(Cmd, &str)]) = match self {
+            EditTool::Select => (
+                "Click to select · drag a box",
+                &[
+                    (Cmd::MoveAtoms, "move"),
+                    (Cmd::TurnAtoms, "turn"),
+                    (Cmd::DeleteAtoms, "delete"),
+                    (Cmd::DuplicateAtoms, "duplicate"),
+                    (Cmd::ChangeElement, "element"),
+                    (Cmd::EditMode, "leaves edit mode"),
+                ],
+            ),
+            EditTool::Move => (
+                "Drag an arrow along its axis or the square in the view plane · drag empty space to orbit",
+                &[],
+            ),
+            EditTool::Turn => (
+                "Drag a ring to turn about its axis or the outer ring about the view axis · drag empty space to orbit",
+                &[],
+            ),
+            EditTool::Add => (
+                "Click an atom to bond a new one to it, or empty space to place one there",
+                &[(Cmd::AddElement, "picks the element")],
+            ),
+            EditTool::Adsorb => (
+                "Click a marked site to put the molecule there; it stays selected · drag the arrows to adjust it",
+                &[(Cmd::MoveAtoms, "moves it"), (Cmd::TurnAtoms, "turns it")],
+            ),
+        };
+        let mut hint = what.to_owned();
+        for (command, does) in commands {
+            let keys = keymap.text(*command);
+            if !keys.is_empty() {
+                hint.push_str(&format!(" · {keys} {does}"));
             }
         }
+        hint
     }
 }
 
@@ -450,7 +471,7 @@ impl EditUi {
     }
 
     /// Starts a move or turn of the selection from the keyboard.
-    fn start(&mut self, kind: Kind) {
+    pub(super) fn start(&mut self, kind: Kind) {
         if let Some(center) = self.center.filter(|_| self.count > 0) {
             let pointer = self.pointer.unwrap_or(self.view_center);
             self.drag = Some(Drag::new(kind, Lock::Free, center, pointer, false));
@@ -469,56 +490,22 @@ pub fn toggle(state: &mut UiState) {
     state.status.message = if edit.active { "Edit mode" } else { "View mode" }.into();
 }
 
-/// Edit mode's keys. Returns whether a transform under way took the
-/// keyboard, so the other shortcuts are skipped.
-pub fn keys(input: &mut egui::InputState, state: &mut UiState) -> bool {
-    use egui::{Key, Modifiers};
-    if input.consume_key(Modifiers::NONE, Key::Tab) {
-        toggle(state);
-        return true;
-    }
+/// The keys of a move or turn under way: what it is held to, the number
+/// typed, and how it ends. These are fixed; only the keys that start a move
+/// or turn, which start it over here, are the user's.
+pub fn drag_keys(input: &mut egui::InputState, state: &mut UiState) {
+    use egui::{Event, Key, Modifiers};
     let edit = &mut state.edit;
-    if !edit.active {
-        return false;
-    }
-    let Some(drag) = &mut edit.drag else {
-        if input.consume_key(Modifiers::SHIFT, Key::A) {
-            edit.table = Some(TableFor::Add);
-        } else if input.consume_key(Modifiers::SHIFT, Key::D) {
-            if edit.count > 0 {
-                state.actions.push(Action::DuplicateAtoms);
-            }
-        } else if input.consume_key(Modifiers::NONE, Key::G) {
-            edit.start(Kind::Move);
-        } else if input.consume_key(Modifiers::NONE, Key::R) {
-            edit.start(Kind::Turn);
-        } else if input.consume_key(Modifiers::NONE, Key::E) {
-            if edit.count > 0 {
-                edit.table = Some(TableFor::Change);
-            }
-        } else if (input.consume_key(Modifiers::NONE, Key::X)
-            || input.consume_key(Modifiers::NONE, Key::Delete))
-            && edit.count > 0
-        {
-            state.actions.push(Action::DeleteAtoms);
-        }
-        return edit.drag.is_some();
-    };
+    let Some(drag) = edit.drag.as_mut().filter(|_| edit.active) else { return };
     if input.consume_key(Modifiers::NONE, Key::Escape) {
         edit.drag = None;
         state.actions.push(Action::EditCancel);
-        return true;
+        return;
     }
     if input.consume_key(Modifiers::NONE, Key::Enter) {
         edit.drag = None;
         state.actions.push(Action::EditCommit);
-        return true;
-    }
-    if input.consume_key(Modifiers::NONE, Key::G) {
-        drag.restart(Kind::Move);
-    }
-    if input.consume_key(Modifiers::NONE, Key::R) {
-        drag.restart(Kind::Turn);
+        return;
     }
     let locks = [
         (Key::X, 0, false),
@@ -538,8 +525,21 @@ pub fn keys(input: &mut egui::InputState, state: &mut UiState) -> bool {
     if input.consume_key(Modifiers::NONE, Key::Backspace) {
         drag.typed.pop();
     }
+    for (command, kind) in [(Cmd::MoveAtoms, Kind::Move), (Cmd::TurnAtoms, Kind::Turn)] {
+        let keys = state.keymap.of(command);
+        let count = input.events.len();
+        input.events.retain(|event| match event {
+            Event::Key { key, pressed: true, modifiers, .. } => {
+                !keys.contains(&Shortcut::of(*key, *modifiers))
+            }
+            _ => true,
+        });
+        if input.events.len() < count {
+            drag.restart(kind);
+        }
+    }
     for event in &input.events {
-        if let egui::Event::Text(text) = event {
+        if let Event::Text(text) = event {
             for c in text.chars() {
                 match c {
                     '0'..='9' => drag.typed.push(c),
@@ -553,7 +553,14 @@ pub fn keys(input: &mut egui::InputState, state: &mut UiState) -> bool {
             }
         }
     }
-    true
+    // The keys of a number call nothing else.
+    let number = Key::Num0..=Key::Num9;
+    input.events.retain(|event| match event {
+        Event::Key { key, modifiers, .. } if !modifiers.command && !modifiers.alt => {
+            !(number.contains(key) || matches!(key, Key::Period | Key::Comma | Key::Minus))
+        }
+        _ => true,
+    });
 }
 
 /// Projects world points into the 3D view's rectangle.
@@ -991,7 +998,7 @@ pub fn panel(ui: &mut Ui, state: &mut UiState, view: Rect) {
         frame.response.rect.right_top() + vec2(-margin.x - icon / 2.0, margin.y + header / 2.0);
     let close = Rect::from_center_size(corner, Vec2::splat(icon));
     if close::button(ui, close, egui::Id::unique("edit_panel_close"))
-        .on_hover_text("Leave edit mode (Tab)")
+        .on_hover_text(tip(&state.keymap, Cmd::EditMode, "Leave edit mode"))
         .clicked()
     {
         toggle(state);
@@ -1093,7 +1100,7 @@ fn panel_contents(ui: &mut Ui, state: &mut UiState) {
                 [30.0, 22.0],
                 egui::Button::new(egui::RichText::new(edit.element.symbol()).font(mono(11.5))),
             )
-            .on_hover_text("Pick the element (Shift+A)")
+            .on_hover_text(tip(&state.keymap, Cmd::AddElement, "Pick the element"))
             .clicked()
         {
             edit.table = Some(TableFor::Add);

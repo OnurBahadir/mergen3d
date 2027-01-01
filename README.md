@@ -8,8 +8,8 @@ morphologies. Written in Rust on wgpu and egui.
 
 > **Status: v0.4 is the latest release, with a ready-made Windows program
 > ([Download](#download)). It adds the analysis of molecular-dynamics runs (Phase 7e);
-> v0.3 brought Phases 6, 7 and 9. Phase 8 (DFT outputs) is set aside for
-> now.** MERGEN3D
+> v0.3 brought Phases 6, 7 and 9. New since v0.4, not released yet: a command
+> palette, shortcuts of your own and preferences (Phase 10a).** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic, toon or pastel lighting, at over 60 FPS with a
@@ -53,7 +53,9 @@ light from a studio, a sky or an HDR photograph, matte, glossy, metal and glass 
 depth of field and a denoiser, in the 3D view as samples add up and as images up to 16K.
 Structures open in tabs, phases can be drawn over one another, a
 > tab saves as one `.mergen` project file, and images export at up to 16K, or as SVG and PDF
-> with the scene as shapes and text. Without a file
+> with the scene as shapes and text. A command palette (`Ctrl+K`) finds and runs every
+> command, every shortcut can be changed, and the window remembers its place, its panels and
+> the files opened. Without a file
 > the window starts empty; `--demo` shows a generated SrTiO3 supercell. See
 > [Roadmap](#roadmap) and [PLAN.md](PLAN.md) for what comes next and
 > [CHANGELOG.md](CHANGELOG.md) for what each release brought.
@@ -176,7 +178,9 @@ measurements of `--measure` against time; `--msd msd.csv` and `--msd-plot msd.sv
 mean squared displacement and diffusion coefficients, set by
 `--msd-directions space|plane|normal` and `--msd-start every|first`; `--md-rdf rdf.csv` and
 `--md-rdf-plot rdf.svg` for the radial distributions averaged over the run (with the
-`--rdf` options above); all over the times of `--md-range 1:7` (ps).
+`--rdf` options above); all over the times of `--md-range 1:7` (ps). Phase 10a adds
+`--settings FILE` and `--no-settings` (see [Preferences](#preferences)), and `--show` takes
+`palette`, `preferences` and `shortcuts`.
 Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
@@ -804,8 +808,9 @@ above, the bottom panel has three more tabs:
   every operation with what it does in space (rotation axis, mirror, glide, screw, center).
 
 Each tab of the document strip keeps its own view: camera, style, colors, lighting,
-selection, hidden atoms, phases and objects. A new tab starts with the settings of the one
-shown. Only the shown tab is on the GPU; switching uploads it again (26 ms for a million
+selection, hidden atoms, phases and objects. A file opened in a new tab starts with the
+look set in [Preferences](#preferences); a structure made from the one shown (a slab, a
+supercell) keeps its look. Only the shown tab is on the GPU; switching uploads it again (26 ms for a million
 atoms and 3.7 million bonds). `Ctrl+Tab` and `Ctrl+Shift+Tab` (or `Ctrl+PageDown` and
 `Ctrl+PageUp`) switch tabs, `Ctrl+W` closes one.
 
@@ -904,6 +909,43 @@ surfaces as triangles. So it runs on every GPU, a software adapter included. A p
 the render settings: light (the path of an HDR file, not the file), materials, samples,
 bounces, denoising and depth of field.
 
+### Command palette
+
+`Ctrl+K`, or a click on the **Run command…** field in the top right corner, opens the
+command palette. Type parts of words, in any order (`exp im` for *Export Image*, `sel ti`
+for *Select Element Ti*), pick with `↑` `↓` or the mouse, run with `Enter`, leave with
+`Esc`. It finds every command of the menus, the windows, tools, drawing styles and panels,
+and also the open tabs, the recent files and selections of the open structure by element,
+site or Wyckoff position. A row shows the command's keys; a command that cannot run now is
+dimmed and says why. The commands used last come first.
+
+![The command palette over a crystal structure](docs/images/window-palette.png)
+
+### Preferences
+
+**Edit → Preferences…** (`Ctrl+,`) has three pages:
+
+- **General:** the size of the interface (80 to 200 %, also `Ctrl` with `+`, `-` and `0`),
+  whether the files opened and the last folder are remembered (**File → Open Recent** lists
+  the last 12; *Forget* clears them), and whether the window opens where it was closed, with
+  the same size, panels and rulers.
+- **New structures:** the style, light, projection, background and element colors a
+  structure is opened with, set there or taken from the structure shown. Projects keep their
+  own look.
+- **Shortcuts:** every command with its keys. Click a key and press the new one, `+` adds
+  one, `×` takes one off, and *reset* brings the default back. If the key belongs to another
+  command, Preferences asks before moving it there. The filter finds commands by name or key
+  (`ctrl+s`). `Ctrl+C`, `Ctrl+X` and `Ctrl+V` belong to text fields.
+
+![The shortcut editor](docs/images/window-shortcuts.png)
+
+The settings are kept in `%APPDATA%\MERGEN3D\settings.json` (Linux:
+`~/.config/mergen3d/settings.json`), or in a `settings.json` next to the program if there is
+one, so that the unpacked zip can be carried around. `--settings FILE` uses another file and
+`--no-settings` none. `--offscreen`, `--video` and `--benchmark` never read the settings, so
+their results are the same on every machine, and options on the command line win over them.
+A file that cannot be read is kept aside under another name.
+
 ### Mouse
 
 | Action | Effect |
@@ -920,8 +962,12 @@ The Output panel lists the selection, with the distance when exactly two atoms a
 
 ### Keys
 
+These are the defaults; all but the keys that work while atoms are being moved or turned can
+be changed in [Preferences](#preferences).
+
 | Key | Effect |
 |---|---|
+| `Ctrl+K` | Command palette |
 | `R` `Z` `T` `S` `H` | Rotate, magnify, translate, select and hide tools |
 | `D` `A` `E` | Distance, angle and dihedral tools |
 | `1` `2` `3` `4` `5` | Ball & stick, space filling, polyhedral, wireframe, stick |
@@ -940,6 +986,8 @@ The Output panel lists the selection, with the distance when exactly two atoms a
 | `Ctrl+Shift+S` | Save the structure as… |
 | `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next, previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`) |
 | `Ctrl+W` | Close the tab |
+| `Ctrl+,` | Preferences |
+| `Ctrl` with `+`, `-`, `0` | Larger interface, smaller interface, 100 % |
 
 The letters on the tool strip show each tool's key. **View → Rulers** hides or shows the Å
 rulers. **Edit → Select** picks the atoms of an element, a site, a Wyckoff position, or those
@@ -1132,7 +1180,8 @@ crates/
              materials, environments and HDR images, à-trous denoiser
   app/       the mergen3d binary: window, egui UI, tabs, phases, edit mode and gizmo,
              projects and native structure records, image export, volume arithmetic and
-             integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks;
+             integrals, transfer functions, plots (screen, SVG, PDF, PNG), benchmarks,
+             the command table, shortcuts and settings;
              its icon, drawn by code (build.rs writes the exe's .ico on Windows)
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
@@ -1184,12 +1233,11 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 10, v1.0:** a command palette, a user guide and an example gallery; a ready-made
-   Linux package (put off in v0.3) and full installers if wanted.
-
-**Phase 8, DFT and quantum-chemistry outputs** (structures, energies, forces, magnetic
-moments and frequencies from VASP, Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA)
-is set aside for now.
+1. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
+   moments and frequencies from VASP, Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA.
+2. **Phase 10, v1.0:** a user guide and an example gallery; a ready-made Linux package (put
+   off in v0.3) and full installers if wanted. The command palette, shortcuts and
+   preferences are done.
 
 Bader charges, a symmetry panel with adjustable tolerances, molecular orbitals computed on
 the GPU, IR and Raman spectra, a molecule builder and Goodsell, line-art and sketch looks are

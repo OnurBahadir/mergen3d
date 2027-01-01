@@ -43,9 +43,7 @@ impl Running {
     /// Brings the Analysis panel to the front with `view`.
     pub(super) fn show_analysis(&mut self, view: View) {
         self.ui.analysis.view = view;
-        if let Some(path) = self.dock.find_tab(&Tab::Analysis) {
-            let _ = self.dock.set_active_tab(path);
-        }
+        self.show_panel(Tab::Analysis);
     }
 
     /// Takes the command line's analysis settings and writes the files it

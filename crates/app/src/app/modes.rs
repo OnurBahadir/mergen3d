@@ -19,9 +19,7 @@ impl Running {
     /// the MODES tab to the front.
     pub(super) fn start_modes(&mut self, phonons: Arc<Phonons>) {
         self.ui.modes = Some(ModesPanel::new(phonons));
-        if let Some(path) = self.dock.find_tab(&Tab::Modes) {
-            let _ = self.dock.set_active_tab(path);
-        }
+        self.show_panel(Tab::Modes);
     }
 
     /// The modes of a project's tab just opened, as it saved them.

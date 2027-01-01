@@ -27,6 +27,7 @@ mod project;
 mod record;
 mod scene;
 mod selection;
+mod settings;
 mod slices;
 mod symmetry;
 mod ui;

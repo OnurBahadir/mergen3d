@@ -3,6 +3,45 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased
+
+### Phase 10a: command palette, shortcuts and preferences
+
+#### Command palette
+- `Ctrl+K`, or a click on the **Run command…** field, opens a panel at the top of the window
+  that finds and runs every command: menu items, windows, tools, drawing styles, panels. It
+  also finds the open tabs, the recent files and selections of the open structure (*Select
+  Element Ti*, sites, Wyckoff positions).
+- Words may be typed in any order and cut short (`exp im` finds *Export Image*). Each row
+  shows the command's keys; a command that cannot run now is dimmed and says why.
+
+#### Shortcuts
+- Every shortcut can be changed in **Edit → Preferences… → Shortcuts** (also **Help →
+  Shortcuts**): click a key and press the new one, add a second one, or take one off. A key
+  that another command has is moved only after asking. Keys go back to their defaults one by
+  one or all at once; the filter finds commands by name or key.
+- Menus, tooltips, the tool strip and the palette show the keys as they are set.
+- Shortcuts match their modifiers exactly: `Shift+S` no longer picks the Select tool.
+
+#### Preferences and what is remembered
+- **Edit → Preferences…** (`Ctrl+,`) has the interface size (80 to 200 %, also `Ctrl` with
+  `+`, `-` and `0`), what is remembered, and the look of newly opened structures: style,
+  light, projection, background and element colors, set there or taken from the structure
+  shown.
+- **File → Open Recent** lists the last 12 files, and file dialogs start in the last folder;
+  both can be cleared and turned off.
+- The window opens where it was closed, with the same size, panels and rulers.
+- A file opened in a new tab starts with the look of new structures; it used to copy the tab
+  shown, and a check in Preferences brings that back. Projects keep their own look.
+- The settings are one readable file, `%APPDATA%\MERGEN3D\settings.json` (Linux:
+  `~/.config/mergen3d/settings.json`), or a `settings.json` next to the program.
+  `--settings FILE` uses another file and `--no-settings` none. `--offscreen`, `--video` and
+  `--benchmark` never read it, and command-line options win over it.
+
+#### Fixed
+- The toolbar and the status bar no longer draw over themselves in a narrow window: captions
+  give way first.
+
 ## v0.4.0 — Phase 7e: molecular-dynamics analysis
 
 The fourth release analyses molecular-dynamics runs, and fixes two faults of playing

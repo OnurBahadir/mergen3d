@@ -351,6 +351,25 @@ pub fn tool_button(ui: &mut Ui, icon: Icon, key: &str, selected: bool, enabled: 
     response
 }
 
+/// Width of `text` on one line.
+pub fn width(ui: &Ui, text: impl Into<WidgetText>) -> f32 {
+    galley(ui, text).size().x
+}
+
+/// A shortcut in a bordered box whose right edge is centered at `right`;
+/// returns the x of its left edge.
+pub fn keycap(ui: &Ui, right: egui::Pos2, keys: &str) -> f32 {
+    let text = galley(ui, egui::RichText::new(keys).font(mono(9.5)));
+    let size = vec2(text.size().x + 12.0, 18.0);
+    let rect = Rect::from_min_size(pos2(right.x - size.x, right.y - size.y / 2.0), size);
+    let painter = ui.painter();
+    let stroke = Stroke::new(1.0, LINE_STRONG);
+    painter.rect_stroke(rect, CornerRadius::same(2), stroke, StrokeKind::Inside);
+    let at = rect.center() - text.size() / 2.0;
+    painter.galley_with_override_text_color(at, text, TEXT_MUTED);
+    rect.left()
+}
+
 /// A 1 px vertical divider between toolbar groups.
 pub fn divider(ui: &mut Ui, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(1.0, height), Sense::hover());

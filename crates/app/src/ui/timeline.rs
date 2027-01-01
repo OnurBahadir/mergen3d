@@ -11,6 +11,7 @@ use egui::{
 };
 use mergen3d_core::Element;
 
+use super::commands::{Cmd, tip};
 use super::icons::{self, Icon};
 use super::theme::{
     ACCENT, CHROME, HOVER, LINE, LINE_STRONG, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono,
@@ -91,6 +92,7 @@ const ENERGY_WIDTH: f32 = 112.0;
 pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
     let Some(timeline) = state.timeline.as_mut() else { return };
     let track = &mut state.camera_track;
+    let keymap = &state.keymap;
     let mut add_key = false;
     let mut open_video = false;
     let mut close = false;
@@ -105,26 +107,29 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let last = timeline.frames.saturating_sub(1);
         let enabled = timeline.frames > 1;
+        let first = tip(keymap, Cmd::FirstFrame, "First frame");
+        let previous = tip(keymap, Cmd::Step(-1), "Previous frame");
         let transport = [
-            (Icon::First, "First frame", PlaybackAction::Seek(0)),
-            (Icon::StepBack, "Previous frame  ←", PlaybackAction::Step(-1)),
+            (Icon::First, first, PlaybackAction::Seek(0)),
+            (Icon::StepBack, previous, PlaybackAction::Step(-1)),
         ];
         for (icon, tip, action) in transport {
             if icons::button(ui, icon, 24.0, false, enabled).on_hover_text(tip).clicked() {
                 actions.push(action);
             }
         }
-        let (icon, tip) = if timeline.playing {
-            (Icon::Pause, "Pause  Space")
-        } else {
-            (Icon::Play, "Play  Space")
-        };
-        if icons::button(ui, icon, 26.0, timeline.playing, enabled).on_hover_text(tip).clicked() {
+        let (icon, name) =
+            if timeline.playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+        let play_tip = tip(keymap, Cmd::Play, name);
+        let response = icons::button(ui, icon, 26.0, timeline.playing, enabled);
+        if response.on_hover_text(play_tip).clicked() {
             actions.push(PlaybackAction::Toggle);
         }
+        let next = tip(keymap, Cmd::Step(1), "Next frame");
+        let last_tip = tip(keymap, Cmd::LastFrame, "Last frame");
         let transport = [
-            (Icon::StepForward, "Next frame  →", PlaybackAction::Step(1)),
-            (Icon::Last, "Last frame", PlaybackAction::Seek(last)),
+            (Icon::StepForward, next, PlaybackAction::Step(1)),
+            (Icon::Last, last_tip, PlaybackAction::Seek(last)),
         ];
         for (icon, tip, action) in transport {
             if icons::button(ui, icon, 24.0, false, enabled).on_hover_text(tip).clicked() {
@@ -159,11 +164,13 @@ pub fn strip(ui: &mut Ui, rect: Rect, state: &mut UiState) {
         }
         let start = ui.min_rect().right();
         ui.add_space(6.0);
+        let keep =
+            format!("Keep this view as a camera key at frame {}", place_text(timeline.place()));
         let tip = format!(
-            "Keep this view as a camera key at frame {}  K\n\
+            "{}\n\
              Between keys the camera moves smoothly; drag a key on the slider to move it, \
              right-click it to delete it",
-            place_text(timeline.place())
+            tip(keymap, Cmd::CameraKey, &keep)
         );
         if text_button(ui, "◆ Key").on_hover_text(tip).clicked() {
             add_key = true;
@@ -294,7 +301,7 @@ fn camera_options(ui: &mut Ui, track: &mut CameraTrack) {
     ui.horizontal(|ui| {
         let count = track.keys.len();
         let text = match count {
-            0 => "No camera keys: ◆ Key or K keeps the view".to_owned(),
+            0 => "No camera keys: ◆ Key keeps the view".to_owned(),
             1 => "1 camera key".to_owned(),
             n => format!("{n} camera keys"),
         };

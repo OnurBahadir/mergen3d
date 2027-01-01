@@ -46,7 +46,12 @@ OPTIONS:
     --supercell <N|AxBxC> N x N x N cells, or A x B x C cells along a, b and c: a supercell
                           of the opened structure, or without a file the demo at this size
                           (implies --demo) [default: 12]
-    --size <WxH>          Initial window size in logical pixels [default: 1600x900]
+    --size <WxH>          Initial window size in logical pixels [default: as the window was
+                          closed, 1600x900 at first]
+    --settings <FILE>     Keep the settings (recent files, shortcuts, window, look of new
+                          structures) in this file instead of the usual one; made if missing
+    --no-settings         Read and keep no settings in this run. --offscreen, --video and
+                          --benchmark never do, and options given here win over settings
     --no-vsync            Present without waiting for vertical sync
     --benchmark <FRAMES>  Render FRAMES frames with a turning camera, print timings, exit
     --screenshot <PATH>   After --benchmark, save the 3D view as a PNG file
@@ -197,7 +202,9 @@ OPTIONS:
                           arithmetic, integrals, volume, measurements, orientation, phase
                           (the first --phase), export, render, elements (the periodic
                           table of edit mode's Add tool), data (Structure Data), new (New
-                          Structure) or transform (Transform); may be repeated
+                          Structure), transform (Transform), preferences, shortcuts (their
+                          page of the Preferences) or palette (the command palette); may be
+                          repeated
     --edit                Start in edit mode
     --move <DX,DY,DZ>     Move the selected atoms (--select) by DX,DY,DZ Å; may be repeated
     --turn <DEG:AXIS>     Turn the selected atoms by DEG degrees about x, y, z, a, b or c
@@ -369,6 +376,11 @@ pub struct Args {
     /// Start with the demo supercell instead of an empty window.
     pub demo: bool,
     pub window_size: (u32, u32),
+    /// The settings file, instead of the usual one.
+    pub settings: Option<PathBuf>,
+    pub no_settings: bool,
+    /// Of [`OVER_SETTINGS`], the options given.
+    given: Vec<&'static str>,
     pub vsync: bool,
     pub benchmark_frames: Option<u32>,
     pub screenshot: Option<PathBuf>,
@@ -807,14 +819,22 @@ impl Args {
         };
         Some(direction.as_vec3())
     }
+
+    /// Whether `option`, one of [`OVER_SETTINGS`], was given.
+    pub fn gave(&self, option: &str) -> bool {
+        self.given.contains(&option)
+    }
 }
+
+/// Options that win over what the settings file says, if they are given.
+const OVER_SETTINGS: [&str; 5] = ["--size", "--lighting", "--pastel", "--style", "--colors"];
 
 /// Panels `--tab` brings to the front.
 pub const TABS: [&str; 9] =
     ["output", "atoms", "summary", "symmetry", "map", "diffraction", "analysis", "modes", "log"];
 
 /// Names `--show` accepts.
-pub const WINDOWS: [&str; 22] = [
+pub const WINDOWS: [&str; 25] = [
     "properties",
     "atoms",
     "bond-style",
@@ -837,6 +857,9 @@ pub const WINDOWS: [&str; 22] = [
     "data",
     "new",
     "transform",
+    "preferences",
+    "shortcuts",
+    "palette",
 ];
 
 impl Default for Args {
@@ -847,6 +870,9 @@ impl Default for Args {
             supercell: [12; 3],
             demo: false,
             window_size: (1600, 900),
+            settings: None,
+            no_settings: false,
+            given: Vec::new(),
             vsync: true,
             benchmark_frames: None,
             screenshot: None,
@@ -1006,6 +1032,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
+        parsed.given.extend(OVER_SETTINGS.into_iter().find(|name| *name == arg));
         match arg.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
             "--demo" => parsed.demo = true,
@@ -1015,6 +1042,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
                 supercell_given = true;
             }
             "--size" => parsed.window_size = parse_size(&value("--size")?)?,
+            "--settings" => parsed.settings = Some(PathBuf::from(value("--settings")?)),
+            "--no-settings" => parsed.no_settings = true,
             "--no-vsync" => parsed.vsync = false,
             "--benchmark" => {
                 let frames: u32 = parse_number(&value("--benchmark")?, "--benchmark")?;
@@ -1864,6 +1893,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             file if parsed.open.is_none() => parsed.open = Some(PathBuf::from(file)),
             file => parsed.more.push(PathBuf::from(file)),
         }
+    }
+    if parsed.settings.is_some() && parsed.no_settings {
+        bail!("--settings and --no-settings do not go together");
+    }
+    if parsed.settings.is_some() && parsed.offscreen.is_some() {
+        bail!("--settings is for the window: --offscreen reads none");
     }
     if parsed.new.is_some() && parsed.open.is_some() {
         bail!("--new starts an empty structure: give no file with it");

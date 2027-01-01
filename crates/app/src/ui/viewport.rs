@@ -8,7 +8,9 @@ use egui::{
 use glam::Vec3;
 use mergen3d_render::{OrbitCamera, Projection};
 
+use super::commands::Cmd;
 use super::edit::{self, AXIS_COLORS};
+use super::shortcuts::Keymap;
 use super::theme::{
     ACCENT, BG, CHROME, LINE, LINE_STRONG, MEASURE, TEXT, TEXT_MUTED, TEXT_STRONG, mono,
 };
@@ -136,7 +138,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
         draw_rulers(&painter, outer, view, &state.camera);
     }
     if state.info.blank {
-        draw_start_hint(&painter, view);
+        draw_start_hint(&painter, view, &state.keymap);
     }
     draw_readouts(&painter, view, state);
     draw_compass(&painter, view, &state.camera, &state.axes);
@@ -285,16 +287,27 @@ fn draw_rulers(painter: &Painter, outer: Rect, view: Rect, camera: &OrbitCamera)
     }
 }
 
-/// Text readouts in the corners of the view.
 /// The empty start's note in the middle of the view: how to begin.
-fn draw_start_hint(painter: &Painter, view: Rect) {
+fn draw_start_hint(painter: &Painter, view: Rect, keymap: &Keymap) {
     let center = view.center();
     let title = egui::FontId::proportional(15.0);
     painter.text(center - vec2(0.0, 12.0), Align2::CENTER_CENTER, "No structure open", title, TEXT);
-    let hint = "Ctrl+O opens a file  ·  Ctrl+N makes a new structure";
+    let does = [(Cmd::Open, "opens a file"), (Cmd::NewStructure, "makes a new structure")];
+    let hints: Vec<String> = does
+        .into_iter()
+        .map(|(command, does)| (keymap.text(command), does))
+        .filter(|(keys, _)| !keys.is_empty())
+        .map(|(keys, does)| format!("{keys} {does}"))
+        .collect();
+    let hint = if hints.is_empty() {
+        "Drop a file here, or open one from the File menu".to_owned()
+    } else {
+        hints.join("  ·  ")
+    };
     painter.text(center + vec2(0.0, 12.0), Align2::CENTER_CENTER, hint, mono(11.0), TEXT_MUTED);
 }
 
+/// Text readouts in the corners of the view.
 fn draw_readouts(painter: &Painter, view: Rect, state: &UiState) {
     let projection = match state.camera.projection {
         Projection::Perspective => "Perspective",

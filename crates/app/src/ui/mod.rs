@@ -6,16 +6,22 @@ mod adsorb;
 mod analysis;
 mod atoms;
 mod close;
+mod command_palette;
+pub mod commands;
 mod data;
 mod diffraction;
 mod edit;
 mod icons;
+pub mod layout;
+mod look;
 mod map;
 mod md;
 mod modes;
 mod panels;
+pub mod preferences;
 pub mod render;
 mod saved;
+mod shortcuts;
 mod surfaces;
 pub mod theme;
 pub mod timeline;
@@ -30,9 +36,9 @@ mod windows;
 
 pub use windows::level_text;
 
+use commands::{Cmd, item, tip};
 use egui::{
-    Align, Button, Frame, Key, Layout, Margin, Modifiers, Rect, RichText, ScrollArea, Sense,
-    Stroke, Ui, pos2, vec2,
+    Align, Button, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2,
 };
 use egui_dock::{DockArea, DockState, NodeIndex};
 use glam::Vec3;
@@ -41,15 +47,15 @@ use mergen3d_core::Element;
 use mergen3d_core::demo::Cells;
 use mergen3d_core::display::DisplayOptions;
 use mergen3d_render::{Lighting, OrbitCamera, Projection, RenderSettings, Stylize, ViewPreset};
-use theme::{
-    ACCENT, BG, CHROME, LINE, LINE_SOFT, MEASURE, TEXT, TEXT_DISABLED, TEXT_MUTED, TEXT_STRONG,
-};
+use theme::{ACCENT, BG, CHROME, LINE, LINE_SOFT, MEASURE, TEXT, TEXT_MUTED, TEXT_STRONG};
 use widgets::Segment;
 
 pub use adsorb::{ClassRow, Molecule, SiteMark};
 pub use data::{DataRow, DataUi, NewStructure};
 pub use edit::EditUi;
 pub use edit::{EditTool, Kind as EditKind};
+pub use look::{Look, projection_name, projection_named};
+pub use shortcuts::Keymap;
 pub use transform::{Amount, DopeTarget, Doping, Reduction, TransformUi};
 
 use std::collections::BTreeMap;
@@ -70,6 +76,7 @@ use crate::scene::{
     AtomStyle, BALL_AND_STICK_BOND, BondSettings, InfoCard, PairStats, Scene, SceneInfo,
     group_thousands,
 };
+use crate::settings::Settings;
 use crate::slices::{Slice, SliceSamples};
 use crate::vectors::{self, VectorStyle};
 use crate::volume_render::VolumeRender;
@@ -109,7 +116,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 8] = [
+    pub const ALL: [Tool; 8] = [
         Tool::Rotate,
         Tool::Magnify,
         Tool::Translate,
@@ -133,7 +140,7 @@ impl Tool {
         }
     }
 
-    fn name(self) -> &'static str {
+    const fn name(self) -> &'static str {
         match self {
             Tool::Rotate => "Rotate",
             Tool::Magnify => "Magnify",
@@ -156,27 +163,8 @@ impl Tool {
             Tool::Distance => "Click two atoms to measure their distance",
             Tool::Angle => "Click three atoms to measure the angle at the second",
             Tool::Dihedral => "Click four atoms to measure the dihedral angle",
-            Tool::Hide => "Click an atom to hide it · Ctrl+Shift+H shows all",
+            Tool::Hide => "Click an atom to hide it",
         }
-    }
-
-    /// Keyboard shortcut, also printed on the tool button.
-    fn key(self) -> Key {
-        match self {
-            Tool::Rotate => Key::R,
-            Tool::Magnify => Key::Z,
-            Tool::Translate => Key::T,
-            Tool::Select => Key::S,
-            Tool::Distance => Key::D,
-            Tool::Angle => Key::A,
-            Tool::Dihedral => Key::E,
-            Tool::Hide => Key::H,
-        }
-    }
-
-    /// The phase a tool that is not available yet arrives in.
-    fn phase(self) -> Option<u8> {
-        None
     }
 
     /// What the tool measures, if it measures.
@@ -187,10 +175,6 @@ impl Tool {
             Tool::Dihedral => Some(MeasureKind::Dihedral),
             _ => None,
         }
-    }
-
-    fn available(self) -> bool {
-        self.phase().is_none()
     }
 }
 
@@ -385,6 +369,8 @@ pub enum Action {
     /// Trajectory window says.
     StartSaveTrajectory,
     ResetLayout,
+    /// Bring this panel to the front.
+    ShowPanel(Tab),
     Quit,
     /// A click in the 3D view; what it hit is read back from the GPU.
     Click(ViewClick),
@@ -628,7 +614,7 @@ struct OpenWindows {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum PropertiesTab {
+pub enum PropertiesTab {
     #[default]
     General,
     Atoms,
@@ -934,7 +920,7 @@ pub struct UiState {
     pub status: Status,
     pub actions: Vec<Action>,
     pub logs: LogBuffer,
-    show_rulers: bool,
+    pub show_rulers: bool,
     /// Edit › Select › Below Height: the height (Å).
     select_below: f64,
     scene_center: Vec3,
@@ -989,6 +975,13 @@ pub struct UiState {
     pub timeline: Option<timeline::Timeline>,
     /// Elements asked for LAMMPS atom types, while the dialog is open.
     pub lammps_types: Option<timeline::LammpsTypesDialog>,
+    /// What the program remembers between runs.
+    pub settings: Settings,
+    /// The keys of every command.
+    pub keymap: Keymap,
+    /// The Preferences window.
+    pub preferences: preferences::Preferences,
+    pub command_palette: command_palette::CommandPalette,
 }
 
 impl UiState {
@@ -1087,6 +1080,10 @@ impl UiState {
             transform: TransformUi::default(),
             timeline: None,
             lammps_types: None,
+            settings: Settings::default(),
+            keymap: Keymap::default(),
+            preferences: preferences::Preferences::default(),
+            command_palette: command_palette::CommandPalette::default(),
             export: ExportOptions { width: 0, height: 0, ..ExportOptions::default() },
             export_locked: true,
             export_progress: None,
@@ -1316,6 +1313,12 @@ impl UiState {
                 return true;
             }
             "render" => w.render = true,
+            "preferences" => self.preferences.open = true,
+            "shortcuts" => {
+                self.preferences.open = true;
+                self.preferences.page = preferences::Page::Shortcuts;
+            }
+            "palette" => self.command_palette.toggle(),
             _ => return false,
         }
         true
@@ -1349,15 +1352,19 @@ impl UiState {
     /// The status line hint: the tool's, or how far a measurement got.
     fn tool_hint(&self) -> String {
         if self.edit.active {
-            return self.edit.tool.hint().to_owned();
+            return self.edit.tool.hint(&self.keymap);
         }
         match self.tool.measures() {
             Some(kind) if !self.picks.is_empty() => format!(
-                "{}: {} of {} atoms picked · click empty space or Esc to start over",
+                "{}: {} of {} atoms picked · click empty space to start over",
                 kind.name(),
                 self.picks.len(),
                 kind.atoms()
             ),
+            _ if self.tool == Tool::Hide => match self.keymap.text(Cmd::ShowHidden).as_str() {
+                "" => self.tool.hint().to_owned(),
+                keys => format!("{} · {keys} shows all", self.tool.hint()),
+            },
             _ => self.tool.hint().to_owned(),
         }
     }
@@ -1523,21 +1530,9 @@ fn vector_sources(scene: &Scene) -> Vec<VectorSource> {
     sources
 }
 
-/// The panel `--tab` names: output, atoms, summary, symmetry, log, map,
-/// diffraction, analysis or modes.
+/// The panel `--tab` and the settings file call `name` (see [`Tab::name`]).
 pub fn tab_named(name: &str) -> Option<Tab> {
-    match name {
-        "output" => Some(Tab::Output),
-        "atoms" => Some(Tab::Atoms),
-        "summary" => Some(Tab::Summary),
-        "symmetry" => Some(Tab::Symmetry),
-        "log" => Some(Tab::Log),
-        "map" => Some(Tab::Map),
-        "diffraction" => Some(Tab::Diffraction),
-        "analysis" => Some(Tab::Analysis),
-        "modes" => Some(Tab::Modes),
-        _ => None,
-    }
+    Tab::ALL.into_iter().find(|tab| tab.name() == name)
 }
 
 pub fn default_dock() -> DockState<Tab> {
@@ -1569,7 +1564,10 @@ pub fn show(ui: &mut Ui, state: &mut UiState, dock: &mut DockState<Tab>) {
     if state.is_animating() {
         ui.ctx().request_repaint();
     }
-    handle_shortcuts(ui.ctx(), state, now);
+    if (ui.ctx().zoom_factor() - state.settings.scale()).abs() > 1e-4 {
+        ui.ctx().set_zoom_factor(state.settings.scale());
+    }
+    shortcuts::handle(ui.ctx(), state, now);
     // Files dropped on the window open; only the first if there are several.
     let (dropped, hovering) = ui.input(|i| {
         let dropped = i.raw.dropped_files.first().map(|f| f.path().to_path_buf());
@@ -1625,108 +1623,8 @@ pub fn show(ui: &mut Ui, state: &mut UiState, dock: &mut DockState<Tab>) {
     volume_tools::show(ui.ctx(), state);
     timeline::lammps_types_window(ui.ctx(), state);
     video::show(ui.ctx(), state);
-}
-
-/// Tool and style shortcuts, ignored while a text field has focus.
-fn handle_shortcuts(ctx: &egui::Context, state: &mut UiState, now: f64) {
-    if ctx.egui_wants_keyboard_input() {
-        return;
-    }
-    ctx.input_mut(|input| {
-        if input.consume_key(Modifiers::COMMAND, Key::O) {
-            state.actions.push(Action::OpenDialog);
-        }
-        if input.consume_key(Modifiers::COMMAND, Key::N) {
-            state.data.new.open = true;
-        }
-        if input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
-            state.actions.push(Action::SaveAsDialog);
-        }
-        if input.consume_key(Modifiers::COMMAND, Key::S) {
-            state.actions.push(Action::SaveProject);
-        }
-        // Next and previous tab, and closing one.
-        let count = state.documents.len();
-        if count > 1 {
-            let active = state.active_document;
-            let next = input.consume_key(Modifiers::COMMAND, Key::Tab)
-                || input.consume_key(Modifiers::COMMAND, Key::PageDown);
-            let previous = input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Tab)
-                || input.consume_key(Modifiers::COMMAND, Key::PageUp);
-            if next {
-                state.actions.push(Action::SwitchDocument((active + 1) % count));
-            } else if previous {
-                state.actions.push(Action::SwitchDocument((active + count - 1) % count));
-            }
-            if input.consume_key(Modifiers::COMMAND, Key::W) {
-                state.actions.push(Action::CloseDocument(active));
-            }
-        }
-        // Ctrl+Shift+Z before Ctrl+Z, which would take it too.
-        if input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
-            || input.consume_key(Modifiers::COMMAND, Key::Y)
-        {
-            state.actions.push(Action::Redo);
-        }
-        if input.consume_key(Modifiers::COMMAND, Key::Z) {
-            state.actions.push(Action::Undo);
-        }
-        // A move or turn under way takes the other keys.
-        if edit::keys(input, state) {
-            return;
-        }
-        let commands = [
-            (Modifiers::COMMAND, Key::A, Action::SelectAll),
-            (Modifiers::NONE, Key::Escape, Action::SelectNone),
-            (Modifiers::COMMAND, Key::I, Action::InvertSelection),
-            (Modifiers::COMMAND | Modifiers::SHIFT, Key::H, Action::ShowAll),
-            (Modifiers::COMMAND, Key::H, Action::HideSelected),
-        ];
-        for (modifiers, key, action) in commands {
-            if input.consume_key(modifiers, key) {
-                state.actions.push(action);
-            }
-        }
-        // Edit mode has its own keys for these letters.
-        let viewing = !state.edit.active;
-        for tool in Tool::ALL.into_iter().filter(|t| t.available() && viewing) {
-            if input.consume_key(Modifiers::NONE, tool.key()) {
-                state.set_tool(tool);
-            }
-        }
-        for (key, style) in [
-            (Key::Num1, AtomStyle::BallAndStick),
-            (Key::Num2, AtomStyle::SpaceFilling),
-            (Key::Num3, AtomStyle::Polyhedral),
-            (Key::Num4, AtomStyle::Wireframe),
-            (Key::Num5, AtomStyle::Stick),
-        ] {
-            if input.consume_key(Modifiers::NONE, key) {
-                state.set_style(style);
-            }
-        }
-        if input.consume_key(Modifiers::NONE, Key::Home) {
-            state.fit_view(now);
-        }
-        // Playback, while a trajectory is shown.
-        if state.timeline.is_some() {
-            let keys = [
-                (Modifiers::NONE, Key::Space, timeline::PlaybackAction::Toggle),
-                (Modifiers::NONE, Key::ArrowLeft, timeline::PlaybackAction::Step(-1)),
-                (Modifiers::NONE, Key::ArrowRight, timeline::PlaybackAction::Step(1)),
-                (Modifiers::SHIFT, Key::ArrowLeft, timeline::PlaybackAction::Step(-10)),
-                (Modifiers::SHIFT, Key::ArrowRight, timeline::PlaybackAction::Step(10)),
-            ];
-            for (modifiers, key, action) in keys {
-                if input.consume_key(modifiers, key) {
-                    state.actions.push(Action::Playback(action));
-                }
-            }
-            if input.consume_key(Modifiers::NONE, Key::K) {
-                state.add_camera_key();
-            }
-        }
-    });
+    preferences::show(ui.ctx(), state);
+    command_palette::show(ui.ctx(), state, now);
 }
 
 struct Viewer<'a> {
@@ -1823,221 +1721,130 @@ fn menu_bar(ui: &mut Ui, state: &mut UiState, now: f64) {
         );
         ui.add_space(10.0);
         egui::MenuBar::new().ui(ui, |ui| menus(ui, state, now));
-        ui.with_layout(Layout::right_to_left(Align::Center), command_field);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| command_field(ui, state));
     });
 }
 
-/// Undo and Redo, named after what they would do.
-fn undo_redo_items(ui: &mut Ui, state: &mut UiState) {
-    let items = [
-        ("Undo", "Ctrl+Z", state.edit.undo.clone(), Action::Undo),
-        ("Redo", "Ctrl+Y", state.edit.redo.clone(), Action::Redo),
-    ];
-    for (verb, shortcut, what, action) in items {
-        let label = what.as_deref().map_or_else(|| verb.to_owned(), |d| format!("{verb} {d}"));
-        if ui.add_enabled(what.is_some(), Button::new(label).shortcut_text(shortcut)).clicked() {
-            state.actions.push(action);
-        }
+/// Several commands as menu items.
+fn items(ui: &mut Ui, state: &mut UiState, now: f64, commands: &[Cmd]) {
+    for &command in commands {
+        item(ui, state, now, command);
     }
 }
 
 fn menus(ui: &mut Ui, state: &mut UiState, now: f64) {
     ui.menu_button("File", |ui| {
-        if ui.add(Button::new("New Structure...").shortcut_text("Ctrl+N")).clicked() {
-            state.data.new.open = true;
-        }
-        if ui.add(Button::new("Open...").shortcut_text("Ctrl+O")).clicked() {
-            state.actions.push(Action::OpenDialog);
-        }
-        if ui
-            .button("Open NEB Folder...")
-            .on_hover_text(
-                "A folder of VASP NEB images 00, 01, … (CONTCAR, else POSCAR in each) \
-                 opened as the frames of one trajectory",
-            )
-            .clicked()
-        {
-            state.actions.push(Action::OpenNebDialog);
-        }
-        if ui
-            .add(Button::new("Save Project").shortcut_text("Ctrl+S"))
-            .on_hover_text("Structures, phases and view in one .mergen file")
-            .clicked()
-        {
-            state.actions.push(Action::SaveProject);
-        }
-        if ui.button("Save Project As...").clicked() {
-            state.actions.push(Action::SaveProjectAs);
-        }
-        if ui.add(Button::new("Save Structure As...").shortcut_text("Ctrl+Shift+S")).clicked() {
-            state.actions.push(Action::SaveAsDialog);
-        }
-        let volume = state.volume.is_some();
-        if ui
-            .add_enabled(volume, Button::new("Save Volumetric Data As..."))
-            .on_disabled_hover_text("The open file has no volumetric data")
-            .clicked()
-        {
-            state.actions.push(Action::SaveVolumeDialog);
-        }
+        items(ui, state, now, &[Cmd::NewStructure, Cmd::Open]);
+        recent_menu(ui, state, now);
+        items(
+            ui,
+            state,
+            now,
+            &[
+                Cmd::OpenNeb,
+                Cmd::SaveProject,
+                Cmd::SaveProjectAs,
+                Cmd::SaveStructure,
+                Cmd::SaveVolume,
+            ],
+        );
         ui.separator();
-        if ui.button("Export Image...").clicked() {
-            state.open_export();
-        }
-        if ui
-            .button("Render Image...")
-            .on_hover_text("A path traced image: light, materials and samples")
-            .clicked()
-        {
-            state.windows.render = true;
-        }
-        if ui
-            .button("Export Video...")
-            .on_hover_text(
-                "The trajectory's frames, or a camera animation, as an MP4, GIF or PNG sequence",
-            )
-            .clicked()
-        {
-            state.open_video();
-        }
-        let trajectory = state.timeline.as_ref().is_some_and(|t| !t.camera_only);
-        if ui
-            .add_enabled(trajectory, Button::new("Save Trajectory As..."))
-            .on_hover_text(
-                "Frames of the open trajectory as an XDATCAR, extended XYZ, LAMMPS dump or ASE trajectory",
-            )
-            .on_disabled_hover_text("No trajectory is open")
-            .clicked()
-        {
-            state.windows.save_trajectory = true;
-        }
+        let exports = [Cmd::ExportImage, Cmd::RenderImage, Cmd::ExportVideo, Cmd::SaveTrajectory];
+        items(ui, state, now, &exports);
         ui.separator();
-        if ui.button("Exit").clicked() {
-            state.actions.push(Action::Quit);
-        }
+        item(ui, state, now, Cmd::Exit);
     });
     ui.menu_button("Edit", |ui| {
-        undo_redo_items(ui, state);
+        items(ui, state, now, &[Cmd::Undo, Cmd::Redo]);
         ui.separator();
-        let items = [
-            ("Select All", "Ctrl+A", Action::SelectAll),
-            ("Select None", "Esc", Action::SelectNone),
-            ("Invert Selection", "Ctrl+I", Action::InvertSelection),
-            ("Hide Selected", "Ctrl+H", Action::HideSelected),
-            ("Show Hidden", "Ctrl+Shift+H", Action::ShowAll),
-        ];
-        for (i, (label, shortcut, action)) in items.into_iter().enumerate() {
-            if i == 3 {
-                ui.separator();
-            }
-            if ui.add(Button::new(label).shortcut_text(shortcut)).clicked() {
-                state.actions.push(action);
-            }
-        }
-        ui.menu_button("Select", |ui| select_menu(ui, state));
+        items(ui, state, now, &[Cmd::SelectAll, Cmd::SelectNone, Cmd::InvertSelection]);
         ui.separator();
-        if ui.button("Bonds...").clicked() {
-            state.windows.bonds = true;
-        }
-        if ui
-            .button("Edit Data...")
-            .on_hover_text("Cell, space group and sites as numbers")
-            .clicked()
-        {
-            state.data.open = true;
-        }
-        if ui
-            .button("Transform...")
-            .on_hover_text(
-                "Supercell, cell matrix, Niggli or standard cell, strain, doping, slab, interface",
-            )
-            .clicked()
-        {
-            state.transform.open = true;
-        }
+        items(ui, state, now, &[Cmd::HideSelected, Cmd::ShowHidden]);
+        ui.menu_button("Select", |ui| select_menu(ui, state, now));
+        ui.separator();
+        items(ui, state, now, &[Cmd::Bonds, Cmd::StructureData, Cmd::Transform]);
+        ui.separator();
+        item(ui, state, now, Cmd::Preferences);
     });
     ui.menu_button("View", |ui| {
-        projection_radios(ui, state);
+        let projections = [Projection::Perspective, Projection::Orthographic];
+        items(ui, state, now, &projections.map(Cmd::View));
         ui.separator();
-        ui.menu_button("View Along", |ui| view_along_buttons(ui, state, now));
-        if ui.button("Fit to Window    Home").clicked() {
-            state.fit_view(now);
-        }
+        ui.menu_button("View Along", |ui| {
+            for (i, (label, _)) in commands::ALONG.into_iter().enumerate() {
+                commands::item_called(ui, state, now, Cmd::Along(i), label.into());
+            }
+        });
+        item(ui, state, now, Cmd::Fit);
         ui.separator();
-        let trajectory = state.timeline.as_ref().is_some_and(|t| !t.camera_only);
-        let mut animating = state.camera_clock.is_some();
-        if ui
-            .add_enabled(!trajectory, egui::Checkbox::new(&mut animating, "Camera Animation"))
-            .on_hover_text("A timeline for camera keys and a turntable, for a video of the view")
-            .on_disabled_hover_text("The trajectory's strip takes the camera keys")
-            .changed()
-        {
-            state.toggle_camera_animation();
-        }
-        ui.checkbox(&mut state.show_rulers, "Rulers");
-        ui.checkbox(&mut state.continuous, "Continuous Redraw")
-            .on_hover_text("Redraw every frame to measure FPS");
-        if ui.button("Reset Layout").clicked() {
-            state.actions.push(Action::ResetLayout);
-        }
+        items(ui, state, now, &[Cmd::CameraAnimation, Cmd::Rulers, Cmd::Continuous]);
+        item(ui, state, now, Cmd::ResetLayout);
+        ui.separator();
+        ui.menu_button("Interface Size", |ui| {
+            items(
+                ui,
+                state,
+                now,
+                &[Cmd::LargerInterface, Cmd::SmallerInterface, Cmd::ResetInterface],
+            );
+        });
+        item(ui, state, now, Cmd::Palette);
     });
     ui.menu_button("Objects", |ui| {
-        if ui.button("Properties...").clicked() {
-            state.windows.properties = true;
-        }
-        if ui.button("Boundary...").clicked() {
-            state.windows.boundary = true;
-        }
-        if ui.button("Bonds...").clicked() {
-            state.windows.bonds = true;
-        }
-        if ui.button("Polyhedra...").clicked() {
-            state.windows.polyhedra = true;
-        }
-        if ui.add_enabled(state.built.periodic, Button::new("Lattice Planes...")).clicked() {
-            state.windows.planes = true;
-        }
-        if ui.button("Vectors...").clicked() {
-            state.windows.vectors = true;
-        }
-        if ui
-            .add_enabled(state.volume.is_some(), Button::new("Isosurfaces..."))
-            .on_disabled_hover_text("Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid")
-            .clicked()
-        {
-            state.windows.isosurfaces = true;
-        }
-        if ui
-            .add_enabled(state.volume.is_some(), Button::new("Slices..."))
-            .on_disabled_hover_text("Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid")
-            .clicked()
-        {
-            state.windows.slices = true;
-        }
-        if ui
-            .add_enabled(state.volume.is_some(), Button::new("Volume Rendering..."))
-            .on_disabled_hover_text("Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid")
-            .clicked()
-        {
-            state.windows.volume_render = true;
-        }
-        if ui.button("Measurements...").clicked() {
-            state.windows.measurements = true;
-        }
-        if ui.button("Orientation...").clicked() {
-            state.windows.orientation = true;
-        }
+        items(
+            ui,
+            state,
+            now,
+            &[
+                Cmd::Properties(PropertiesTab::General),
+                Cmd::Boundary,
+                Cmd::Bonds,
+                Cmd::Polyhedra,
+                Cmd::Planes,
+                Cmd::Vectors,
+                Cmd::Isosurfaces,
+                Cmd::Slices,
+                Cmd::VolumeRendering,
+                Cmd::Measurements,
+                Cmd::Orientation,
+            ],
+        );
     });
-    ui.menu_button("Utilities", |ui| utilities_items(ui, state));
-    ui.menu_button("Help", |ui| {
-        if ui.button("About MERGEN3D").clicked() {
-            state.windows.about = true;
-        }
-    });
+    ui.menu_button("Utilities", |ui| utilities_items(ui, state, now));
+    ui.menu_button("Help", |ui| items(ui, state, now, &[Cmd::Shortcuts, Cmd::About]));
+}
+
+/// File › Open Recent: the files opened last, the newest first.
+fn recent_menu(ui: &mut Ui, state: &mut UiState, now: f64) {
+    let files = state.settings.recent.files().to_vec();
+    let none = if state.settings.recent.remembers() {
+        "No file was opened yet"
+    } else {
+        "Recent files are not remembered (Edit › Preferences)"
+    };
+    let mut chosen = None;
+    ui.add_enabled_ui(!files.is_empty(), |ui| {
+        ui.menu_button("Open Recent", |ui| {
+            for path in &files {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                let response = ui.button(name.into_owned());
+                if response.on_hover_text(path.display().to_string()).clicked() {
+                    chosen = Some(path.clone());
+                }
+            }
+            ui.separator();
+            item(ui, state, now, Cmd::ClearRecent);
+        });
+    })
+    .response
+    .on_disabled_hover_text(none);
+    if let Some(path) = chosen {
+        state.actions.push(Action::Open(path));
+    }
 }
 
 /// Edit › Select: atoms by element, site, Wyckoff position or symmetry.
-fn select_menu(ui: &mut Ui, state: &mut UiState) {
+fn select_menu(ui: &mut Ui, state: &mut UiState, now: f64) {
     let mut chosen = None;
     ui.menu_button("Element", |ui| {
         for &element in &state.built.elements {
@@ -2073,15 +1880,7 @@ fn select_menu(ui: &mut Ui, state: &mut UiState) {
     })
     .response
     .on_disabled_hover_text("No space group was found for this structure");
-    let any = state.status.selected > 0;
-    if ui
-        .add_enabled(any, Button::new("Equivalent Atoms"))
-        .on_hover_text("Atoms equivalent by symmetry to a selected one")
-        .on_disabled_hover_text("Select atoms first")
-        .clicked()
-    {
-        chosen = Some(SelectBy::Equivalent);
-    }
+    item(ui, state, now, Cmd::SelectEquivalent);
     // A click in the height field must not close the menu, as any click
     // in a menu does by default.
     let config = egui::containers::menu::MenuConfig::new()
@@ -2114,113 +1913,42 @@ fn select_menu(ui: &mut Ui, state: &mut UiState) {
     }
 }
 
-fn utilities_items(ui: &mut Ui, state: &mut UiState) {
-    let volume = state.volume.is_some();
-    let needs_grid = "Open a CHGCAR, LOCPOT, ELFCAR, cube or XSF file with a grid";
-    if ui
-        .add_enabled(volume, Button::new("Volume Arithmetic..."))
-        .on_hover_text("New fields from a formula over the data and other files, such as A - B - C")
-        .on_disabled_hover_text(needs_grid)
-        .clicked()
-    {
-        state.windows.arithmetic = true;
-    }
-    if ui
-        .add_enabled(volume, Button::new("Sphere Integrals..."))
-        .on_hover_text("Charge, moment or any field summed over spheres around atoms or a point")
-        .on_disabled_hover_text(needs_grid)
-        .clicked()
-    {
-        state.windows.integrals = true;
-    }
+fn utilities_items(ui: &mut Ui, state: &mut UiState, now: f64) {
+    items(ui, state, now, &[Cmd::Arithmetic, Cmd::Integrals]);
     ui.separator();
-    let crystal = state.diffraction.has_crystal();
-    let needs_crystal = "Open a crystal: a structure with a periodic cell";
-    if ui
-        .add_enabled(crystal, Button::new("Powder Diffraction Pattern..."))
-        .on_hover_text("X-ray and neutron powder patterns, the peak table and a measured overlay")
-        .on_disabled_hover_text(needs_crystal)
-        .clicked()
-    {
-        state.actions.push(Action::ShowDiffraction(crate::diffraction::View::Powder));
-    }
-    if ui
-        .add_enabled(crystal, Button::new("Electron Diffraction..."))
-        .on_hover_text("The spots of a zone axis, kinematically (SAED)")
-        .on_disabled_hover_text(needs_crystal)
-        .clicked()
-    {
-        state.actions.push(Action::ShowDiffraction(crate::diffraction::View::Electron));
-    }
+    use crate::diffraction::View as Diffraction;
+    let views = [Diffraction::Powder, Diffraction::Electron];
+    items(ui, state, now, &views.map(Cmd::Diffraction));
     ui.separator();
-    let atoms = state.analysis.sites.has_atoms();
-    let needs_atoms = "Open a structure";
-    if ui
-        .add_enabled(atoms, Button::new("Coordination & Bond Valence..."))
-        .on_hover_text(
-            "Each site's neighbours, bond-valence sum, oxidation state and polyhedron distortion",
-        )
-        .on_disabled_hover_text(needs_atoms)
-        .clicked()
-    {
-        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Sites));
-    }
-    if ui
-        .add_enabled(atoms, Button::new("Radial Distribution..."))
-        .on_hover_text("Partial and total g(r), and running coordination numbers")
-        .on_disabled_hover_text(needs_atoms)
-        .clicked()
-    {
-        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Rdf));
-    }
-    if ui
-        .add_enabled(crystal, Button::new("Crystal Shape (Wulff)..."))
-        .on_hover_text("The equilibrium shape from surface energies of face families")
-        .on_disabled_hover_text(needs_crystal)
-        .clicked()
-    {
-        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Wulff));
-    }
-    if ui
-        .add_enabled(state.analysis.md.has_source(), Button::new("Molecular Dynamics..."))
-        .on_hover_text(
-            "Energy, temperature, distances and bond lengths against time, mean squared \
-             displacement and the radial distribution averaged over the run",
-        )
-        .on_disabled_hover_text("Open a trajectory")
-        .clicked()
-    {
-        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Md));
-    }
+    use crate::analysis::View as Analysis;
+    let views = [Analysis::Sites, Analysis::Rdf, Analysis::Wulff, Analysis::Md];
+    items(ui, state, now, &views.map(Cmd::Analysis));
     ui.add_enabled(false, Button::new("Symmetry...")).on_disabled_hover_text(
         "The symmetry panel with its tolerances is planned for a later phase",
     );
 }
 
-/// Placeholder for the command palette (Phase 10).
-fn command_field(ui: &mut Ui) {
+/// The field in the menu bar that opens the command palette.
+fn command_field(ui: &mut Ui, state: &mut UiState) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(280.0, ui.available_height()), Sense::hover());
+        ui.allocate_exact_size(vec2(280.0, ui.available_height()), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let painter = ui.painter();
+    let (fill, color) =
+        if response.hovered() { (theme::HOVER, TEXT) } else { (CHROME, TEXT_MUTED) };
+    painter.rect_filled(rect, 0.0, fill);
     painter.vline(rect.left() + 0.5, rect.y_range(), Stroke::new(1.0, LINE));
-    let x = widgets::cell(
-        ui,
-        rect,
-        rect.left() + 12.0,
-        RichText::new(">").font(theme::mono(11.0)),
-        TEXT_DISABLED,
-    );
-    widgets::cell(
-        ui,
-        rect,
-        x + 8.0,
-        RichText::new("Run command…").font(theme::mono(11.0)),
-        TEXT_DISABLED,
-    );
-    let kbd = Rect::from_center_size(pos2(rect.right() - 40.0, rect.center().y), vec2(52.0, 18.0));
-    painter.rect_stroke(kbd, 2.0, Stroke::new(1.0, theme::LINE_STRONG), egui::StrokeKind::Inside);
-    painter.text(kbd.center(), egui::Align2::CENTER_CENTER, "CTRL K", theme::mono(9.5), TEXT_MUTED);
-    response.on_hover_text("The command palette arrives in Phase 10");
+    let prompt = RichText::new(">").font(theme::mono(11.0));
+    let x = widgets::cell(ui, rect, rect.left() + 12.0, prompt, ACCENT);
+    let text = RichText::new("Run command…").font(theme::mono(11.0));
+    widgets::cell(ui, rect, x + 8.0, text, color);
+    let keys = state.keymap.text(Cmd::Palette);
+    if !keys.is_empty() {
+        widgets::keycap(ui, pos2(rect.right() - 14.0, rect.center().y), &keys);
+    }
+    if response.on_hover_text("Find and run any command, tab, recent file or selection").clicked() {
+        state.command_palette.toggle();
+    }
 }
 
 fn document_strip(ui: &mut Ui, state: &mut UiState) {
@@ -2232,7 +1960,8 @@ fn document_strip(ui: &mut Ui, state: &mut UiState) {
         let mut closed = None;
         for (i, tab) in state.documents.iter().enumerate() {
             let active = i == state.active_document;
-            let response = document_tab(ui, i + 1, tab, active, closable);
+            let close_tip = tip(&state.keymap, Cmd::CloseTab, "Close");
+            let response = document_tab(ui, i + 1, tab, active, closable.then_some(&*close_tip));
             let tip = match (&state.documents_locked, active) {
                 (Some(why), false) => format!(
                     "{}
@@ -2254,7 +1983,7 @@ fn document_strip(ui: &mut Ui, state: &mut UiState) {
         }
         ui.add_space(4.0);
         if icons::button(ui, Icon::Plus, 26.0, false, true)
-            .on_hover_text("Open a structure in a new tab (Ctrl+O)")
+            .on_hover_text(tip(&state.keymap, Cmd::Open, "Open a structure in a new tab"))
             .clicked()
         {
             state.actions.push(Action::OpenDialog);
@@ -2276,7 +2005,7 @@ fn document_tab(
     index: usize,
     tab: &DocumentTab,
     active: bool,
-    closable: bool,
+    close_tip: Option<&str>,
 ) -> TabResponse {
     let index_text = RichText::new(format!("{index:02}")).font(theme::mono(10.0));
     let name_text = RichText::new(tab.name.as_str()).size(13.0);
@@ -2295,7 +2024,7 @@ fn document_tab(
                 .x
         })
         .collect();
-    let close_width = if closable { 18.0 } else { 0.0 };
+    let close_width = if close_tip.is_some() { 18.0 } else { 0.0 };
     let width = 14.0 + widths.iter().sum::<f32>() + 16.0 + 16.0 + close_width;
     let (rect, response) =
         ui.allocate_exact_size(vec2(width, ui.available_height()), Sense::click());
@@ -2316,7 +2045,7 @@ fn document_tab(
         painter.rect_filled(bar, 0.0, ACCENT);
     }
     let mut close = false;
-    if closable && (active || response.hovered()) {
+    if let Some(close_tip) = close_tip.filter(|_| active || response.hovered()) {
         let center = pos2(rect.right() - 16.0, rect.center().y);
         let button = Rect::from_center_size(center, vec2(16.0, 16.0));
         let id = ui.make_persistent_id(("close_document", index));
@@ -2330,7 +2059,7 @@ fn document_tab(
         let painter = ui.painter();
         painter.line_segment([center + vec2(-d, -d), center + vec2(d, d)], stroke);
         painter.line_segment([center + vec2(-d, d), center + vec2(d, -d)], stroke);
-        close = hit.on_hover_text("Close (Ctrl+W)").clicked();
+        close = hit.on_hover_text(close_tip).clicked();
     }
     TabResponse { tab: response, close }
 }
@@ -2350,42 +2079,58 @@ fn set_projection(state: &mut UiState, projection: Projection) {
 }
 
 fn view_along_buttons(ui: &mut Ui, state: &mut UiState, now: f64) {
-    let presets = [
-        ("a axis", ViewPreset::ALONG_A),
-        ("b axis", ViewPreset::ALONG_B),
-        ("c axis", ViewPreset::ALONG_C),
-        ("-a axis", ViewPreset::Left),
-        ("-b axis", ViewPreset::Front),
-        ("-c axis", ViewPreset::Bottom),
-    ];
-    for (label, preset) in presets {
+    for (label, preset) in commands::ALONG {
         if ui.button(label).clicked() {
             state.view_preset(now, preset);
         }
     }
 }
 
+/// Width of the toolbar from which it has room for the names of its groups,
+/// for the projections, and for the views along the axes.
+const TOOLBAR_NAMES: f32 = 1000.0;
+const TOOLBAR_PROJECTION: f32 = 860.0;
+const TOOLBAR_AXES: f32 = 730.0;
+
 fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let size = 30.0;
+        // A narrow window, or a large interface, leaves out the names of the
+        // groups first, then what the View menu has too.
+        let room = ui.available_width();
+        let caption = |ui: &mut Ui, name| {
+            if room >= TOOLBAR_NAMES {
+                caption(ui, name);
+            }
+        };
         caption(ui, "File");
         if icons::button(ui, Icon::New, size, false, true)
-            .on_hover_text("New structure: an empty molecule or crystal (Ctrl+N)")
+            .on_hover_text(tip(
+                &state.keymap,
+                Cmd::NewStructure,
+                "New structure: an empty molecule or crystal",
+            ))
             .clicked()
         {
             state.data.new.open = true;
         }
         if icons::button(ui, Icon::Open, size, false, true)
-            .on_hover_text("Open a structure file (Ctrl+O), or drop one on the window")
+            .on_hover_text(tip(
+                &state.keymap,
+                Cmd::Open,
+                "Open a structure file, or drop one on the window",
+            ))
             .clicked()
         {
             state.actions.push(Action::OpenDialog);
         }
         if icons::button(ui, Icon::Save, size, false, true)
-            .on_hover_text(
-                "Save the project: structures, phases and view in one .mergen file (Ctrl+S)",
-            )
+            .on_hover_text(tip(
+                &state.keymap,
+                Cmd::SaveProject,
+                "Save the project: structures, phases and view in one .mergen file",
+            ))
             .clicked()
         {
             state.actions.push(Action::SaveProject);
@@ -2400,48 +2145,57 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
         caption(ui, "Edit");
         let undo = state.edit.undo.as_deref();
         if icons::button(ui, Icon::Undo, size, false, undo.is_some())
-            .on_hover_text(undo.map_or("Nothing to undo".into(), |d| format!("Undo {d} (Ctrl+Z)")))
+            .on_hover_text(undo.map_or("Nothing to undo".into(), |d| {
+                tip(&state.keymap, Cmd::Undo, &format!("Undo {d}"))
+            }))
             .clicked()
         {
             state.actions.push(Action::Undo);
         }
         let redo = state.edit.redo.as_deref();
         if icons::button(ui, Icon::Redo, size, false, redo.is_some())
-            .on_hover_text(redo.map_or("Nothing to redo".into(), |d| format!("Redo {d} (Ctrl+Y)")))
+            .on_hover_text(redo.map_or("Nothing to redo".into(), |d| {
+                tip(&state.keymap, Cmd::Redo, &format!("Redo {d}"))
+            }))
             .clicked()
         {
             state.actions.push(Action::Redo);
         }
-        group_gap(ui);
-        caption(ui, "View");
-        let axes = [Segment::new("a"), Segment::new("b"), Segment::new("c")];
-        let presets = [ViewPreset::ALONG_A, ViewPreset::ALONG_B, ViewPreset::ALONG_C];
-        for ((response, preset), axis) in widgets::segmented(ui, "axes", &axes, None, 30.0)
-            .into_iter()
-            .zip(presets)
-            .zip(["a", "b", "c"])
-        {
-            if response.on_hover_text(format!("View along {axis}")).clicked() {
-                state.view_preset(now, preset);
+        if room >= TOOLBAR_AXES {
+            group_gap(ui);
+            caption(ui, "View");
+            let axes = [Segment::new("a"), Segment::new("b"), Segment::new("c")];
+            let presets = [ViewPreset::ALONG_A, ViewPreset::ALONG_B, ViewPreset::ALONG_C];
+            for ((response, preset), axis) in widgets::segmented(ui, "axes", &axes, None, 30.0)
+                .into_iter()
+                .zip(presets)
+                .zip(["a", "b", "c"])
+            {
+                if response.on_hover_text(format!("View along {axis}")).clicked() {
+                    state.view_preset(now, preset);
+                }
+            }
+            if icons::button(ui, Icon::Fit, size, false, true)
+                .on_hover_text(tip(&state.keymap, Cmd::Fit, "Fit to window"))
+                .clicked()
+            {
+                state.fit_view(now);
             }
         }
-        if icons::button(ui, Icon::Fit, size, false, true)
-            .on_hover_text("Fit to window (Home)")
-            .clicked()
-        {
-            state.fit_view(now);
-        }
-        group_gap(ui);
-        caption(ui, "Proj");
-        let projections = [Projection::Perspective, Projection::Orthographic];
-        let selected = projections.iter().position(|&p| p == state.camera.projection);
-        let segments = [Segment::new("PERSP"), Segment::new("ORTHO")];
-        for (response, projection) in widgets::segmented(ui, "projection", &segments, selected, 0.0)
-            .into_iter()
-            .zip(projections)
-        {
-            if response.clicked() {
-                set_projection(state, projection);
+        if room >= TOOLBAR_PROJECTION {
+            group_gap(ui);
+            caption(ui, "Proj");
+            let projections = [Projection::Perspective, Projection::Orthographic];
+            let selected = projections.iter().position(|&p| p == state.camera.projection);
+            let segments = [Segment::new("PERSP"), Segment::new("ORTHO")];
+            for (response, projection) in
+                widgets::segmented(ui, "projection", &segments, selected, 0.0)
+                    .into_iter()
+                    .zip(projections)
+            {
+                if response.clicked() {
+                    set_projection(state, projection);
+                }
             }
         }
 
@@ -2459,7 +2213,7 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
                     let label = |text: &str| theme::caps(text, 10.5, TEXT);
-                    ui.menu_button(label("Utilities"), |ui| utilities_items(ui, state));
+                    ui.menu_button(label("Utilities"), |ui| utilities_items(ui, state, now));
                     ui.menu_button(label("Properties"), |ui| {
                         let tabs = [
                             ("General & Lighting...", PropertiesTab::General),
@@ -2487,9 +2241,13 @@ fn toolbar(ui: &mut Ui, state: &mut UiState, now: f64) {
                                 .selected(state.edit.active),
                         )
                         .on_hover_text(if state.edit.active {
-                            "Leave edit mode (Tab)"
+                            tip(&state.keymap, Cmd::EditMode, "Leave edit mode")
                         } else {
-                            "Edit the structure: move, turn, add and delete atoms (Tab)"
+                            tip(
+                                &state.keymap,
+                                Cmd::EditMode,
+                                "Edit the structure: move, turn, add and delete atoms",
+                            )
                         })
                         .clicked()
                     {
@@ -2515,14 +2273,10 @@ fn tool_strip(ui: &mut Ui, state: &mut UiState) {
         return;
     }
     for tool in Tool::ALL {
-        let available = tool.available();
-        let key = format!("{:?}", tool.key());
-        let response = widgets::tool_button(ui, tool.icon(), &key, state.tool == tool, available);
-        let tip = match tool.phase() {
-            None => format!("{}  ({key})\n{}", tool.name(), tool.hint()),
-            Some(phase) => format!("{}: {} (Phase {phase})", tool.name(), tool.hint()),
-        };
-        if response.on_hover_text(tip).clicked() {
+        let key = state.keymap.short(Cmd::Tool(tool));
+        let response = widgets::tool_button(ui, tool.icon(), &key, state.tool == tool, true);
+        let name = tip(&state.keymap, Cmd::Tool(tool), tool.name());
+        if response.on_hover_text(format!("{name}\n{}", tool.hint())).clicked() {
             state.set_tool(tool);
         }
         if tool == Tool::Translate {
@@ -2540,14 +2294,10 @@ fn tool_strip(ui: &mut Ui, state: &mut UiState) {
 fn edit_strip(ui: &mut Ui, state: &mut UiState) {
     for tool in EditTool::ALL {
         let selected = state.edit.tool == tool;
-        let response = widgets::tool_button(ui, tool.icon(), tool.key(), selected, true);
+        let key = tool.command().map_or_else(String::new, |c| state.keymap.short(c));
+        let response = widgets::tool_button(ui, tool.icon(), &key, selected, true);
         if response
-            .on_hover_text(format!(
-                "{}
-{}",
-                tool.name(),
-                tool.hint()
-            ))
+            .on_hover_text(format!("{}\n{}", tool.name(), tool.hint(&state.keymap)))
             .clicked()
         {
             state.edit.tool = tool;
@@ -2559,16 +2309,21 @@ fn edit_strip(ui: &mut Ui, state: &mut UiState) {
         rect.center().y,
         Stroke::new(1.0, LINE),
     );
-    if widgets::tool_button(ui, Icon::Rotate, "Tab", false, true)
-        .on_hover_text("Leave edit mode (Tab): back to the view tools")
+    let key = state.keymap.short(Cmd::EditMode);
+    if widgets::tool_button(ui, Icon::Rotate, &key, false, true)
+        .on_hover_text("Leave edit mode: back to the view tools")
         .clicked()
     {
         edit::toggle(state);
     }
 }
 
+/// Width of the status bar from which it has room for the GPU's name.
+const STATUS_GPU: f32 = 1060.0;
+
 fn status_bar(ui: &mut Ui, state: &UiState) {
     ui.horizontal_centered(|ui| {
+        let wide = ui.available_width() >= STATUS_GPU;
         ui.spacing_mut().item_spacing.x = 0.0;
         // Ready marker: a small accent square in front of the message.
         let (rect, _) = ui.allocate_exact_size(vec2(19.0, ui.available_height()), Sense::hover());
@@ -2620,8 +2375,10 @@ fn status_bar(ui: &mut Ui, state: &UiState) {
             widgets::status_cell(ui, "Frame", &frame, true);
             let [w, h] = state.viewport_px;
             widgets::status_cell(ui, "View", &format!("{w}×{h}"), true);
-            let gpu = format!("{} · {:.1} MB", state.status.gpu, state.status.gpu_mb);
-            widgets::status_cell(ui, "GPU", &gpu, true);
+            if wide {
+                let gpu = format!("{} · {:.1} MB", state.status.gpu, state.status.gpu_mb);
+                widgets::status_cell(ui, "GPU", &gpu, true);
+            }
             ui.min_rect().width()
         });
         // No repaint for it: the readouts change with every frame.
@@ -2634,18 +2391,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_shortcuts_are_unique() {
-        let mut keys: Vec<Key> = Tool::ALL.iter().map(|t| t.key()).collect();
-        keys.sort_by_key(|k| format!("{k:?}"));
-        keys.dedup();
-        assert_eq!(keys.len(), Tool::ALL.len());
-        // Style shortcuts use digits, so they never clash with tool letters.
-        assert!(!keys.contains(&Key::Num1) && !keys.contains(&Key::Num2));
-    }
-
-    #[test]
     fn measuring_tools_take_their_atoms_and_let_go_on_switching() {
-        assert!(Tool::ALL.into_iter().all(Tool::available));
         let kinds: Vec<usize> =
             Tool::ALL.into_iter().filter_map(Tool::measures).map(MeasureKind::atoms).collect();
         assert_eq!(kinds, [2, 3, 4]);

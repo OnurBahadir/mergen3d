@@ -4,18 +4,17 @@
 //! What a file lacks or gets wrong keeps its current value.
 
 use glam::{DVec3, Vec3};
-use mergen3d_core::{ColorScheme, Element};
-use mergen3d_render::{Lighting, Projection, Stylize};
+use mergen3d_core::Element;
 use serde_json::{Value, json};
 
-use super::{LabelMode, Shading, UiState};
+use super::look::{Look, projection_name, projection_named};
+use super::{LabelMode, UiState};
 use crate::animation::{CameraClock, CameraTrack};
 use crate::integrals::Centers;
 use crate::isosurfaces::{ColorSource, FieldChoice, Gradient, IsoLevel, field_named};
 use crate::measure::{AtomImage, MeasureKind, Measurement};
 use crate::planes::LatticePlane;
 use crate::project::{color_from, color_hex, numbers};
-use crate::scene::AtomStyle;
 use crate::slices::{Slice, SlicePlane};
 use crate::vectors::Anchor;
 use crate::volume_render::OpacityPoint;
@@ -24,31 +23,11 @@ impl UiState {
     /// The shown structure's view settings, for a project file.
     pub fn project_view(&self) -> Value {
         let c = &self.camera;
-        let projection = match c.projection {
-            Projection::Perspective => "perspective",
-            Projection::Orthographic => "orthographic",
-        };
-        let lighting = match self.lighting {
-            Lighting::Realistic => "realistic",
-            Lighting::Classic => "classic",
-            Lighting::Stylized => "stylized",
-        };
-        let s = &self.shading;
         let labels = match self.labels {
             LabelMode::Off => "off",
             LabelMode::Selected => "selected",
             LabelMode::All => "all",
         };
-        let scheme = match self.palette.scheme {
-            ColorScheme::Jmol => "jmol",
-            ColorScheme::Rasmol => "rasmol",
-        };
-        let elements: Vec<Value> = self
-            .palette
-            .changes()
-            .into_iter()
-            .map(|(e, color, radius)| json!([e.symbol(), color.map(color_hex), radius]))
-            .collect();
         let planes: Vec<Value> = self
             .planes
             .iter()
@@ -81,20 +60,15 @@ impl UiState {
                 json!({ "atoms": atoms, "label": m.label })
             })
             .collect();
-        json!({
+        let view = json!({
             "camera": {
                 "target": c.target.to_array(),
                 "yaw": c.yaw,
                 "pitch": c.pitch,
                 "distance": c.distance,
                 "fov_y": c.fov_y,
-                "projection": projection,
+                "projection": projection_name(c.projection),
             },
-            "style": self.style.name(),
-            "radius_scale": self.radius_scale,
-            "bond_radius": self.bond_radius,
-            "line_width": self.line_width,
-            "background": color_hex(self.background),
             "show": {
                 "atoms": self.show_models,
                 "bonds": self.show_bonds,
@@ -103,18 +77,6 @@ impl UiState {
                 "measurements": self.show_measurements,
             },
             "labels": labels,
-            "lighting": lighting,
-            "shading": {
-                "ambient_occlusion": s.ambient_occlusion,
-                "occlusion_radius": s.occlusion_radius,
-                "shadows": s.shadows,
-                "outlines": s.outlines,
-                "exposure": s.exposure,
-                "antialiasing": s.antialiasing,
-                "stylize": s.stylize.key(),
-                "pastel": s.pastel,
-            },
-            "colors": { "scheme": scheme, "elements": elements },
             "polyhedra": {
                 "centers": self.polyhedra.centers.iter().map(|e| e.symbol()).collect::<Vec<_>>(),
                 "opacity": self.polyhedra.opacity,
@@ -146,7 +108,12 @@ impl UiState {
             "render": self.render.to_json(),
             "camera_track": self.camera_track.to_json(),
             "camera_animation": self.camera_clock.as_ref().map(CameraClock::to_json),
-        })
+        });
+        let mut entries = Look::of(self).to_json();
+        if let Value::Object(view) = view {
+            entries.extend(view);
+        }
+        Value::Object(entries)
     }
 
     /// Volume rendering, its field by name.
@@ -477,28 +444,14 @@ impl UiState {
         if let Some(x) = float(&camera["fov_y"]).filter(|&f| f > 0.0 && f < 3.0) {
             c.fov_y = x;
         }
-        match camera["projection"].as_str() {
-            Some("perspective") => c.projection = Projection::Perspective,
-            Some("orthographic") => c.projection = Projection::Orthographic,
-            _ => {}
+        if let Some(projection) = projection_named(&camera["projection"]) {
+            c.projection = projection;
         }
         self.animation = None;
 
-        if let Some(style) = view["style"].as_str().and_then(AtomStyle::from_name) {
-            self.style = style;
-        }
-        if let Some(x) = float(&view["radius_scale"]).filter(|&x| x > 0.0) {
-            self.radius_scale = x;
-        }
-        if let Some(x) = float(&view["bond_radius"]).filter(|&x| x > 0.0) {
-            self.bond_radius = x;
-        }
-        if let Some(x) = float(&view["line_width"]).filter(|&x| x > 0.0) {
-            self.line_width = x;
-        }
-        if let Some(color) = color_from(&view["background"]) {
-            self.background = color;
-        }
+        let mut look = Look::of(self);
+        look.read(view, notes);
+        look.put_on(self);
         let show = &view["show"];
         for (field, key) in [
             (&mut self.show_models, "atoms"),
@@ -517,54 +470,6 @@ impl UiState {
             Some("all") => self.labels = LabelMode::All,
             _ => {}
         }
-        match view["lighting"].as_str() {
-            Some("realistic") => self.set_lighting(Lighting::Realistic),
-            Some("classic") => self.set_lighting(Lighting::Classic),
-            Some("stylized") => self.set_lighting(Lighting::Stylized),
-            _ => {}
-        }
-        let shading = &view["shading"];
-        let s: &mut Shading = &mut self.shading;
-        for (field, key) in [
-            (&mut s.ambient_occlusion, "ambient_occlusion"),
-            (&mut s.occlusion_radius, "occlusion_radius"),
-            (&mut s.shadows, "shadows"),
-            (&mut s.outlines, "outlines"),
-            (&mut s.exposure, "exposure"),
-        ] {
-            if let Some(x) = float(&shading[key]) {
-                *field = x;
-            }
-        }
-        if let Some(b) = shading["antialiasing"].as_bool() {
-            s.antialiasing = b;
-        }
-        if let Some(stylize) = shading["stylize"].as_str().and_then(Stylize::from_key) {
-            s.stylize = stylize;
-        }
-        if let Some(x) = float(&shading["pastel"]) {
-            s.pastel = x.clamp(0.0, 1.0);
-        }
-
-        let colors = &view["colors"];
-        match colors["scheme"].as_str() {
-            Some("jmol") => self.palette.scheme = ColorScheme::Jmol,
-            Some("rasmol") => self.palette.scheme = ColorScheme::Rasmol,
-            _ => {}
-        }
-        for change in colors["elements"].as_array().into_iter().flatten() {
-            let Some(element) = change[0].as_str().and_then(Element::from_symbol) else {
-                notes.push(format!("an element color was not understood: {change}"));
-                continue;
-            };
-            if let Some(color) = color_from(&change[1]) {
-                self.palette.set_color(element, color);
-            }
-            if let Some(radius) = float(&change[2]).filter(|&r| r > 0.0) {
-                self.palette.set_radius(element, radius);
-            }
-        }
-
         let polyhedra = &view["polyhedra"];
         if let Some(centers) = polyhedra["centers"].as_array() {
             self.polyhedra.centers =
@@ -683,8 +588,11 @@ impl UiState {
 
 #[cfg(test)]
 mod tests {
+    use mergen3d_render::{Lighting, Projection, Stylize};
+
     use super::*;
     use crate::logging::LogBuffer;
+    use crate::scene::AtomStyle;
 
     #[test]
     fn views_round_trip() {

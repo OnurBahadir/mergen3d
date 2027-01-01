@@ -631,7 +631,7 @@ impl Scene {
     pub fn blank() -> Self {
         let info = SceneInfo {
             name: "No structure".into(),
-            tooltip: "Open a file (Ctrl+O) or make a new structure (Ctrl+N)".into(),
+            tooltip: "Open a file or make a new structure from the File menu".into(),
             blank: true,
             ..SceneInfo::default()
         };

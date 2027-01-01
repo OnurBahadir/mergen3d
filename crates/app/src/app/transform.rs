@@ -181,7 +181,7 @@ impl Running {
         let mut structure = Structure::clone(&self.first_scene().structure);
         edit.apply(&mut structure);
         structure.title = format!("{} — {description}", structure.title);
-        self.open_document(Scene::created(structure));
+        self.open_tab(Scene::created(structure), true);
         self.ui.status.message = format!("{description} (in a new tab)");
     }
 }

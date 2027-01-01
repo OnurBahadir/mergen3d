@@ -5,6 +5,7 @@ mod diffraction;
 mod editing;
 mod modes;
 mod path_trace;
+mod remember;
 mod surfaces;
 mod trajectory;
 mod transform;
@@ -43,6 +44,7 @@ use crate::logging::LogBuffer;
 use crate::picking::{PickRouter, Routed};
 use crate::volume_render::{self, VolumeRender};
 use mergen3d_geometry::probability_scale;
+use remember::Remembered;
 
 use crate::measure::{self, AtomImage, MeasureKind, Measurement};
 use crate::phases::{Overlay, Phase, PhaseSettings, Placement};
@@ -184,6 +186,9 @@ impl ApplicationHandler for App {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(running) = &mut self.running {
+            running.write_settings(true);
+        }
         // Release GPU resources while the window still exists.
         self.running = None;
     }
@@ -334,6 +339,8 @@ struct Running {
     video: Option<video_job::VideoJob>,
     /// A trajectory being saved to a file.
     trajectory_saving: Option<video_job::TrajectorySaving>,
+    /// What goes into the settings file, and when.
+    memory: remember::Memory,
 }
 
 /// Rendering an image takes at most this long a frame, so the window stays
@@ -347,12 +354,12 @@ impl Running {
         logs: LogBuffer,
         display: OwnedDisplayHandle,
     ) -> Result<Self> {
-        let (width, height) = args.window_size;
+        let remembered = Remembered::read(args);
         let attributes = Window::default_attributes()
             .with_title("MERGEN3D")
             .with_window_icon(icon(32))
-            .with_inner_size(LogicalSize::new(width, height))
             .with_min_inner_size(LogicalSize::new(800, 500));
+        let attributes = remembered.place(attributes, args, event_loop);
         #[cfg(windows)]
         let attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
@@ -397,6 +404,9 @@ impl Running {
 
         let egui_ctx = egui::Context::default();
         ui::theme::apply(&egui_ctx);
+        // The size of the interface is the user's, with keys of its own.
+        egui_ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        egui_ctx.set_zoom_factor(remembered.settings().scale());
         let egui_state = egui_winit::State::new(
             egui_ctx.clone(),
             egui::ViewportId::ROOT,
@@ -417,20 +427,19 @@ impl Running {
 
         let mut ui =
             UiState::new(viewport_texture, logs, format!("{} ({:?})", info.name, info.backend));
-        ui.set_lighting(args.lighting);
-        ui.shading.stylize = args.stylize;
-        ui.shading.pastel = args.pastel;
-        ui.style = args.style;
-        ui.show_polyhedra = args.style == AtomStyle::Polyhedral;
+        ui.settings = remembered.settings().clone();
+        ui.keymap = remembered.keymap().clone();
+        (ui.preferences.file, ui.preferences.problem) = remembered.file();
+        if let Some(rulers) = remembered.rulers() {
+            ui.show_rulers = rulers;
+        }
+        remember::starting_look(&ui.settings, args).put_on(&mut ui);
+        ui.show_polyhedra = ui.style == AtomStyle::Polyhedral;
         if let Some(probability) = args.ellipsoids {
             ui.ellipsoids = ui::Ellipsoids { show: true, probability };
         }
-        ui.palette.scheme = args.colors;
         for window in &args.show {
             ui.show_window(window);
-        }
-        if let Some(background) = args.background {
-            ui.background = background;
         }
         ui.render = args.render_options(&ui.render)?;
         ui.path_traced = args.render.on;
@@ -489,6 +498,9 @@ impl Running {
             None if args.demo => (vec![Scene::demo(args.supercell)], None),
             None => (vec![Scene::blank()], None),
         };
+        if let Some(path) = args.open.as_ref().filter(|_| startup_error.is_none()) {
+            ui.settings.recent.add(&absolute(path));
+        }
         // More structures of the file open in tabs after the first.
         let later = scenes.split_off(1);
         let scene = scenes.pop().expect("one scene");
@@ -512,7 +524,7 @@ impl Running {
             cell_background: ui.background,
             scene,
             overlay: None,
-            merged_style: args.style,
+            merged_style: ui.style,
             documents: vec![None],
             active: 0,
             generation: 0,
@@ -539,7 +551,7 @@ impl Running {
             egui_renderer,
             viewport,
             ui,
-            dock: ui::default_dock(),
+            dock: remembered.panels().unwrap_or_else(ui::default_dock),
             clock: FrameClock::default(),
             bench,
             next_repaint: None,
@@ -564,6 +576,7 @@ impl Running {
             camera_place: None,
             video: None,
             trajectory_saving: None,
+            memory: remembered.memory,
         };
         running.ui.labels = args.labels;
         running.show_scene();
@@ -662,15 +675,17 @@ impl Running {
             }
         }
         // Further structures and files open in tabs; the first stays shown.
+        // All of them look as the command line says.
         for scene in later {
-            running.open_document(scene);
+            running.open_tab(scene, true);
         }
         for path in &args.more {
             if project::is_project(path) {
                 match project::open(path) {
                     Ok(mut opened) => {
+                        running.ui.settings.recent.add(&absolute(path));
                         let modes = crate::modes::reopen(&mut opened);
-                        running.open_document(opened.first);
+                        running.open_tab(opened.first, true);
                         if let Some(modes) = modes {
                             running.restore_modes(modes);
                         }
@@ -680,16 +695,20 @@ impl Running {
                 }
                 continue;
             }
-            match playback::open_path(path, &running.read_options) {
+            let opened = playback::open_path(path, &running.read_options);
+            if opened.is_ok() {
+                running.ui.settings.recent.add(&absolute(path));
+            }
+            match opened {
                 Ok(Opened::Structures(scenes)) => {
-                    scenes.into_iter().for_each(|scene| running.open_document(scene));
+                    scenes.into_iter().for_each(|scene| running.open_tab(scene, true));
                 }
                 Ok(Opened::Trajectory(scene, trajectory)) => {
-                    running.open_document(*scene);
+                    running.open_tab(*scene, true);
                     running.start_playback(trajectory);
                 }
                 Ok(Opened::Modes(scene, phonons)) => {
-                    running.open_document(*scene);
+                    running.open_tab(*scene, true);
                     running.start_modes(phonons);
                 }
                 Err(error) => tracing::error!("{error:#}"),
@@ -858,6 +877,7 @@ impl Running {
         let elapsed_ms = job.started.elapsed().as_secs_f64() * 1e3;
         self.job = None;
         self.ui.busy = None;
+        self.remember_file(&result);
         match result {
             JobResult::Opened(Ok(Opened::Trajectory(scene, trajectory)), _) => {
                 let atoms = scene.atom_count();
@@ -1029,10 +1049,39 @@ impl Running {
         self.ui.error = Some((title.to_owned(), message.to_owned()));
     }
 
-    /// Folder of the open file, where dialogs start.
+    /// The recent files take in one opened or saved, and lose one that is
+    /// gone.
+    fn remember_file(&mut self, result: &JobResult) {
+        let recent = &mut self.ui.settings.recent;
+        match result {
+            JobResult::Opened(Ok(_), path)
+            | JobResult::ProjectOpened { result: Ok(_), path, .. }
+            | JobResult::ProjectSaved(Ok((path, _))) => recent.add(&absolute(path)),
+            JobResult::Opened(Err(_), path)
+            | JobResult::ProjectOpened { result: Err(_), path, .. }
+                if !path.exists() =>
+            {
+                recent.drop(path);
+            }
+            _ => {}
+        }
+    }
+
+    /// Folder of the open file, where dialogs start; without one, that of
+    /// the file opened last.
     fn dialog_folder(&self) -> Option<PathBuf> {
         let file = self.ui.project_path.as_deref().or(self.scene.path.as_deref());
-        file.and_then(Path::parent).filter(|f| f.is_dir()).map(Path::to_path_buf)
+        file.and_then(Path::parent)
+            .filter(|f| f.is_dir())
+            .or_else(|| self.ui.settings.recent.folder().filter(|f| f.is_dir()))
+            .map(Path::to_path_buf)
+    }
+
+    /// Brings a panel to the front of the panels it shares a place with.
+    fn show_panel(&mut self, tab: Tab) {
+        if let Some(path) = self.dock.find_tab(&tab) {
+            let _ = self.dock.set_active_tab(path);
+        }
     }
 
     fn open_dialog(&mut self) {
@@ -1666,6 +1715,7 @@ impl Running {
         if let Some(interval) = interval {
             self.record_benchmark_frame(interval, event_loop)?;
         }
+        self.remember();
         Ok(())
     }
 
@@ -1953,6 +2003,7 @@ impl Running {
                 }
             }
             Action::ResetLayout => self.dock = ui::default_dock(),
+            Action::ShowPanel(tab) => self.show_panel(tab),
             Action::Quit => event_loop.exit(),
             Action::Click(click) => {
                 self.picks.push_click(click);
@@ -2069,11 +2120,7 @@ impl Running {
             Action::ShowAnalysis(view) => self.show_analysis(view),
             Action::ExportAnalysis(kind) => self.export_analysis(kind),
             Action::OpenSurfaceEnergies => self.open_surface_energies(),
-            Action::ShowMap => {
-                if let Some(path) = self.dock.find_tab(&ui::Tab::Map) {
-                    let _ = self.dock.set_active_tab(path);
-                }
-            }
+            Action::ShowMap => self.show_panel(Tab::Map),
             Action::DefaultIsosurfaceLevel => {
                 if let Some(volume) = self.first_scene().volume.clone() {
                     self.ui.isosurfaces.default_levels(&volume);
@@ -2415,9 +2462,16 @@ impl Running {
         }
     }
 
-    /// Opens `scene` in a new tab after the shown one, which keeps its
-    /// state; the new tab starts with its view settings.
+    /// Opens `scene` in a new tab after the shown one, looking as new
+    /// structures do.
     fn open_document(&mut self, scene: Scene) {
+        self.open_tab(scene, self.ui.settings.copy_look);
+    }
+
+    /// Opens `scene` in a new tab after the shown one, which keeps its
+    /// state; the new tab looks like it if `alike`, else as new structures
+    /// do.
+    fn open_tab(&mut self, scene: Scene, alike: bool) {
         self.cancel_preview();
         // The empty start gives its tab to the first structure.
         if self.scene.info.blank {
@@ -2454,6 +2508,9 @@ impl Running {
         self.documents.insert(self.active, None);
         self.ui.phases.clear();
         self.ui.first_phase_visible = true;
+        if !alike {
+            self.ui.start_fresh();
+        }
         self.show_scene();
     }
 
