@@ -23,10 +23,10 @@ use rayon::prelude::*;
 use crate::ReadError;
 use crate::columns::SELECTIVE_DYNAMICS;
 use crate::text::ElementSites;
-use crate::trajectory::{Data, Frame, Scan};
+use crate::trajectory::{Data, Frame, Motion, Scan, VelocityUnit, over_masses};
 
 /// ASE's femtosecond in its own unit of time (Å·√(amu/eV)).
-const ASE_FS: f64 = 0.098_226_947_884_640_63;
+pub(crate) const ASE_FS: f64 = 0.098_226_947_884_640_63;
 /// ASE grows the offsets table by this factor.
 const BLOCK: usize = 42;
 const TAG: &str = "ASE-Trajectory";
@@ -39,6 +39,8 @@ pub(crate) struct Layout {
     elements: Vec<Element>,
     /// MD steps between frames, when ASE's dynamics wrote the file.
     interval: Option<i64>,
+    /// The atoms' masses in u, when the file gives its own.
+    masses: Option<Vec<f64>>,
 }
 
 /// The first frame's structure and span, the layout, and the time step in
@@ -140,7 +142,11 @@ pub(crate) fn open(data: &Data, warnings: &mut Vec<String>) -> Result<Opened, Re
     let interval = timestep.map(|_| {
         description.and_then(|d| d.get("interval")).and_then(Json::as_i64).unwrap_or(1).max(1)
     });
-    let layout = Layout { offsets, elements, interval };
+    // Given only when they are not the elements'.
+    let masses = reals(data, &item, "masses", little)
+        .map_err(bad)?
+        .filter(|m| m.len() == elements.len() && m.iter().all(|m| m.is_finite() && *m >= 0.0));
+    let layout = Layout { offsets, elements, interval, masses };
     Ok((layout, first, span, timestep.map(|t| t / ASE_FS)))
 }
 
@@ -181,6 +187,22 @@ impl Layout {
             images: None,
             energy,
         })
+    }
+
+    /// The velocities of a frame, from its momenta.
+    pub(crate) fn motion(&self, bytes: &[u8], data: &Data) -> Result<Option<Motion>, String> {
+        let text = bytes.get(8..).ok_or("the frame is cut short")?;
+        let item = Json::parse(std::str::from_utf8(text).map_err(|e| e.to_string())?)?;
+        let atoms = self.elements.len();
+        let momenta = reals(data, &item, "momenta", little_endian(&item)).map_err(scan_text)?;
+        let Some(momenta) = momenta else { return Ok(None) };
+        if momenta.len() != 3 * atoms {
+            return Err(format!("it has {} momentum values for {atoms} atoms", momenta.len()));
+        }
+        let mut velocities: Vec<DVec3> =
+            momenta.as_chunks::<3>().0.iter().map(|p| DVec3::from_array(*p)).collect();
+        over_masses(&mut velocities, self.masses.as_deref(), &self.elements);
+        Ok(Some(Motion { velocities, unit: Some(VelocityUnit::Ase), masses: self.masses.clone() }))
     }
 
     /// A frame that repeats the header must have the first frame's atoms.

@@ -238,6 +238,46 @@ impl Canvas for PngCanvas {
         }
     }
 
+    fn band(&mut self, points: &[[f32; 3]], color: Color) {
+        let (Some(first), Some(last)) = (points.first(), points.last()) else { return };
+        let s = self.scale;
+        let Some([x0, y0, x1, y1]) =
+            self.span([first[0] * s, 0.0], [last[0] * s, self.height as f32])
+        else {
+            return;
+        };
+        // Four columns a pixel, each filled from one edge to the other.
+        let mut coverage = vec![0f32; y1 - y0];
+        let mut next = 1;
+        for x in x0..x1 {
+            coverage.fill(0.0);
+            for sub in 0..4u8 {
+                let at = (x as f32 + (f32::from(sub) + 0.5) / 4.0) / s;
+                if at < first[0] || at > last[0] {
+                    continue;
+                }
+                while next + 1 < points.len() && points[next][0] < at {
+                    next += 1;
+                }
+                let (Some(a), Some(b)) = (points.get(next - 1), points.get(next)) else { continue };
+                let t = ((at - a[0]) / (b[0] - a[0]).max(1e-6)).clamp(0.0, 1.0);
+                let edge = |i: usize| (a[i] + (b[i] - a[i]) * t) * s;
+                let (low, high) = (edge(1).min(edge(2)), edge(1).max(edge(2)));
+                let from = (low.floor().max(0.0) as usize).clamp(y0, y1);
+                let to = (high.ceil().max(0.0) as usize).clamp(from, y1);
+                for y in from..to {
+                    let inside = (y as f32 + 1.0).min(high) - (y as f32).max(low);
+                    coverage[y - y0] += 0.25 * inside.clamp(0.0, 1.0);
+                }
+            }
+            for (y, c) in (y0..).zip(&coverage) {
+                if *c > 0.0 {
+                    self.blend(x, y, color, *c);
+                }
+            }
+        }
+    }
+
     fn text(&mut self, anchor: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color) {
         if text.is_empty() {
             return;
@@ -311,6 +351,31 @@ mod tests {
         assert!((140..160).any(|x| (10..30).any(|y| dark(x, y))), "the text is drawn");
         let bytes = canvas.finish().unwrap();
         assert_eq!(&bytes[1..4], b"PNG");
+    }
+
+    #[test]
+    fn bands_fill_as_polygons_do() {
+        let points: Vec<[f32; 3]> = (0..=60u8)
+            .map(|k| {
+                let x = f32::from(k);
+                [5.0 + 0.5 * x, 12.0 + (0.4 * x).sin() * 4.0, 28.0 + (0.7 * x).cos() * 6.0]
+            })
+            .collect();
+        let color = [0, 0, 0, 255];
+        let mut band = PngCanvas::new([40.0, 40.0], 2.0).unwrap();
+        band.band(&points, color);
+        let mut polygon = PngCanvas::new([40.0, 40.0], 2.0).unwrap();
+        let upper = points.iter().map(|p| [p[0], p[1]]);
+        let lower = points.iter().rev().map(|p| [p[0], p[2]]);
+        polygon.polygon(&upper.chain(lower).collect::<Vec<_>>(), color);
+        let worst = band.pixels.iter().zip(&polygon.pixels).map(|(a, b)| (a[0] - b[0]).abs());
+        assert!(worst.fold(0.0, f32::max) < 0.2);
+        let ink = |c: &PngCanvas| c.pixels.iter().map(|p| 1.0 - p[0]).sum::<f32>();
+        assert!((ink(&band) / ink(&polygon) - 1.0).abs() < 0.005 && ink(&band) > 500.0);
+        // Nothing to fill, and outside the canvas.
+        band.band(&[], color);
+        band.band(&[[1.0, 2.0, 3.0]], color);
+        band.band(&[[-5.0, -9.0, 90.0], [90.0, -9.0, 90.0]], color);
     }
 
     #[test]

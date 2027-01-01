@@ -50,6 +50,49 @@ pub struct Frame {
     pub energy: Option<f64>,
 }
 
+/// Units velocities come in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VelocityUnit {
+    /// LAMMPS `real`, GPUMD.
+    AngstromPerFs,
+    /// LAMMPS `metal`.
+    AngstromPerPs,
+    /// ASE: Å per Å·√(u/eV).
+    Ase,
+}
+
+impl VelocityUnit {
+    pub const ALL: [Self; 3] = [Self::AngstromPerFs, Self::AngstromPerPs, Self::Ase];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AngstromPerFs => "Å/fs",
+            Self::AngstromPerPs => "Å/ps",
+            Self::Ase => "ASE",
+        }
+    }
+
+    /// One unit in Å/fs.
+    pub fn angstrom_per_fs(self) -> f64 {
+        match self {
+            Self::AngstromPerFs => 1.0,
+            Self::AngstromPerPs => 1e-3,
+            Self::Ase => ase::ASE_FS,
+        }
+    }
+}
+
+/// How the atoms of a frame move, when the file says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Motion {
+    /// In the file's unit, in the order of the first frame's atoms.
+    pub velocities: Vec<DVec3>,
+    /// The unit, when the file says it.
+    pub unit: Option<VelocityUnit>,
+    /// The masses in u, when the file gives its own; else the elements'.
+    pub masses: Option<Vec<f64>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TrajectoryFormat {
     Xdatcar,
@@ -137,7 +180,7 @@ impl TrajectoryFormat {
         }
         let lines: Vec<&str> = head.lines().take(12).collect();
         let first = lines.iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
-        if first.starts_with("ITEM: TIMESTEP") {
+        if first.starts_with("ITEM: TIMESTEP") || first.starts_with("ITEM: UNITS") {
             return Some(Self::LammpsDump);
         }
         // A POSCAR header then "Direct configuration=     1".
@@ -481,6 +524,23 @@ impl Trajectory {
         }
     }
 
+    /// Frame `i` (from 0) and the velocities the file gives with it.
+    pub fn frame_and_motion(&self, i: usize) -> Result<(Frame, Option<Motion>), ReadError> {
+        let frame = self.frame(i)?;
+        let span = match &self.data {
+            Data::Frames(_) | Data::Computed(_) => return Ok((frame, None)),
+            _ => self.read_index().spans.get(i).copied().ok_or_else(|| no_frame(i))?,
+        };
+        let motion = match &self.layout {
+            Layout::Xdatcar(_) | Layout::Neb | Layout::Computed => Ok(None),
+            Layout::Lammps(layout) => layout.motion(&self.data.read(span)?),
+            Layout::Xyz(layout) => xyz_motion(layout, &self.data.read(span)?),
+            Layout::Ase(layout) => layout.motion(&self.data.read(span)?, &self.data),
+        };
+        let motion = motion.map_err(|m| ReadError::parse(format!("frame {}: {m}", i + 1)))?;
+        Ok((frame, motion))
+    }
+
     /// Reads and decodes frame `i` (from 0).
     pub fn frame(&self, i: usize) -> Result<Frame, ReadError> {
         match &self.data {
@@ -632,6 +692,9 @@ pub(crate) struct LineReader<R> {
 
 impl<R: Read> LineReader<R> {
     const BLOCK: usize = 1 << 22;
+    /// Bytes looked at together when skipping lines: small, so that short
+    /// frames do not count the line ends of all that follows them.
+    const PIECE: usize = 1 << 11;
 
     pub(crate) fn new(inner: R, offset: u64) -> Self {
         Self { inner, buffer: vec![0; Self::BLOCK], at: 0, end: 0, offset, eof: false }
@@ -729,7 +792,8 @@ impl<R: Read> LineReader<R> {
         // Bytes were passed since the last line end: a line without one.
         let mut open_line = false;
         while left > 0 {
-            let chunk = &self.buffer[self.at..self.end];
+            let piece = self.end.min(self.at + Self::PIECE);
+            let chunk = &self.buffer[self.at..piece];
             let count = chunk.iter().filter(|&&b| b == b'\n').count();
             if count >= left {
                 let mut seen = 0;
@@ -747,7 +811,10 @@ impl<R: Read> LineReader<R> {
             if let Some(&last) = chunk.last() {
                 open_line = last != b'\n';
             }
-            self.at = self.end;
+            self.at = piece;
+            if piece < self.end {
+                continue;
+            }
             if self.eof {
                 // A last line without a line end still counts.
                 return Ok(n - left + usize::from(open_line));
@@ -1056,6 +1123,54 @@ fn decode_xyz(layout: &XyzLayout, bytes: &[u8]) -> Result<Frame, String> {
     })
 }
 
+/// The velocities of an extended XYZ frame: its `momenta` (in ASE's unit,
+/// as ASE writes them) over the masses, or its `vel` in a unit it does not
+/// say.
+fn xyz_motion(layout: &XyzLayout, bytes: &[u8]) -> Result<Option<Motion>, String> {
+    let (head, rows) = split_head(bytes, 2)?;
+    let frame = xyz::frame_layout(head.lines().nth(1).unwrap_or(""))?;
+    let Some(velocity) = frame.velocity else { return Ok(None) };
+    let (at, momenta) = match velocity {
+        xyz::VelocityColumn::Momenta(at) => (at, true),
+        xyz::VelocityColumn::Velocities(at) => (at, false),
+    };
+    let parsed = parse_rows(
+        rows,
+        || (),
+        |(), line| {
+            let mut v = [0.0; 3];
+            let mut mass = 0.0;
+            for (k, token) in line.split_ascii_whitespace().enumerate() {
+                let number =
+                    || fast_real(token).ok_or_else(|| format!("{token:?} is not a number"));
+                if (at..at + 3).contains(&k) {
+                    v[k - at] = number()?;
+                } else if Some(k) == frame.mass_at {
+                    mass = number()?;
+                }
+            }
+            Ok((DVec3::from_array(v), mass))
+        },
+    )?;
+    if parsed.len() != layout.atoms {
+        return Err(format!("{} atom lines, not {}", parsed.len(), layout.atoms));
+    }
+    let masses = frame.mass_at.map(|_| parsed.iter().map(|(_, m)| *m).collect::<Vec<f64>>());
+    let mut velocities: Vec<DVec3> = parsed.into_iter().map(|(v, _)| v).collect();
+    if momenta {
+        over_masses(&mut velocities, masses.as_deref(), &layout.elements);
+    }
+    Ok(Some(Motion { velocities, unit: momenta.then_some(VelocityUnit::Ase), masses }))
+}
+
+/// Momenta made velocities: over `masses`, else the elements' masses.
+pub(crate) fn over_masses(momenta: &mut [DVec3], masses: Option<&[f64]>, elements: &[Element]) {
+    for (i, p) in momenta.iter_mut().enumerate() {
+        let mass = masses.map_or_else(|| elements[i].mass(), |m| m[i]);
+        *p = if mass > 0.0 { *p / mass } else { DVec3::ZERO };
+    }
+}
+
 /// The start of a line, for messages.
 pub(crate) fn short(line: &str) -> String {
     let line = line.trim();
@@ -1074,6 +1189,30 @@ mod tests {
         // Tiny blocks, so lines cross block edges.
         lines.buffer = vec![0; 5];
         lines
+    }
+
+    #[test]
+    fn lines_are_skipped_across_pieces() {
+        // Lines of 0 to 96 bytes, 200 kB: many pieces, ends anywhere.
+        let lengths: Vec<usize> = (0..4000).map(|k| (k * 37) % 97).collect();
+        let text: String = lengths.iter().map(|n| "x".repeat(*n) + "\n").collect();
+        let ends: Vec<u64> = lengths
+            .iter()
+            .scan(0, |at, n| {
+                *at += *n as u64 + 1;
+                Some(*at)
+            })
+            .collect();
+        for n in [1, 7, 60, 999] {
+            let mut lines = LineReader::new(text.as_bytes(), 0);
+            let mut done = 0;
+            while done + n <= 4000 {
+                assert_eq!(lines.skip_lines(n).unwrap(), n);
+                done += n;
+                assert_eq!(lines.position(), ends[done - 1], "{n} at a time");
+            }
+            assert_eq!(lines.skip_lines(n).unwrap(), 4000 - done);
+        }
     }
 
     #[test]

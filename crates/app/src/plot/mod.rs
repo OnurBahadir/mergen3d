@@ -32,6 +32,12 @@ pub trait Canvas {
     fn disc(&mut self, center: [f32; 2], radius: f32, color: Color);
     /// Fills a simple polygon (convex ones on screen).
     fn polygon(&mut self, points: &[[f32; 2]], color: Color);
+    /// Fills between two curves over the same x: `[x, y, y]`.
+    fn band(&mut self, points: &[[f32; 3]], color: Color) {
+        let upper = points.iter().map(|p| [p[0], p[1]]);
+        let lower = points.iter().rev().map(|p| [p[0], p[2]]);
+        self.polygon(&upper.chain(lower).collect::<Vec<_>>(), color);
+    }
     /// `anchor` sits at `align` of the text's box (x, y).
     fn text(&mut self, anchor: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color);
     /// Width of `text` at `size` points.
@@ -51,6 +57,8 @@ pub fn mono_width(text: &str, size: f32) -> f32 {
 pub enum Mark {
     /// A polyline.
     Line { points: Vec<[f64; 2]>, width: f32 },
+    /// The area between two curves: `[x, y_from, y_to]`.
+    Band { points: Vec<[f64; 3]> },
     /// Vertical segments `[x, y_from, y_to]`.
     Sticks { sticks: Vec<[f64; 3]>, width: f32 },
     /// Discs of a radius in points.
@@ -156,6 +164,47 @@ pub fn draw(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, size: [f32; 2])
         canvas.fill_rect([0.0, 0.0], size, background);
     }
     let frame = layout(plot, style, canvas, size);
+    draw_at(plot, style, canvas, frame, true);
+    frame
+}
+
+/// Draws plots that share their x range one above the other on `size`
+/// points, with the x axis's labels under the last. At least `left` points
+/// are kept for the numbers of the y axes.
+pub fn draw_stack(
+    plots: &[Plot],
+    style: &Style,
+    canvas: &mut dyn Canvas,
+    size: [f32; 2],
+    left: f32,
+) -> Vec<Frame> {
+    if let Some(background) = style.background {
+        canvas.fill_rect([0.0, 0.0], size, background);
+    }
+    let Some(last) = plots.len().checked_sub(1) else { return Vec::new() };
+    // Each on its own first, for the widest tick labels.
+    let alone: Vec<Frame> = plots.iter().map(|p| layout(p, style, canvas, size)).collect();
+    let left = alone.iter().map(|f| f.min[0]).fold(left, f32::max);
+    let (top, bottom) = (alone[0].min[1], size[1] - alone[0].max[1]);
+    let height = ((size[1] - bottom) / plots.len() as f32 - top).max(10.0);
+    plots
+        .iter()
+        .zip(alone)
+        .enumerate()
+        .map(|(i, (plot, alone))| {
+            let y = (i as f32 * (top + height) + top).round();
+            let min = [left, y];
+            let max = [alone.max[0].max(left + 10.0), (y + height).round()];
+            let frame = Frame { min, max, ..alone };
+            draw_at(plot, style, canvas, frame, i == last);
+            frame
+        })
+        .collect()
+}
+
+/// Draws the plot with its data area at `frame`; `x_labels` also writes the
+/// numbers and the title of the x axis.
+fn draw_at(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, frame: Frame, x_labels: bool) {
     let [min, max] = [frame.min, frame.max];
 
     canvas.clip(min, max);
@@ -166,7 +215,7 @@ pub fn draw(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, size: [f32; 2])
     canvas.unclip();
     if !plot.axes {
         legend(plot, style, canvas, &frame);
-        return frame;
+        return;
     }
 
     // Frame and ticks over the data.
@@ -178,26 +227,29 @@ pub fn draw(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, size: [f32; 2])
     for (value, text) in &x_ticks {
         let x = frame.to_canvas([*value, frame.y[0]])[0];
         canvas.line(&[[x, max[1]], [x, max[1] + 4.0]], 1.0, style.tick);
-        canvas.text([x, max[1] + 6.0], [Align::Center, Align::Min], text, ts, style.text);
+        if x_labels {
+            canvas.text([x, max[1] + 6.0], [Align::Center, Align::Min], text, ts, style.text);
+        }
     }
     if plot.y_ticks {
-        for (value, text) in axis::ticks(frame.y, f64::from(max[1] - min[1]) / 40.0) {
+        for (value, text) in axis::ticks(frame.y, (f64::from(max[1] - min[1]) / 40.0).max(2.0)) {
             let y = frame.to_canvas([frame.x[0], value])[1];
             canvas.line(&[[min[0] - 4.0, y], [min[0], y]], 1.0, style.tick);
             canvas.text([min[0] - 6.0, y], [Align::Max, Align::Center], &text, ts, style.text);
         }
     }
     let ls = style.label_size;
-    canvas.text(
-        [0.5 * (min[0] + max[0]), max[1] + 8.0 + 1.3 * ts],
-        [Align::Center, Align::Min],
-        &plot.x_label,
-        ls,
-        style.text,
-    );
+    if x_labels {
+        canvas.text(
+            [0.5 * (min[0] + max[0]), max[1] + 8.0 + 1.3 * ts],
+            [Align::Center, Align::Min],
+            &plot.x_label,
+            ls,
+            style.text,
+        );
+    }
     canvas.text([min[0], min[1] - 6.0], [Align::Min, Align::Max], &plot.y_label, ls, style.text);
     legend(plot, style, canvas, &frame);
-    frame
 }
 
 /// The data area: room for tick labels left and below, the y label above.
@@ -257,6 +309,7 @@ fn draw_mark(
             let points = thin_line(points, frame);
             canvas.line(&points, *width, color);
         }
+        Mark::Band { points } => canvas.band(&thin_band(points, frame), color),
         Mark::Sticks { sticks, width } => {
             for &[x, a, b] in sticks {
                 if x < frame.x[0] || x > frame.x[1] {
@@ -356,6 +409,31 @@ fn thin_line(points: &[[f64; 2]], frame: &Frame) -> Vec<[f32; 2]> {
     out
 }
 
+/// The band inside the x range, one piece per half point: the lowest and
+/// the highest of each run keep its reach.
+fn thin_band(points: &[[f64; 3]], frame: &Frame) -> Vec<[f32; 3]> {
+    let first = points.partition_point(|p| p[0] < frame.x[0]).saturating_sub(1);
+    let last = (points.partition_point(|p| p[0] <= frame.x[1]) + 1).min(points.len());
+    let step = 0.5 * frame.x_per_point();
+    let mut out: Vec<[f32; 3]> = Vec::new();
+    let mut start = f64::NEG_INFINITY;
+    for &[x, a, b] in &points[first..last.max(first)] {
+        let low = frame.to_canvas([x, a.min(b)]);
+        let high = frame.to_canvas([x, a.max(b)])[1];
+        match out.last_mut() {
+            Some(piece) if x - start < step => {
+                piece[1] = piece[1].max(low[1]);
+                piece[2] = piece[2].min(high);
+            }
+            _ => {
+                start = x;
+                out.push([low[0], low[1], high]);
+            }
+        }
+    }
+    out
+}
+
 /// Space between the legend and the data area's edges, and inside its box.
 const LEGEND_MARGIN: f32 = 6.0;
 const LEGEND_PAD: f32 = 6.0;
@@ -416,6 +494,8 @@ fn crowding(plot: &Plot, frame: &Frame, min: [f32; 2], max: [f32; 2]) -> usize {
                 let points = thin_line(points, frame);
                 count += points.windows(2).filter(|s| crosses(s[0], s[1], min, max)).count();
             }
+            // Goes with a line through it.
+            Mark::Band { .. } => {}
             Mark::Sticks { sticks, .. } => {
                 count += sticks
                     .iter()
@@ -496,21 +576,31 @@ pub const PNG_SCALE: f32 = 3.0;
 
 /// The plot as the bytes of an SVG, PDF or PNG file.
 pub fn file_bytes(plot: &Plot, format: PlotFormat, size: [f32; 2]) -> Result<Vec<u8>> {
-    let style = Style::PAPER;
+    drawing_bytes(format, size, &|canvas| {
+        draw(plot, &Style::PAPER, canvas, size);
+    })
+}
+
+/// What `draw` draws as the bytes of a file.
+fn drawing_bytes(
+    format: PlotFormat,
+    size: [f32; 2],
+    draw: &dyn Fn(&mut dyn Canvas),
+) -> Result<Vec<u8>> {
     Ok(match format {
         PlotFormat::Svg => {
             let mut canvas = svg::SvgCanvas::new(size);
-            draw(plot, &style, &mut canvas, size);
+            draw(&mut canvas);
             canvas.finish().into_bytes()
         }
         PlotFormat::Pdf => {
             let mut canvas = pdf::PdfCanvas::new(size);
-            draw(plot, &style, &mut canvas, size);
+            draw(&mut canvas);
             canvas.finish()
         }
         PlotFormat::Png => {
             let mut canvas = png::PngCanvas::new(size, PNG_SCALE)?;
-            draw(plot, &style, &mut canvas, size);
+            draw(&mut canvas);
             canvas.finish()?
         }
     })
@@ -523,11 +613,24 @@ pub fn write(plot: &Plot, path: &Path) -> Result<()> {
 
 /// Writes the plot to `path` on `size` points.
 pub fn write_sized(plot: &Plot, path: &Path, size: [f32; 2]) -> Result<()> {
+    let bytes = file_bytes(plot, format_of(path)?, size)?;
+    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Writes plots that share their x range one above the other to `path`.
+pub fn write_stack(plots: &[Plot], path: &Path) -> Result<()> {
+    let size = [FILE_SIZE[0], 60.0 + 150.0 * plots.len().max(1) as f32];
+    let bytes = drawing_bytes(format_of(path)?, size, &|canvas| {
+        draw_stack(plots, &Style::PAPER, canvas, size, 0.0);
+    })?;
+    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+}
+
+fn format_of(path: &Path) -> Result<PlotFormat> {
     let Some(format) = PlotFormat::from_path(path) else {
         bail!("{}: plots are written as .svg, .pdf or .png", path.display());
     };
-    let bytes = file_bytes(plot, format, size)?;
-    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+    Ok(format)
 }
 
 #[cfg(test)]
@@ -614,6 +717,44 @@ mod tests {
         let mut columns: Vec<i32> = anchors.iter().map(|a| a[0].round() as i32).collect();
         columns.dedup();
         assert!(columns.len() > 1, "{anchors:?}");
+    }
+
+    #[test]
+    fn stacked_plots_share_their_x_axis() {
+        let mut plots = vec![lines(1, true), lines(2, false), lines(1, true)];
+        // Wide tick labels on one move the others too.
+        plots[1].y = [-70_000.5, -70_000.0];
+        let mut canvas = Texts::default();
+        let size = [400.0, 420.0];
+        let frames = draw_stack(&plots, &Style::PAPER, &mut canvas, size, 0.0);
+        assert_eq!(frames.len(), 3);
+        for pair in frames.windows(2) {
+            assert_eq!((pair[0].min[0], pair[0].max[0]), (pair[1].min[0], pair[1].max[0]));
+            assert!(pair[0].max[1] < pair[1].min[1]);
+        }
+        assert!(frames[2].max[1] < size[1] - 20.0 && frames[0].max[1] - frames[0].min[1] > 80.0);
+        // One x title, under the last; a y title above each.
+        let count = |text: &str| canvas.0.iter().filter(|(_, t)| t == text).count();
+        assert_eq!((count("x"), count("y")), (1, 3));
+        assert!(draw_stack(&[], &Style::PAPER, &mut canvas, size, 0.0).is_empty());
+        let wide = draw_stack(&plots, &Style::PAPER, &mut canvas, size, 120.0);
+        assert!(wide.iter().all(|f| f.min[0] == 120.0));
+    }
+
+    #[test]
+    fn bands_keep_their_reach_when_thinned() {
+        let points: Vec<[f64; 3]> = (0..100_000)
+            .map(|k| {
+                let x = f64::from(k) / 100_000.0;
+                [x, if k == 50_000 { -1.0 } else { 0.4 }, if k == 70_000 { 2.0 } else { 0.6 }]
+            })
+            .collect();
+        let frame = Frame { min: [0.0, 0.0], max: [100.0, 100.0], x: [0.0, 1.0], y: [0.0, 1.0] };
+        let thin = thin_band(&points, &frame);
+        assert!((150..=201).contains(&thin.len()), "{}", thin.len());
+        let low = thin.iter().map(|p| p[1]).fold(0.0, f32::max);
+        let high = thin.iter().map(|p| p[2]).fold(100.0, f32::min);
+        assert!((low - 200.0).abs() < 1e-3 && (high + 100.0).abs() < 1e-3);
     }
 
     #[test]

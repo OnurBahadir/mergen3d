@@ -18,7 +18,8 @@ use mergen3d_core::{Bond, BondOrder, Column, ColumnData, Element, Lattice, Struc
 
 use crate::text::{ElementSites, Lines, real};
 use crate::trajectory::{
-    Data, Frame, LineReader, Scan, fast_real, parse_rows, short, split_through,
+    Data, Frame, LineReader, Motion, Scan, VelocityUnit, fast_real, parse_rows, short,
+    split_through,
 };
 use crate::{Format, ReadError, ReadOptions, WriteError};
 
@@ -35,6 +36,8 @@ type Rows<'a> = Vec<(usize, &'a str, &'a str)>;
 pub(crate) struct DumpLayout {
     atoms: usize,
     slots: Slots,
+    /// From `ITEM: UNITS`, which LAMMPS writes once.
+    velocity_unit: Option<VelocityUnit>,
 }
 
 /// Where each atom of a frame goes: atoms are kept in the order of their
@@ -92,6 +95,9 @@ struct Columns {
     has_type: bool,
     has_element: bool,
     has_images: bool,
+    /// The values `vx vy vz`, and `mass`.
+    velocity: Option<[usize; 3]>,
+    mass: Option<usize>,
 }
 
 /// The `ITEM:` lines before a frame's atoms.
@@ -103,6 +109,7 @@ struct Header {
     origin: DVec3,
     pbc: [bool; 3],
     columns: Columns,
+    velocity_unit: Option<VelocityUnit>,
 }
 
 /// Lines from a file being indexed or from a frame's text.
@@ -136,6 +143,7 @@ fn read_header(source: &mut impl LineSource) -> Result<Option<Header>, Scan> {
         }
     };
     let (mut step, mut atoms, mut cell) = (None, None, None);
+    let mut velocity_unit = None;
     'items: loop {
         let item = line
             .trim()
@@ -148,7 +156,7 @@ fn read_header(source: &mut impl LineSource) -> Result<Option<Header>, Scan> {
             let columns = parse_columns(&item[5..]).map_err(Scan::Bad)?;
             let atoms = atoms.ok_or_else(|| bad("the frame has no NUMBER OF ATOMS"))?;
             let (lattice, origin, pbc) = cell.ok_or_else(|| bad("the frame has no BOX BOUNDS"))?;
-            return Ok(Some(Header { step, atoms, lattice, origin, pbc, columns }));
+            return Ok(Some(Header { step, atoms, lattice, origin, pbc, columns, velocity_unit }));
         } else if upper.starts_with("TIMESTEP") {
             let text = value(source, "timestep")?;
             step = Some(text.parse::<i64>().map_err(|_| bad(format!("timestep {text:?}")))?);
@@ -158,8 +166,14 @@ fn read_header(source: &mut impl LineSource) -> Result<Option<Header>, Scan> {
         } else if upper.starts_with("BOX BOUNDS") {
             let rows = [value(source, "box")?, value(source, "box")?, value(source, "box")?];
             cell = Some(parse_box(&item[10..], &rows).map_err(Scan::Bad)?);
+        } else if upper.starts_with("UNITS") {
+            velocity_unit = match value(source, "units")?.to_ascii_lowercase().as_str() {
+                "real" => Some(VelocityUnit::AngstromPerFs),
+                "metal" => Some(VelocityUnit::AngstromPerPs),
+                _ => None,
+            };
         } else {
-            // ITEM: TIME, ITEM: UNITS and others: skip to the next item.
+            // ITEM: TIME and others: skip to the next item.
             loop {
                 let next =
                     source.next()?.ok_or_else(|| bad("the file ends inside a frame header"))?;
@@ -265,7 +279,16 @@ fn parse_columns(names: &str) -> Result<Columns, String> {
     let has_id = set("id", Role::Id);
     let has_type = set("type", Role::Type);
     let has_element = set("element", Role::Element);
-    Ok(Columns { roles, coords, has_id, has_type, has_element, has_images: images.is_some() })
+    Ok(Columns {
+        roles,
+        coords,
+        has_id,
+        has_type,
+        has_element,
+        has_images: images.is_some(),
+        velocity: triple("vx", "vy", "vz"),
+        mass: at("mass"),
+    })
 }
 
 /// One atom line.
@@ -427,7 +450,7 @@ pub(crate) fn open_dump(
     } else {
         Slots::Rows
     };
-    let layout = DumpLayout { atoms: header.atoms, slots };
+    let layout = DumpLayout { atoms: header.atoms, slots, velocity_unit: header.velocity_unit };
     let frame = layout.decode(&bytes).map_err(ReadError::parse)?;
 
     let types: Vec<u32> = order.iter().map(|&row| parsed[row].1).collect();
@@ -658,6 +681,51 @@ impl DumpLayout {
             images,
             energy: None,
         })
+    }
+
+    /// The velocities of one frame, when it has `vx vy vz`.
+    pub(crate) fn motion(&self, bytes: &[u8]) -> Result<Option<Motion>, String> {
+        let (head, rows) = split_through(bytes, |l| l.trim_start().starts_with("ITEM: ATOMS"))?;
+        let columns = match read_header(&mut Lines::new(head)) {
+            Ok(Some(header)) => header.columns,
+            Ok(None) => return Err("the frame is empty".into()),
+            Err(Scan::Bad(m)) => return Err(m),
+            Err(Scan::Io(e)) => return Err(e.to_string()),
+        };
+        let Some(at) = columns.velocity else { return Ok(None) };
+        let rows = parse_rows(
+            rows,
+            || (),
+            |(), line| {
+                let (mut id, mut v, mut mass) = (0i64, [0.0; 3], 0.0);
+                for (k, token) in line.split_ascii_whitespace().enumerate() {
+                    let number =
+                        || fast_real(token).ok_or_else(|| format!("{token:?} is not a number"));
+                    if let Some(axis) = at.iter().position(|&a| a == k) {
+                        v[axis] = number()?;
+                    } else if Some(k) == columns.mass {
+                        mass = number()?;
+                    } else if columns.roles.get(k) == Some(&Role::Id) {
+                        id = token.parse().map_err(|_| format!("id {token:?}"))?;
+                    }
+                }
+                Ok((id, DVec3::from_array(v), mass))
+            },
+        )?;
+        let mut velocities = vec![DVec3::ZERO; self.atoms];
+        let mut masses = columns.mass.map(|_| vec![0.0; self.atoms]);
+        for (i, &(id, v, mass)) in rows.iter().enumerate() {
+            let slot = self
+                .slots
+                .get(i, id)
+                .filter(|s| *s < self.atoms)
+                .ok_or_else(|| format!("atom id {id} is not in the first frame"))?;
+            velocities[slot] = v;
+            if let Some(masses) = &mut masses {
+                masses[slot] = mass;
+            }
+        }
+        Ok(Some(Motion { velocities, unit: self.velocity_unit, masses }))
     }
 }
 

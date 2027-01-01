@@ -11,6 +11,7 @@ mod diffraction;
 mod edit;
 mod icons;
 mod map;
+mod md;
 mod modes;
 mod panels;
 pub mod render;
@@ -2179,6 +2180,17 @@ fn utilities_items(ui: &mut Ui, state: &mut UiState) {
         .clicked()
     {
         state.actions.push(Action::ShowAnalysis(crate::analysis::View::Wulff));
+    }
+    if ui
+        .add_enabled(state.analysis.md.has_source(), Button::new("Molecular Dynamics..."))
+        .on_hover_text(
+            "Energy, temperature, distances and bond lengths against time, mean squared \
+             displacement and the radial distribution averaged over the run",
+        )
+        .on_disabled_hover_text("Open a trajectory")
+        .clicked()
+    {
+        state.actions.push(Action::ShowAnalysis(crate::analysis::View::Md));
     }
     ui.add_enabled(false, Button::new("Symmetry...")).on_disabled_hover_text(
         "The symmetry panel with its tolerances is planned for a later phase",

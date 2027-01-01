@@ -1,19 +1,21 @@
 //! The ANALYSIS tab: the sites of the shown structure (coordination, bond
 //! valence, oxidation states, polyhedron distortion), its radial
-//! distributions and its Wulff shape.
+//! distributions and its Wulff shape, and the shown trajectory as a
+//! molecular-dynamics run ([`super::md`]).
 
 use std::collections::BTreeSet;
 
 use egui::{Color32, PointerButton, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use mergen3d_analysis::wulff::{EnergyUnit, SurfaceEnergy, miller_text};
+use mergen3d_analysis::{Rdf, RdfSettings};
 
 use super::theme::{
     ACCENT, BG, ERROR, LINE, LINE_SOFT, MEASURE, PANEL, RAISED, TEXT, TEXT_MUTED, TEXT_STRONG,
     WARN, caps, mono,
 };
 use super::widgets::{self, Segment};
-use super::{Action, UiState};
-use crate::analysis::rdf::rdf_plot;
+use super::{Action, UiState, md};
+use crate::analysis::rdf::{RdfLook, rdf_plot};
 use crate::analysis::sites::{SiteTable, Source};
 use crate::analysis::wulff::wulff_plot;
 use crate::analysis::{Palette, SERIES_SCREEN, View};
@@ -29,13 +31,16 @@ pub enum AnalysisExport {
     WulffPlot,
     WulffTable,
     WulffEnergies,
+    /// The table and the plot of the MD page shown.
+    MdCsv,
+    MdPlot,
 }
 
 const SETTINGS_WIDTH: f32 = 248.0;
 /// Width of the Wulff results beside the drawing.
 const RESULTS_WIDTH: f32 = 300.0;
 
-fn color(c: Color32) -> plot::Color {
+pub(super) fn color(c: Color32) -> plot::Color {
     c.to_srgba_unmultiplied()
 }
 
@@ -49,7 +54,7 @@ pub fn screen_palette() -> Palette {
     }
 }
 
-fn screen_style() -> Style {
+pub(super) fn screen_style() -> Style {
     Style {
         background: None,
         frame: color(super::theme::LINE_STRONG),
@@ -62,15 +67,15 @@ fn screen_style() -> Style {
     }
 }
 
-fn text(s: impl Into<String>) -> RichText {
+pub(super) fn text(s: impl Into<String>) -> RichText {
     RichText::new(s).font(mono(11.0))
 }
 
-fn note(ui: &mut Ui, s: impl Into<String>, color: Color32) {
+pub(super) fn note(ui: &mut Ui, s: impl Into<String>, color: Color32) {
     ui.label(RichText::new(s).font(mono(10.5)).color(color));
 }
 
-fn caption(ui: &mut Ui, s: &str) {
+pub(super) fn caption(ui: &mut Ui, s: &str) {
     ui.add_space(6.0);
     ui.label(caps(s, 9.5, TEXT_MUTED));
 }
@@ -92,6 +97,9 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
         }
         View::Wulff if !state.analysis.wulff.has_crystal() => {
             Some("Crystal shapes need a crystal: open a structure with a periodic cell.")
+        }
+        View::Md if !state.analysis.md.has_source() => {
+            Some("Open a trajectory to see its energies, temperature, distances and diffusion.")
         }
         _ => None,
     };
@@ -115,6 +123,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
                 View::Sites => sites_settings(ui, state),
                 View::Rdf => rdf_settings(ui, state),
                 View::Wulff => wulff_settings(ui, state),
+                View::Md => md::settings(ui, state),
             }
         },
     );
@@ -123,6 +132,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
         View::Sites => sites_table(&mut right, state),
         View::Rdf => rdf_view(&mut right, state),
         View::Wulff => wulff_view(&mut right, state),
+        View::Md => md::view(&mut right, state),
     }
     ui.allocate_rect(full, Sense::hover());
 }
@@ -139,8 +149,8 @@ fn header(ui: &mut Ui, state: &mut UiState) {
     );
     let ui = &mut inner;
     let a = &mut state.analysis;
-    let views = [View::Sites, View::Rdf, View::Wulff];
-    let segments = [Segment::new("SITES"), Segment::new("RDF"), Segment::new("WULFF")];
+    let views = [View::Sites, View::Rdf, View::Wulff, View::Md];
+    let segments = ["SITES", "RDF", "WULFF", "MD"].map(Segment::new);
     let selected = views.iter().position(|v| *v == a.view);
     for (i, response) in
         widgets::segmented(ui, "analysis_view", &segments, selected, 64.0).into_iter().enumerate()
@@ -157,6 +167,7 @@ fn header(ui: &mut Ui, state: &mut UiState) {
     let rdf = a.rdf.rdf().is_some();
     let shape = a.wulff.shape().is_some();
     let families = !a.wulff.families.is_empty();
+    let run = a.md.has_result();
     let mut export = None;
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match view {
         View::Sites => {
@@ -207,6 +218,22 @@ fn header(ui: &mut Ui, state: &mut UiState) {
                 export = Some(AnalysisExport::WulffPlot);
             }
         }
+        View::Md => {
+            if ui
+                .add_enabled(run, egui::Button::new("CSV…"))
+                .on_hover_text("Every frame's values, or the curves of the page shown")
+                .clicked()
+            {
+                export = Some(AnalysisExport::MdCsv);
+            }
+            if ui
+                .add_enabled(run, egui::Button::new("Plot…"))
+                .on_hover_text("The plots as shown, on white: SVG or PDF (vector) or PNG")
+                .clicked()
+            {
+                export = Some(AnalysisExport::MdPlot);
+            }
+        }
     });
     if let Some(kind) = export {
         state.actions.push(Action::ExportAnalysis(kind));
@@ -255,6 +282,7 @@ fn summary(state: &UiState) -> String {
             Some(Err(e)) => e.clone(),
             None => "Add face families and their surface energies".into(),
         },
+        View::Md => md::summary(&a.md),
     }
 }
 
@@ -484,6 +512,17 @@ fn site_row(
 
 fn rdf_settings(ui: &mut Ui, state: &mut UiState) {
     let r = &mut state.analysis.rdf;
+    let rdf = r.rdf().cloned();
+    rdf_controls(ui, &mut r.settings, &mut r.look, rdf.as_deref());
+}
+
+/// The range, the quantity and the curves of a radial distribution.
+pub(super) fn rdf_controls(
+    ui: &mut Ui,
+    settings: &mut RdfSettings,
+    look: &mut RdfLook,
+    rdf: Option<&Rdf>,
+) {
     caption(ui, "Range");
     let row = |ui: &mut Ui, name: &str, value: &mut f64, range, speed, decimals, unit: &str| {
         ui.horizontal(|ui| {
@@ -492,57 +531,48 @@ fn rdf_settings(ui: &mut Ui, state: &mut UiState) {
             ui.label(text(unit).color(TEXT_MUTED));
         });
     };
-    row(ui, "r max", &mut r.settings.r_max, 1.0..=50.0, 0.05, 2, "Å");
-    row(ui, "Step", &mut r.settings.step, 0.002..=0.5, 0.001, 3, "Å");
-    row(ui, "Smoothing", &mut r.settings.sigma, 0.0..=1.0, 0.002, 3, "Å σ");
-    if r.settings.step >= r.settings.r_max {
-        r.settings.step = r.settings.r_max / 10.0;
+    row(ui, "r max", &mut settings.r_max, 1.0..=50.0, 0.05, 2, "Å");
+    row(ui, "Step", &mut settings.step, 0.002..=0.5, 0.001, 3, "Å");
+    row(ui, "Smoothing", &mut settings.sigma, 0.0..=1.0, 0.002, 3, "Å σ");
+    if settings.step >= settings.r_max {
+        settings.step = settings.r_max / 10.0;
     }
     caption(ui, "Show");
     ui.horizontal(|ui| {
-        let running = r.look.running;
+        let running = look.running;
         let segments = [Segment::new("g(r)"), Segment::new("n(r)")];
         let picked =
             widgets::segmented(ui, "rdf_quantity", &segments, Some(usize::from(running)), 60.0);
         if picked[0].clicked() {
-            r.look.running = false;
+            look.running = false;
         }
         if picked[1].clone().on_hover_text("Running coordination: neighbours within r").clicked() {
-            r.look.running = true;
+            look.running = true;
         }
     });
-    if !r.look.running {
-        widgets::check(ui, &mut r.look.total, "Total", true);
+    if !look.running {
+        widgets::check(ui, &mut look.total, "Total", true);
     }
-    let Some(rdf) = r.rdf().cloned() else { return };
+    let Some(rdf) = rdf else { return };
     caption(ui, "Pairs");
     ui.horizontal(|ui| {
         if ui.small_button("All").clicked() {
-            r.look.partials = (0..rdf.partials.len()).collect();
+            look.partials = (0..rdf.partials.len()).collect();
         }
         if ui.small_button("None").clicked() {
-            r.look.partials = BTreeSet::new();
+            look.partials = BTreeSet::new();
         }
     });
     let palette = screen_palette();
     for (i, partial) in rdf.partials.iter().enumerate() {
-        ui.horizontal(|ui| {
-            let mut on = r.look.partials.contains(&i);
-            let (swatch, _) = ui.allocate_exact_size(vec2(10.0, 22.0), Sense::hover());
-            let c = palette.color(i);
-            ui.painter().rect_filled(
-                Rect::from_center_size(swatch.center(), vec2(10.0, 3.0)),
-                0.0,
-                Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]),
-            );
-            if widgets::check(ui, &mut on, &partial.name(), true).changed() {
-                if on {
-                    r.look.partials.insert(i);
-                } else {
-                    r.look.partials.remove(&i);
-                }
+        let mut on = look.partials.contains(&i);
+        if swatch_check(ui, &mut on, &partial.name(), palette.color(i)) {
+            if on {
+                look.partials.insert(i);
+            } else {
+                look.partials.remove(&i);
             }
-        });
+        }
     }
     if !rdf.normalized() {
         ui.add_space(6.0);
@@ -550,31 +580,56 @@ fn rdf_settings(ui: &mut Ui, state: &mut UiState) {
     }
 }
 
-fn rdf_view(ui: &mut Ui, state: &mut UiState) {
-    let rect = ui.available_rect_before_wrap();
-    let r = &mut state.analysis.rdf;
-    let Some(rdf) = r.rdf().cloned() else {
-        let message = match &r.result {
-            Some(Err(e)) => e.clone(),
-            _ => "Computing…".into(),
-        };
-        ui.painter().text(
-            rect.left_top() + vec2(16.0, 16.0),
-            egui::Align2::LEFT_TOP,
-            message,
-            mono(11.0),
-            TEXT_MUTED,
+/// A check box behind the color of its curve; true when it changed.
+pub(super) fn swatch_check(ui: &mut Ui, on: &mut bool, name: &str, c: plot::Color) -> bool {
+    ui.horizontal(|ui| {
+        let (swatch, _) = ui.allocate_exact_size(vec2(10.0, 22.0), Sense::hover());
+        ui.painter().rect_filled(
+            Rect::from_center_size(swatch.center(), vec2(10.0, 3.0)),
+            0.0,
+            Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]),
         );
-        return;
-    };
-    let range = r.shown_range();
-    let plot = rdf_plot(&rdf, &r.look, range, &screen_palette());
-    let response =
-        ui.interact(rect, ui.make_persistent_id("analysis_rdf"), Sense::click_and_drag());
+        widgets::check(ui, on, name, true).changed()
+    })
+    .inner
+}
+
+/// Text in the corner of an empty view.
+pub(super) fn message(ui: &Ui, text: impl ToString, color: Color32) {
+    ui.painter().text(
+        ui.available_rect_before_wrap().left_top() + vec2(16.0, 16.0),
+        egui::Align2::LEFT_TOP,
+        text,
+        mono(11.0),
+        color,
+    );
+}
+
+fn rdf_view(ui: &mut Ui, state: &mut UiState) {
+    let r = &mut state.analysis.rdf;
+    match (&r.result, r.rdf().cloned()) {
+        (_, Some(rdf)) => rdf_curves(ui, "analysis_rdf", &rdf, &r.look, &mut r.zoom),
+        (Some(Err(e)), _) => message(ui, e, TEXT_MUTED),
+        _ => message(ui, "Computing…", TEXT_MUTED),
+    }
+}
+
+/// The curves of a radial distribution with their readout and zoom.
+pub(super) fn rdf_curves(
+    ui: &mut Ui,
+    id: &str,
+    rdf: &Rdf,
+    look: &RdfLook,
+    zoom: &mut Option<[f64; 2]>,
+) {
+    let rect = ui.available_rect_before_wrap();
+    let full = [0.0, rdf.settings.r_max];
+    let range = zoom.unwrap_or(full);
+    let plot = rdf_plot(rdf, look, range, &screen_palette());
+    let response = ui.interact(rect, ui.make_persistent_id(id), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     let mut canvas = ScreenCanvas::new(&painter, rect.min);
     let frame = plot::draw(&plot, &screen_style(), &mut canvas, rect.size().into());
-    let full = [0.0, rdf.settings.r_max];
 
     if let Some(p) = response.hover_pos() {
         let local = [p.x - rect.left(), p.y - rect.top()];
@@ -596,33 +651,12 @@ fn rdf_view(ui: &mut Ui, state: &mut UiState) {
                 rect.top() + frame.min[1]..=rect.top() + frame.max[1],
                 Stroke::new(1.0, MEASURE.gamma_multiply(0.5)),
             );
-            response.clone().on_hover_ui_at_pointer(|ui| {
-                ui.label(RichText::new(lines).font(mono(10.5)).color(TEXT_STRONG));
-            });
+            readout(&response, lines);
         }
     }
-    // Zoom about the pointer, pan with a drag, reset on a double click.
-    let mut shown = range;
-    if let Some(p) = response.hover_pos() {
-        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            let x = frame.to_data([p.x - rect.left(), p.y - rect.top()])[0];
-            let factor = f64::from((-scroll / 200.0).exp());
-            shown = [x + (shown[0] - x) * factor, x + (shown[1] - x) * factor];
-        }
-    }
-    if response.dragged_by(PointerButton::Primary) {
-        let dx = f64::from(response.drag_delta().x) * frame.x_per_point();
-        shown = [shown[0] - dx, shown[1] - dx];
-    }
-    if response.double_clicked() {
-        r.zoom = None;
-    } else if shown != range {
-        let width = (shown[1] - shown[0]).clamp(0.2, full[1] - full[0]);
-        let lo = shown[0].clamp(full[0], full[1] - width);
-        r.zoom = ((width - (full[1] - full[0])).abs() > 1e-9).then_some([lo, lo + width]);
-    }
-    if r.zoom.is_some() {
+    let wheel = f64::from(ui.input(|i| i.smooth_scroll_delta.y));
+    pan_and_zoom(&response, rect, &frame, wheel, full, 0.2, zoom);
+    if zoom.is_some() {
         painter.text(
             rect.right_top() + vec2(-14.0, 8.0),
             egui::Align2::RIGHT_TOP,
@@ -630,6 +664,48 @@ fn rdf_view(ui: &mut Ui, state: &mut UiState) {
             mono(9.5),
             TEXT_MUTED,
         );
+    }
+}
+
+/// Lines of text beside the pointer.
+pub(super) fn readout(response: &egui::Response, lines: String) {
+    response.clone().on_hover_ui_at_pointer(|ui| {
+        ui.label(RichText::new(lines).font(mono(10.5)).color(TEXT_STRONG));
+    });
+}
+
+/// Zooms the x range about the pointer with `wheel`, pans it with a drag
+/// and resets it with a double click; it stays inside `full` and at least
+/// `least` wide.
+pub(super) fn pan_and_zoom(
+    response: &egui::Response,
+    rect: Rect,
+    frame: &plot::Frame,
+    wheel: f64,
+    full: [f64; 2],
+    least: f64,
+    zoom: &mut Option<[f64; 2]>,
+) {
+    let range = zoom.unwrap_or(full);
+    let mut shown = range;
+    if let Some(p) = response.hover_pos()
+        && wheel != 0.0
+    {
+        let x = frame.to_data([p.x - rect.left(), p.y - rect.top()])[0];
+        let factor = (-wheel / 200.0).exp();
+        shown = [x + (shown[0] - x) * factor, x + (shown[1] - x) * factor];
+    }
+    if response.dragged_by(PointerButton::Primary) {
+        let dx = f64::from(response.drag_delta().x) * frame.x_per_point();
+        shown = [shown[0] - dx, shown[1] - dx];
+    }
+    if response.double_clicked() {
+        *zoom = None;
+    } else if shown != range {
+        let whole = full[1] - full[0];
+        let width = (shown[1] - shown[0]).clamp(least.min(whole), whole);
+        let lo = shown[0].clamp(full[0], full[1] - width);
+        *zoom = ((width - whole).abs() > 1e-9 * whole).then_some([lo, lo + width]);
     }
 }
 

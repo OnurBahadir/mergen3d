@@ -67,6 +67,22 @@ impl Canvas for ScreenCanvas<'_> {
         self.painter().add(egui::Shape::convex_polygon(points, color32(color), Stroke::NONE));
     }
 
+    fn band(&mut self, points: &[[f32; 3]], color: Color) {
+        // A strip of triangles: epaint fills only convex polygons.
+        let color = color32(color);
+        let mut mesh = egui::Mesh::default();
+        for &[x, y0, y1] in points {
+            let next = mesh.vertices.len() as u32;
+            mesh.colored_vertex(self.at([x, y0]), color);
+            mesh.colored_vertex(self.at([x, y1]), color);
+            if next > 0 {
+                mesh.add_triangle(next - 2, next - 1, next);
+                mesh.add_triangle(next - 1, next, next + 1);
+            }
+        }
+        self.painter().add(egui::Shape::mesh(mesh));
+    }
+
     fn text(&mut self, anchor: [f32; 2], align: [Align; 2], text: &str, size: f32, color: Color) {
         let to = |a: Align| match a {
             Align::Min => egui::Align::Min,

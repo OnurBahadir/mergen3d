@@ -441,11 +441,23 @@ pub fn build(
     bond_settings: BondSettings,
     options: DisplayOptions,
 ) -> Built {
+    build_from_sites(structure, bonds, bond_settings, options, None)
+}
+
+/// As [`build`], with the copies at the cell's faces chosen by the atoms'
+/// `sites` if given (see [`display::build_from_sites`]).
+pub fn build_from_sites(
+    structure: &Structure,
+    bonds: Option<Vec<FoundBond>>,
+    bond_settings: BondSettings,
+    options: DisplayOptions,
+    sites: Option<&[DVec3]>,
+) -> Built {
     let bonds = bonds.unwrap_or_else(|| find_scene_bonds(structure, &bond_settings));
     // The display model, the pair statistics and the ligands only read
     // the bonds, so they are built side by side.
     let (display, (stats, (ligands, coordination))) = rayon::join(
-        || display::build(structure, &bonds, &options),
+        || display::build_from_sites(structure, &bonds, &options, sites),
         || {
             rayon::join(
                 || pair_stats(structure, &bonds),

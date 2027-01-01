@@ -9,8 +9,8 @@ use mergen3d_core::{Element, Lattice, Structure};
 use mergen3d_io::lammps::{DumpWriter, element_from_mass, write_data};
 use mergen3d_io::xdatcar::XdatcarWriter;
 use mergen3d_io::{
-    Compression, Format, ReadError, ReadOptions, Trajectory, TrajectoryFormat, compress, read_file,
-    read_file_with,
+    Compression, Format, ReadError, ReadOptions, Trajectory, TrajectoryFormat, VelocityUnit,
+    compress, read_file, read_file_with,
 };
 
 /// A fresh folder for one test.
@@ -265,6 +265,65 @@ fn lammps_dumps_keep_atoms_in_id_order() {
     assert_eq!(second.step, Some(200));
     assert!(close(second.positions[0], DVec3::new(1.5, 0.0, 0.0)));
     assert_eq!(second.images.unwrap()[2], [0, 0, 1]);
+}
+
+#[test]
+fn lammps_velocities_follow_the_atom_ids() {
+    let dir = scratch("dump-velocities");
+    let header = "ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n2\nITEM: BOX BOUNDS pp pp pp\n\
+                  0 10\n0 10\n0 10\n";
+    let atoms = "ITEM: ATOMS id element x y z vx vy vz mass\n\
+                 2 O 1 1 1 0.5 0 -2e-1 15.999\n1 Ti 0 0 0 0 0.25 0 47.867\n";
+    let frame = format!("{header}{atoms}");
+    for (units, unit) in [
+        ("", None),
+        ("ITEM: UNITS\nmetal\n", Some(VelocityUnit::AngstromPerPs)),
+        ("ITEM: UNITS\nreal\n", Some(VelocityUnit::AngstromPerFs)),
+        ("ITEM: UNITS\nlj\n", None),
+    ] {
+        let path = dir.join("run.lammpstrj");
+        std::fs::write(&path, format!("{units}{frame}{frame}")).unwrap();
+        let trajectory = open(&path);
+        assert_eq!(trajectory.frame_count(), 2);
+        // LAMMPS writes the units once; they hold for every frame.
+        for k in 0..2 {
+            let (at, motion) = trajectory.frame_and_motion(k).unwrap();
+            assert!(close(at.positions[1], DVec3::ONE));
+            let motion = motion.unwrap();
+            assert_eq!(motion.unit, unit);
+            assert_eq!(motion.velocities, [DVec3::Y * 0.25, DVec3::new(0.5, 0.0, -0.2)]);
+            assert_eq!(motion.masses, Some(vec![47.867, 15.999]));
+        }
+    }
+    let path = dir.join("still.lammpstrj");
+    std::fs::write(&path, DUMP).unwrap();
+    assert_eq!(open(&path).frame_and_motion(1).unwrap().1, None);
+}
+
+#[test]
+fn extended_xyz_velocities_and_momenta_are_read() {
+    let dir = scratch("xyz-velocities");
+    let read = |name: &str, properties: &str, rows: [&str; 2]| {
+        let path = dir.join(name);
+        let frame =
+            format!("2\nProperties=species:S:1:pos:R:3:{properties}\n{}\n{}\n", rows[0], rows[1]);
+        std::fs::write(&path, format!("{frame}{frame}")).unwrap();
+        open(&path).frame_and_motion(1).unwrap().1
+    };
+    let momenta = read(
+        "a.xyz",
+        "forces:R:3:momenta:R:3",
+        ["O 0 0 0 9 9 9 15.999 0 0", "H 1 0 0 9 9 9 0 2.016 0"],
+    )
+    .unwrap();
+    assert_eq!((momenta.unit, momenta.masses), (Some(VelocityUnit::Ase), None));
+    assert!((momenta.velocities[0].x - 15.999 / Element::O.mass()).abs() < 1e-12);
+    assert!((momenta.velocities[1].y - 2.016 / Element::H.mass()).abs() < 1e-12);
+    let velocities =
+        read("b.xyz", "mass:R:1:vel:R:3", ["O 0 0 0 16 0.1 0 0", "H 1 0 0 1 0 0.2 0"]).unwrap();
+    assert_eq!((velocities.unit, velocities.masses), (None, Some(vec![16.0, 1.0])));
+    assert_eq!(velocities.velocities, [DVec3::X * 0.1, DVec3::Y * 0.2]);
+    assert_eq!(read("c.xyz", "forces:R:3", ["O 0 0 0 1 1 1", "H 1 0 0 1 1 1"]), None);
 }
 
 #[test]

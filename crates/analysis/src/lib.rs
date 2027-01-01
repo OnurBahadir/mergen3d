@@ -3,6 +3,8 @@
 //!   from them.
 //! - [`diffraction`]: powder X-ray and neutron patterns: reflections,
 //!   structure factors, families and peaks.
+//! - [`dynamics`]: molecular-dynamics runs: temperature, bond lengths,
+//!   mean squared displacement and diffusion.
 //! - [`profile`]: peak shapes and the pattern as a curve.
 //! - [`rdf`]: radial distribution functions, partial and total.
 //! - [`saed`]: kinematic electron diffraction along a zone axis.
@@ -14,6 +16,7 @@
 pub mod bond_valence;
 mod bv_tables;
 pub mod diffraction;
+pub mod dynamics;
 pub mod measured;
 pub mod profile;
 pub mod rdf;
@@ -28,6 +31,6 @@ pub use diffraction::{
 };
 pub use measured::{Measured, MeasuredError};
 pub use profile::{Shape, Width};
-pub use rdf::{Partial, Rdf, RdfError, RdfSettings, rdf};
+pub use rdf::{Partial, Rdf, RdfError, RdfMean, RdfSettings, rdf};
 pub use saed::{SaedPattern, SaedSettings, Spot, electron_wavelength, saed};
 pub use wulff::{EnergyUnit, SurfaceEnergy, WulffError, WulffShape, wulff_shape};

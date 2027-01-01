@@ -8,7 +8,8 @@ morphologies. Written in Rust on wgpu and egui.
 
 > **Status: v0.3 (Phases 6, 7 and 9) is the latest release, the first with a ready-made
 > Windows program ([Download](#download)). Phase 9 added the path tracer and the Pastel
-> look; Phase 7d, ASE trajectories (`.traj`). Phase 8 (DFT outputs) is set aside for
+> look; Phase 7d, ASE trajectories (`.traj`). Since that release, Phase 7e has added the
+> analysis of molecular-dynamics runs. Phase 8 (DFT outputs) is set aside for
 > now.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
@@ -37,7 +38,10 @@ morphologies. Written in Rust on wgpu and egui.
 > pymatgen's, draws a measured pattern over them, and saves plots as SVG, PDF or PNG and
 > tables as CSV. An Analysis panel lists each site's neighbours, bond-valence sum, oxidation
 > state and polyhedron distortion, plots partial and total radial distributions, and draws
-> the Wulff shape of a crystal from the surface energies of its faces. Trajectories (VASP
+> the Wulff shape of a crystal from the surface energies of its faces; for a
+> molecular-dynamics run it plots energy, temperature, distances and bond lengths against
+> time, the mean squared displacement with diffusion coefficients, and the radial
+> distribution averaged over the run. Trajectories (VASP
 > XDATCAR, LAMMPS dumps, multi-frame XYZ, ASE `.traj`, NEB folders) stream from disk and
 > play under the 3D view, a million atoms included, with atoms followed out of the cell,
 > trails behind them and each frame's energy; they save again as XDATCAR, extended XYZ,
@@ -167,7 +171,13 @@ Phase 9b adds `--lighting pastel` (and `toon`, the same as `stylized`), `--paste
 far colors are lightened) and vector images: `--image scene.svg` or `scene.pdf` with
 `--offscreen`. Phase 7d opens ASE trajectories (`md.traj`) and writes them with
 `--save-trajectory run.traj`; `--dt` defaults to the time step of an ASE MD run, and
-`--time-label` adds the frame's energy.
+`--time-label` adds the frame's energy. Phase 7e analyses a molecular-dynamics run:
+`--md run.csv` and `--md-plot run.svg` for energy, temperature, bond lengths and the
+measurements of `--measure` against time; `--msd msd.csv` and `--msd-plot msd.svg` for the
+mean squared displacement and diffusion coefficients, set by
+`--msd-directions space|plane|normal` and `--msd-start every|first`; `--md-rdf rdf.csv` and
+`--md-rdf-plot rdf.svg` for the radial distributions averaged over the run (with the
+`--rdf` options above); all over the times of `--md-range 1:7` (ps).
 Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
@@ -612,6 +622,46 @@ are checked against the shells of fcc and rock salt.
 
 ![The Analysis tab with the Wulff shape of nickel](docs/images/window-analysis.png)
 
+### Molecular dynamics
+
+**Utilities → Molecular Dynamics…** opens the **MD** view of the Analysis tab for the
+trajectory shown. The file is read once in the background (a run of 100,000 frames of 8
+atoms in 2 s); the rest is computed from what was kept of it.
+
+- **Time:** plots one above the other on one time axis, picked at the left: potential
+  energy, total energy, temperature, the length of every kind of bond (the mean, and a band
+  from the shortest to the longest), and every distance, angle and dihedral measured in the
+  3D view. A line marks the frame shown; a click goes to a frame, the wheel zooms (with
+  `Ctrl` when the plots scroll), a drag pans and a double click shows the whole run.
+- **Averages over:** the range of frames that means, displacements and distributions are
+  taken from, typed in *From* and *To* or dragged by its limits in the plot, to leave out
+  the time the run takes to settle. What is outside is drawn faint. The means and standard
+  deviations over the range are listed at the left.
+- **MSD:** the mean squared displacement of each element and of all atoms, averaged over
+  every frame as the start (times up to half the range) or counted from the first frame, in
+  space, in the a–b plane or along its normal, with the center of mass held if asked. A line
+  fitted over the times you set gives the diffusion coefficient D = slope / 2d, next to the
+  exponent of MSD ∝ tᵅ: where it stays below 0.5, the atoms only vibrate in place and no D
+  is given. D needs the time step (*Δt* in the strip).
+- **RDF:** the radial distributions of the RDF view, averaged over the range (1,000 frames
+  of it at most, evenly picked).
+- **Files:** every page saves as CSV and as SVG, PDF or PNG.
+
+Energies and velocities come from the trajectory itself. Temperatures need velocities:
+
+| File | Velocities | Degrees of freedom |
+|---|---|---|
+| ASE `.traj` | the momenta ASE writes, with the file's masses | 3N, less the fixed ones |
+| Extended XYZ | a `momenta` column (ASE's units), or `vel`/`velo`/`velocities` | 3N, less the fixed ones |
+| LAMMPS dump | `vx vy vz`; in `real` or `metal` units when the dump has `ITEM: UNITS` | 3N − 3 |
+| XDATCAR, NEB folders | none: no temperature | |
+
+When a file does not say its velocities' unit, the view shows the one it takes (Å/ps for
+LAMMPS, Å/fs for extended XYZ) and lets you change it. Bonds are those of the first frame,
+followed along continuous paths, so a bond that breaks shows as a band that runs away. Paths
+are kept in memory up to 512 MB and 4,000 frames; of a longer run every n-th frame is kept
+for the measurements, displacements and distributions, and the view says so.
+
 ### Trajectories
 
 A trajectory opens like any file (**File → Open**, dropping it, the command line) and
@@ -637,6 +687,10 @@ window asks (on the command line: `--lammps-types 1=Ti,2=O`).
   (a `…` while frames are still being found); a slider; the time, the file's step and the
   frame's energy (ASE trajectories, extended XYZ `energy=`); frames per second; LOOP, ONCE or BOUNCE. `Space` plays and pauses, `←` and `→` step
   (`Shift` for 10 frames). Each tab keeps its own playback.
+- **Atoms at the cell's faces:** an atom that vibrates about a face keeps its place and its
+  copy on the opposite side, as in the first frame, until it is more than 2 Å (or a quarter
+  of the cell) from where it began; from then on it is drawn inside the cell. Bonds are
+  still found for every frame.
 - **Options:** *Unwrap* lets atoms leave the cell along continuous paths (from the file's
   image flags, or counted frame by frame); *Keep bonds* keeps the first frame's bonds and
   only moves the atoms, much faster for large solids (by default bonds are found again for
@@ -1070,7 +1124,8 @@ crates/
              trajectories, phonopy's YAML files of modes
   analysis/  diffraction: scattering tables, structure factors, powder X-ray and neutron
              patterns, peak shapes, electron diffraction, measured patterns; bond valence
-             and oxidation states, radial distributions, Wulff shapes
+             and oxidation states, radial distributions, Wulff shapes; temperature,
+             displacements and diffusion of molecular-dynamics runs
   render/    wgpu deferred renderer: ray-cast impostor spheres and bonds, GPU occlusion
              culling, ambient occlusion, shadows, TAA, picking, SDF labels, GPU isosurfaces,
              slices, volume rendering

@@ -3,6 +3,47 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
+## Unreleased
+
+### Phase 7e: molecular-dynamics analysis
+
+#### The MD view
+- The Analysis tab has an **MD** view for the trajectory shown (**Utilities → Molecular
+  Dynamics…**): potential and total energy, temperature, the lengths of every kind of bond
+  (mean and range) and every measurement of the 3D view against time, one plot above the
+  other on one time axis. A line marks the frame shown and a click goes to a frame.
+- Averages are taken over a range of frames, typed or dragged in the plot, so the time a run
+  takes to settle can be left out.
+- **MSD:** the mean squared displacement per element, averaged over every start or from the
+  first frame, in space, in the a–b plane or along its normal; the diffusion coefficient
+  from a line fitted over the times you set, and a note instead when the atoms only vibrate
+  in place.
+- **RDF:** the radial distributions averaged over the range.
+- Tables save as CSV, plots as SVG, PDF and PNG.
+- Velocities are read from ASE trajectories (momenta and masses), extended XYZ (`momenta`,
+  `vel`, `velo`, `velocities`) and LAMMPS dumps (`vx vy vz`, `ITEM: UNITS`). When a file
+  does not say their unit, it can be picked.
+
+#### Command line
+- `--md`, `--md-plot`, `--md-range`, `--msd`, `--msd-plot`, `--msd-directions`,
+  `--msd-start`, `--md-rdf` and `--md-rdf-plot`.
+
+#### Fixed
+- Atoms at the cell's faces no longer vanish and come back while a trajectory plays. They
+  keep the copies they have in the first frame until they move more than 2 Å (or a quarter
+  of the cell) away. This costs 3 ms per frame for 195,112 atoms; saved trajectories keep
+  the file's positions.
+- Finding the frames of a run with many small frames took far too long, as every frame
+  counted the line ends of megabytes after it: 100,000 extended XYZ frames of 8 atoms now
+  take 0.1 s instead of 65 s.
+
+#### Checks and speed
+- On a 701-frame Langevin run of 120 atoms (ASE), energies, temperatures, bond lengths, a
+  measured distance, displacements and running coordination numbers agree with an
+  independent numpy script to the digits written. The run is read in 47 ms.
+- A run of 100,000 frames of 8 atoms is read for the view in 2 s and drawn with four plots
+  at 200 frames per second.
+
 ## v0.3.0 — Phases 6, 7 and 9: analysis, time series and path tracing
 
 The third release adds diffraction and structure analysis (Phase 6), time series (Phase 7:

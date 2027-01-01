@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use mergen3d_analysis::dynamics::{Directions, Start};
 use mergen3d_analysis::profile::{Shape, Width};
 use mergen3d_analysis::wulff::{EnergyUnit, SurfaceEnergy, parse_energies};
 use mergen3d_analysis::{Anode, RdfSettings};
@@ -177,6 +178,20 @@ OPTIONS:
     --wulff-unit <UNIT>   j (J/m²) or ev (eV/Å²) [default: j, or the file's]
     --wulff-plot <PATH>   Save the crystal shape as SVG, PDF or PNG
     --wulff-table <PATH>  Save the families' areas and the shape's measures as CSV
+    --md <PATH>           Save a trajectory's energies, temperature, bond lengths and the
+                          distances and angles of --measure against time as CSV
+    --md-plot <PATH>      Save the same curves as SVG, PDF or PNG
+    --md-range <FROM:TO>  Times the averages, displacements and mean distribution are taken
+                          over, in ps (steps or frames when the time step is not known;
+                          see --dt) [default: the whole run]
+    --msd <PATH>          Save the mean squared displacement per element as CSV, with the
+                          diffusion coefficients
+    --msd-plot <PATH>     Save its plot as SVG, PDF or PNG
+    --msd-directions <D>  space, plane (of a and b) or normal (to it) [default: space]
+    --msd-start <S>       every (averaged over all starting frames) or first [default: every]
+    --md-rdf <PATH>       Save the radial distributions averaged over the run as CSV, set by
+                          the --rdf options [default smoothing: 0.02]
+    --md-rdf-plot <PATH>  Save their plot as SVG, PDF or PNG
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
@@ -590,14 +605,33 @@ pub struct AnalysisArgs {
     pub wulff_unit: Option<EnergyUnit>,
     pub wulff_plot: Option<PathBuf>,
     pub wulff_table: Option<PathBuf>,
+    /// The curves of a trajectory against time.
+    pub md: Option<PathBuf>,
+    pub md_plot: Option<PathBuf>,
+    /// The times averages are over: ps, or steps or frames when the time
+    /// step is not known.
+    pub md_range: Option<[f64; 2]>,
+    pub msd: Option<PathBuf>,
+    pub msd_plot: Option<PathBuf>,
+    pub msd_directions: Option<Directions>,
+    pub msd_start: Option<Start>,
+    pub md_rdf: Option<PathBuf>,
+    pub md_rdf_plot: Option<PathBuf>,
 }
 
 impl AnalysisArgs {
-    /// The view the options are about: the shape's, the distributions' or
-    /// the sites', in that order.
+    /// The view the options are about: the run's, the shape's, the
+    /// distributions' or the sites', in that order.
     pub fn view(&self) -> Option<crate::analysis::View> {
         use crate::analysis::View;
-        if !self.wulff.is_empty() || self.wulff_plot.is_some() || self.wulff_table.is_some() {
+        if self.writes_md()
+            || self.md_range.is_some()
+            || self.msd_directions.is_some()
+            || self.msd_start.is_some()
+        {
+            Some(View::Md)
+        } else if !self.wulff.is_empty() || self.wulff_plot.is_some() || self.wulff_table.is_some()
+        {
             Some(View::Wulff)
         } else if self.rdf.is_some()
             || self.rdf_plot.is_some()
@@ -619,6 +653,13 @@ impl AnalysisArgs {
             || self.rdf_plot.is_some()
             || self.wulff_plot.is_some()
             || self.wulff_table.is_some()
+    }
+
+    /// Whether files of a trajectory's run are asked for.
+    pub fn writes_md(&self) -> bool {
+        [&self.md, &self.md_plot, &self.msd, &self.msd_plot, &self.md_rdf, &self.md_rdf_plot]
+            .iter()
+            .any(|path| path.is_some())
     }
 }
 
@@ -1603,6 +1644,46 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             }
             "--wulff-table" => {
                 parsed.analysis.wulff_table = Some(PathBuf::from(value("--wulff-table")?));
+            }
+            "--md" => parsed.analysis.md = Some(PathBuf::from(value("--md")?)),
+            "--md-plot" => {
+                parsed.analysis.md_plot = Some(parse_plot_path(&value("--md-plot")?, "--md-plot")?);
+            }
+            "--md-range" => {
+                let text = value("--md-range")?;
+                let (from, to) =
+                    text.split_once(':').context("--md-range: give two times, as in 1:7")?;
+                let from: f64 = parse_number(from, "--md-range")?;
+                let to: f64 = parse_number(to, "--md-range")?;
+                if !(from >= 0.0 && to > from && to.is_finite()) {
+                    bail!("--md-range: the second time must come after the first");
+                }
+                parsed.analysis.md_range = Some([from, to]);
+            }
+            "--msd" => parsed.analysis.msd = Some(PathBuf::from(value("--msd")?)),
+            "--msd-plot" => {
+                parsed.analysis.msd_plot =
+                    Some(parse_plot_path(&value("--msd-plot")?, "--msd-plot")?);
+            }
+            "--msd-directions" => {
+                parsed.analysis.msd_directions = Some(match value("--msd-directions")?.as_str() {
+                    "space" => Directions::Space,
+                    "plane" => Directions::Plane,
+                    "normal" => Directions::Normal,
+                    other => bail!("--msd-directions: `{other}` is not space, plane or normal"),
+                });
+            }
+            "--msd-start" => {
+                parsed.analysis.msd_start = Some(match value("--msd-start")?.as_str() {
+                    "every" => Start::Every,
+                    "first" => Start::First,
+                    other => bail!("--msd-start: `{other}` is not every or first"),
+                });
+            }
+            "--md-rdf" => parsed.analysis.md_rdf = Some(PathBuf::from(value("--md-rdf")?)),
+            "--md-rdf-plot" => {
+                parsed.analysis.md_rdf_plot =
+                    Some(parse_plot_path(&value("--md-rdf-plot")?, "--md-rdf-plot")?);
             }
             "--measure" => {
                 let text = value("--measure")?;
@@ -2641,6 +2722,54 @@ mod tests {
             panic!("expected a run")
         };
         assert!(missing.render_options(&RenderOptions::default()).is_err());
+    }
+
+    #[test]
+    fn md_options_parse() {
+        let Command::Run(args) = run(&[
+            "run.traj",
+            "--md",
+            "t.csv",
+            "--md-plot",
+            "t.svg",
+            "--md-range",
+            "1:7.5",
+            "--msd",
+            "m.csv",
+            "--msd-plot",
+            "m.pdf",
+            "--msd-directions",
+            "plane",
+            "--msd-start",
+            "first",
+            "--md-rdf",
+            "r.csv",
+            "--md-rdf-plot",
+            "r.png",
+        ])
+        .unwrap() else {
+            panic!("expected Run");
+        };
+        let a = &args.analysis;
+        assert_eq!(a.md_range, Some([1.0, 7.5]));
+        assert_eq!(a.msd_directions, Some(Directions::Plane));
+        assert_eq!(a.msd_start, Some(Start::First));
+        assert!(a.writes_md() && !a.writes());
+        assert_eq!(a.view(), Some(crate::analysis::View::Md));
+        for wrong in [
+            &["--md-range", "7"][..],
+            &["--md-range", "7:1"],
+            &["--md-range", "-1:1"],
+            &["--md-plot", "t.csv"],
+            &["--msd-directions", "up"],
+            &["--msd-start", "last"],
+        ] {
+            assert!(run(wrong).is_err(), "{wrong:?}");
+        }
+        // Setting the range alone shows the run but writes nothing.
+        let Command::Run(args) = run(&["--md-range", "0:1"]).unwrap() else { panic!("Run") };
+        assert!(!args.analysis.writes_md());
+        assert_eq!(args.analysis.view(), Some(crate::analysis::View::Md));
     }
 
     #[test]

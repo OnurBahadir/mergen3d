@@ -1,8 +1,10 @@
 //! The ANALYSIS tab's model (Phase 6b): site measures, radial
-//! distributions and Wulff shapes of the shown structure. Sites and
+//! distributions and Wulff shapes of the shown structure, and the shown
+//! trajectory as a molecular-dynamics run (Phase 7e). Sites and
 //! distributions are computed in the background and again after edits;
 //! Wulff shapes are quick and follow their table at once.
 
+pub mod md;
 pub mod rdf;
 pub mod sites;
 pub mod wulff;
@@ -20,6 +22,7 @@ pub enum View {
     Sites,
     Rdf,
     Wulff,
+    Md,
 }
 
 /// Identity of a structure: its allocation (edits make a new one).
@@ -81,6 +84,7 @@ pub struct AnalysisTab {
     pub sites: sites::Sites,
     pub rdf: rdf::RdfView,
     pub wulff: wulff::WulffView,
+    pub md: md::MdView,
 }
 
 impl Default for AnalysisTab {
@@ -90,6 +94,7 @@ impl Default for AnalysisTab {
             sites: sites::Sites::default(),
             rdf: rdf::RdfView::default(),
             wulff: wulff::WulffView::default(),
+            md: md::MdView::default(),
         }
     }
 }
@@ -112,6 +117,7 @@ impl AnalysisTab {
                 self.wulff.update();
                 false
             }
+            View::Md => self.md.update(),
         }
     }
 }

@@ -108,6 +108,21 @@ pub fn save_png(path: &Path, pixels: &[u8], (width, height): (u32, u32)) -> Resu
         .with_context(|| format!("could not write {}", path.display()))
 }
 
+/// The measurements `--measure` asks for.
+fn measurements(scene: &Scene, args: &Args) -> Vec<Measurement> {
+    let measure = |spheres: &Vec<u32>| {
+        let kind = MeasureKind::with_atoms(spheres.len())?;
+        let label = |s| scene.sphere_label(s);
+        let position = |a: measure::AtomImage| scene.image_position(a.atom, a.image);
+        let m = Measurement::new(kind, spheres, position, &scene.display, label);
+        if m.is_none() {
+            tracing::warn!("--measure {spheres:?}: the spheres must be drawn and different");
+        }
+        m
+    };
+    args.measure.iter().filter_map(measure).collect()
+}
+
 /// Renders the scene (the file given, a new one or the demo) into an offscreen
 /// target and reports GPU throughput.
 pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
@@ -137,6 +152,17 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     };
     if let Some(range) = args.boundary {
         crate::app::apply_boundary(&mut scene, range);
+    }
+    if args.analysis.writes_md() {
+        let run = trajectory.as_ref().context("the --md and --msd options need a trajectory")?;
+        let mut md = crate::analysis::md::MdView::default();
+        let dt = args.playback.settings.dt_for(run);
+        md.set_source(Some((run, &scene.bond_settings, dt)));
+        let measured = measurements(&scene, args);
+        let shown = args.playback.frame.unwrap_or(0).min(run.frame_count().saturating_sub(1));
+        md.watch(&measured, shown, |a| scene.image_position(a.atom, a.image));
+        md.apply_args(&args.analysis);
+        crate::analysis::md::write_requested(&mut md, &args.analysis)?;
     }
     // The command line's edits, as the window makes them: what is drawn
     // (and the cell of the volume) is the edited structure.
@@ -359,20 +385,7 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
             }
         }
     }
-    let measurements: Vec<Measurement> = args
-        .measure
-        .iter()
-        .filter_map(|spheres| {
-            let kind = MeasureKind::with_atoms(spheres.len())?;
-            let label = |s| scene.sphere_label(s);
-            let position = |a: measure::AtomImage| scene.image_position(a.atom, a.image);
-            let m = Measurement::new(kind, spheres, position, &scene.display, label);
-            if m.is_none() {
-                tracing::warn!("--measure {spheres:?}: the spheres must be drawn and different");
-            }
-            m
-        })
-        .collect();
+    let measurements = measurements(&scene, args);
     if args.hydrogen_bonds || !measurements.is_empty() {
         let mut lines = scene.cell_lines(cell_color(background));
         lines.extend(scene.phase_bond_lines(&palette, |_| false));

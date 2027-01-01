@@ -116,6 +116,19 @@ impl DisplayModel {
 /// Builds the display model. `bonds` are the structure's bonds (found or
 /// explicit) with images relative to the stored positions.
 pub fn build(structure: &Structure, bonds: &[FoundBond], options: &DisplayOptions) -> DisplayModel {
+    build_from_sites(structure, bonds, options, None)
+}
+
+/// As [`build`], but with `sites`, each atom has the copies inside the
+/// boundary that an atom at its site (fractional coordinates) would have,
+/// wherever the atom itself is. An atom that vibrates about a face of the
+/// cell so stays drawn on both sides.
+pub fn build_from_sites(
+    structure: &Structure,
+    bonds: &[FoundBond],
+    options: &DisplayOptions,
+    sites: Option<&[DVec3]>,
+) -> DisplayModel {
     let atoms = &structure.atoms;
     let n = atoms.len();
     let (leader, mixed) = shared_positions(structure);
@@ -171,7 +184,7 @@ pub fn build(structure: &Structure, bonds: &[FoundBond], options: &DisplayOption
     // The images inside the boundary and the bond graph are independent.
     let molecules = options.completion == Completion::Molecules;
     let (mut spheres, (adjacency, components)) = rayon::join(
-        || inside_boundary(structure, &lattice, &leader, &options.boundary),
+        || inside_boundary(structure, &lattice, &leader, &options.boundary, sites),
         || {
             rayon::join(
                 || Adjacency::new(n, &forward),
@@ -227,12 +240,14 @@ fn shared_positions(structure: &Structure) -> (Vec<u32>, Vec<(u32, Vec<u32>)>) {
     (leader, mixed)
 }
 
-/// Every image of every leader atom inside the boundary.
+/// Every image of every leader atom inside the boundary, going by `sites` if
+/// given.
 fn inside_boundary(
     structure: &Structure,
     lattice: &Lattice,
     leader: &[u32],
     boundary: &Boundary,
+    sites: Option<&[DVec3]>,
 ) -> Vec<DisplaySphere> {
     let positions = structure.atoms.positions();
     let periodic = structure.pbc;
@@ -242,7 +257,7 @@ fn inside_boundary(
         .filter(|&i| leader[i as usize] == i)
         .flat_map_iter(|i| {
             let p = positions[i as usize];
-            let f = lattice.to_fractional(p);
+            let f = sites.map_or_else(|| lattice.to_fractional(p), |s| s[i as usize]);
             // Images along each axis whose coordinate falls in the range.
             let ranges = [0, 1, 2].map(|axis| {
                 if !periodic[axis] {
@@ -603,6 +618,33 @@ mod tests {
         for &[a, b] in &m.bonds {
             let d = m.spheres[a as usize].position.distance(m.spheres[b as usize].position);
             assert!(d < 2.8, "{d}");
+        }
+    }
+
+    #[test]
+    fn atoms_keep_the_copies_of_their_sites() {
+        let rest = srtio3();
+        let at_rest = model(&rest, Completion::None);
+        // Every atom a little off: those on faces are in or out of the cell.
+        let mut moved = rest.clone();
+        let sites: Vec<DVec3> = {
+            let lattice = rest.lattice.unwrap();
+            rest.atoms.positions().iter().map(|&p| lattice.to_fractional(p)).collect()
+        };
+        for (i, p) in moved.atoms.positions_mut().iter_mut().enumerate() {
+            *p += DVec3::new(0.1, -0.08, 0.06) * if i % 2 == 0 { 1.0 } else { -1.0 };
+        }
+        let bonds = find_bonds(&moved, &BondRules::default());
+        let options = DisplayOptions { completion: Completion::None, ..DisplayOptions::default() };
+        assert!(build(&moved, &bonds, &options).spheres.len() < at_rest.spheres.len());
+        let held = build_from_sites(&moved, &bonds, &options, Some(&sites));
+        let keys = |m: &DisplayModel| -> Vec<(u32, [i16; 3])> {
+            m.spheres.iter().map(|s| (s.atom, s.image)).collect()
+        };
+        assert_eq!(keys(&held), keys(&at_rest));
+        // Drawn where the atoms are, not at their sites.
+        for (s, r) in held.spheres.iter().zip(&at_rest.spheres) {
+            assert!((s.position.distance(r.position) - 0.1414).abs() < 1e-3);
         }
     }
 

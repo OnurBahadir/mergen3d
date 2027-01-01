@@ -4,12 +4,42 @@
 use anyhow::Context as _;
 
 use super::Running;
+use crate::analysis::md::{MdView, Page};
 use crate::analysis::{Palette, View, rdf, wulff};
 use crate::cli::AnalysisArgs;
 use crate::plot::{self, PlotFormat};
 use crate::ui::{AnalysisExport, Tab};
 
+/// Writes the plot of the MD page shown, as it is zoomed.
+fn save_md_plot(md: &mut MdView, path: &std::path::Path) -> anyhow::Result<()> {
+    let axis = md.axis().context("the run is not read yet")?;
+    match md.page {
+        Page::Time => {
+            let shown = md.zoom.unwrap_or(axis.span());
+            plot::write_stack(&md.time_plots(&axis, shown, &Palette::PAPER), path)
+        }
+        Page::Msd => {
+            let plot = md.msd_plot(&axis, &Palette::PAPER).context("there is no plot yet")?;
+            plot::write(&plot, path)
+        }
+        Page::Rdf => {
+            let Some(Ok((mean, _))) = &md.rdf else { anyhow::bail!("there is no plot yet") };
+            let range = md.rdf_zoom.unwrap_or([0.0, mean.settings.r_max]);
+            plot::write(&rdf::rdf_plot(mean, &md.rdf_look, range, &Palette::PAPER), path)
+        }
+    }
+}
+
 impl Running {
+    /// What the files of the MD page shown are named after.
+    fn md_name(&self) -> &'static str {
+        match self.ui.analysis.md.page {
+            Page::Time => "md",
+            Page::Msd => "msd",
+            Page::Rdf => "md_rdf",
+        }
+    }
+
     /// Brings the Analysis panel to the front with `view`.
     pub(super) fn show_analysis(&mut self, view: View) {
         self.ui.analysis.view = view;
@@ -34,6 +64,13 @@ impl Running {
         }
         if args.writes()
             && let Err(error) = crate::analysis::write_requested(&self.scene, args)
+        {
+            tracing::error!("{error:#}");
+        }
+        self.sync_md();
+        self.ui.analysis.md.apply_args(args);
+        if args.writes_md()
+            && let Err(error) = self.write_md_requested(args)
         {
             tracing::error!("{error:#}");
         }
@@ -109,12 +146,24 @@ impl Running {
                 .set_title("Save the surface energies as")
                 .set_file_name(format!("{stem}_energies.csv"))
                 .add_filter("CSV table", &["csv"]),
+            AnalysisExport::MdCsv => dialog
+                .set_title("Save the table as")
+                .set_file_name(format!("{stem}_{}.csv", self.md_name()))
+                .add_filter("CSV table", &["csv"]),
+            AnalysisExport::MdPlot => plot_filters(
+                dialog
+                    .set_title("Save the plot as")
+                    .set_file_name(format!("{stem}_{}.svg", self.md_name())),
+            ),
         };
         if let Some(folder) = self.dialog_folder() {
             dialog = dialog.set_directory(folder);
         }
         let Some(mut path) = dialog.save_file() else { return };
-        let is_plot = matches!(kind, AnalysisExport::RdfPlot | AnalysisExport::WulffPlot);
+        let is_plot = matches!(
+            kind,
+            AnalysisExport::RdfPlot | AnalysisExport::WulffPlot | AnalysisExport::MdPlot
+        );
         if is_plot && PlotFormat::from_path(&path).is_none() {
             path.set_extension("svg");
         }
@@ -159,6 +208,15 @@ impl Running {
                 Some(shape) => write(shape.table_csv(&title, a.wulff.unit)),
                 None => nothing("shape"),
             },
+            AnalysisExport::MdCsv => {
+                let text = match a.md.page {
+                    Page::Time => a.md.time_csv(),
+                    Page::Msd => a.md.msd_csv(),
+                    Page::Rdf => a.md.rdf_csv(),
+                };
+                text.map_or_else(|| nothing("table"), write)
+            }
+            AnalysisExport::MdPlot => save_md_plot(&mut a.md, &path),
             AnalysisExport::WulffEnergies => {
                 write(mergen3d_analysis::wulff::energies_csv(&a.wulff.families, a.wulff.unit))
             }

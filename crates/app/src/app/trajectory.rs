@@ -13,7 +13,7 @@ use mergen3d_render::{LineInstance, Picked};
 use rayon::prelude::*;
 
 use super::{PlaybackAction, Running, Timeline};
-use crate::cli::PlaybackArgs;
+use crate::cli::{AnalysisArgs, PlaybackArgs};
 use crate::playback::{Drawing, FrameKey, Playback, PlaybackSettings, Prepared};
 use crate::scene::group_thousands;
 use crate::selection::SphereSet;
@@ -160,6 +160,7 @@ impl Running {
     /// Takes the strip's settings and the frames the worker finished;
     /// returns when to look again.
     pub(super) fn poll_playback(&mut self) -> Option<Instant> {
+        self.sync_md();
         if self.playback.is_none() {
             return self.poll_camera_clock();
         }
@@ -390,6 +391,37 @@ impl Running {
             }
         }
         lines
+    }
+
+    /// The MD view follows the shown tab's trajectory (not a mode's, which
+    /// is no run) and the measurements.
+    pub(super) fn sync_md(&mut self) {
+        let md = &mut self.ui.analysis.md;
+        let Some(playback) =
+            self.playback.as_ref().filter(|p| p.trajectory.format != TrajectoryFormat::Mode)
+        else {
+            md.set_source(None);
+            return;
+        };
+        let dt = playback.settings.dt_fs;
+        md.set_source(Some((&playback.trajectory, &self.scene.bond_settings, dt)));
+        let scene = &self.scene;
+        md.watch(&self.ui.measurements, playback.shown.frame, |a| {
+            scene.image_position(a.atom, a.image)
+        });
+    }
+
+    /// Writes the files of the run the command line asks for, once every
+    /// frame is found.
+    pub(super) fn write_md_requested(&mut self, args: &AnalysisArgs) -> anyhow::Result<()> {
+        let Some(playback) = &self.playback else {
+            anyhow::bail!("the --md and --msd options need a trajectory");
+        };
+        let started = Instant::now();
+        while playback.indexing() && started.elapsed() < STARTUP_WAIT {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        crate::analysis::md::write_requested(&mut self.ui.analysis.md, args)
     }
 
     /// The playback strip's readouts, from the shown tab's trajectory.

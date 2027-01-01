@@ -26,7 +26,7 @@ use std::path::Path;
 pub use compress::Compression;
 use mergen3d_core::{Element, Structure, StructureError, Volume};
 pub use phonopy::{PhononKind, Phonons};
-pub use trajectory::{Frame, FrameSource, Trajectory, TrajectoryFormat};
+pub use trajectory::{Frame, FrameSource, Motion, Trajectory, TrajectoryFormat, VelocityUnit};
 pub use volume::VaspKind;
 
 /// What reading may need beyond the file itself.

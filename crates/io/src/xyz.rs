@@ -271,6 +271,17 @@ pub(crate) struct FrameLayout {
     pub tokens: usize,
     /// `energy=` of an extended XYZ frame, in eV.
     pub energy: Option<f64>,
+    pub velocity: Option<VelocityColumn>,
+    /// Token of the atom's mass.
+    pub mass_at: Option<usize>,
+}
+
+/// The token of an atom line where its velocity starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VelocityColumn {
+    /// ASE's momenta.
+    Momenta(usize),
+    Velocities(usize),
 }
 
 /// The layout a frame's comment line describes (plain XYZ: species, x, y, z).
@@ -289,6 +300,7 @@ pub(crate) fn frame_layout(comment: &str) -> Result<FrameLayout, String> {
     let lattice = value("Lattice").map(parse_lattice).transpose()?;
     let mut offset = 0;
     let (mut species, mut position) = (None, None);
+    let (mut velocity, mut mass_at) = (None, None);
     for property in &properties {
         match (property.name.to_ascii_lowercase().as_str(), property.kind, property.width) {
             ("species" | "element" | "symbols", Kind::Text, 1) => species = Some((offset, false)),
@@ -296,6 +308,11 @@ pub(crate) fn frame_layout(comment: &str) -> Result<FrameLayout, String> {
                 species = Some((offset, true));
             }
             ("pos" | "positions", Kind::Real, 3) => position = Some(offset),
+            ("momenta", Kind::Real, 3) => velocity = Some(VelocityColumn::Momenta(offset)),
+            ("vel" | "velo" | "velocity" | "velocities", Kind::Real, 3) if velocity.is_none() => {
+                velocity = Some(VelocityColumn::Velocities(offset));
+            }
+            ("mass" | "masses", Kind::Real, 1) => mass_at = Some(offset),
             _ => {}
         }
         offset += property.width;
@@ -304,7 +321,16 @@ pub(crate) fn frame_layout(comment: &str) -> Result<FrameLayout, String> {
         return Err("Properties must include species (or Z) and pos".into());
     };
     let energy = value("energy").and_then(|e| e.trim().parse::<f64>().ok());
-    Ok(FrameLayout { lattice, species_at, species_is_number, position_at, tokens: offset, energy })
+    Ok(FrameLayout {
+        lattice,
+        species_at,
+        species_is_number,
+        position_at,
+        tokens: offset,
+        energy,
+        velocity,
+        mass_at,
+    })
 }
 
 /// `species:S:1:pos:R:3:forces:R:3` → properties.

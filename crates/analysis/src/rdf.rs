@@ -158,6 +158,58 @@ impl Rdf {
     }
 }
 
+/// The mean of the distributions of many frames holding the same atoms.
+#[derive(Clone, Debug, Default)]
+pub struct RdfMean {
+    sum: Option<Rdf>,
+    frames: usize,
+}
+
+impl RdfMean {
+    /// Adds a frame, computed with the same settings as the others.
+    pub fn add(&mut self, rdf: Rdf) {
+        self.frames += 1;
+        let Some(sum) = &mut self.sum else {
+            self.sum = Some(rdf);
+            return;
+        };
+        let plus =
+            |to: &mut [f64], from: &[f64]| to.iter_mut().zip(from).for_each(|(a, b)| *a += b);
+        plus(&mut sum.total, &rdf.total);
+        for (a, b) in sum.partials.iter_mut().zip(&rdf.partials) {
+            plus(&mut a.g, &b.g);
+            plus(&mut a.n_ab, &b.n_ab);
+            plus(&mut a.n_ba, &b.n_ba);
+        }
+        sum.density = sum.density.zip(rdf.density).map(|(a, b)| a + b);
+    }
+
+    /// Joins the frames of `other`.
+    pub fn merge(mut self, other: Self) -> Self {
+        let frames = self.frames + other.frames;
+        if let Some(rdf) = other.sum {
+            self.add(rdf);
+        }
+        self.frames = frames;
+        self
+    }
+
+    /// The mean, if there was a frame.
+    pub fn mean(self) -> Option<Rdf> {
+        let mut mean = self.sum?;
+        let share = 1.0 / self.frames as f64;
+        let scale = |values: &mut [f64]| values.iter_mut().for_each(|v| *v *= share);
+        scale(&mut mean.total);
+        for p in &mut mean.partials {
+            scale(&mut p.g);
+            scale(&mut p.n_ab);
+            scale(&mut p.n_ba);
+        }
+        mean.density = mean.density.map(|d| d * share);
+        Some(mean)
+    }
+}
+
 /// Index of the unordered pair `(i, j)`, `i ≤ j`, of `n` kinds.
 fn pair_index(i: usize, j: usize, n: usize) -> usize {
     let (i, j) = if i <= j { (i, j) } else { (j, i) };

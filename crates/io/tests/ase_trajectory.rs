@@ -10,7 +10,7 @@ use glam::DVec3;
 use mergen3d_core::{Column, ColumnData, Element, Lattice, Site, Structure};
 use mergen3d_io::ase::TrajWriter;
 use mergen3d_io::columns::SELECTIVE_DYNAMICS;
-use mergen3d_io::{ReadOptions, Trajectory, TrajectoryFormat, compress};
+use mergen3d_io::{ReadOptions, Trajectory, TrajectoryFormat, VelocityUnit, compress};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mergen3d-ase-{}-{name}", std::process::id()));
@@ -273,6 +273,50 @@ fn the_variants_ase_writes_are_read() {
     let trajectory = open(&gz);
     assert_eq!(trajectory.frame_count(), 3);
     assert_eq!(trajectory.frame(1).unwrap().energy, Some(-1.25));
+}
+
+#[test]
+fn momenta_become_velocities() {
+    let dir = scratch("momenta");
+    for own_masses in [false, true] {
+        let mut ulm = Ulm::new(b"- of Ulm", "ASE-Trajectory");
+        let n = ulm.array(&[8i64, 1].iter().flat_map(|z| z.to_le_bytes()).collect::<Vec<_>>());
+        let p = ulm.array(&f64s(&[0.0, 0.0, 0.0, 0.96, 0.0, 0.0], false));
+        // Deuterium: a mass of its own.
+        let m = ulm.array(&f64s(&[16.0, 2.0], false));
+        let v = ulm.array(&f64s(&[1.6, 0.0, 0.0, 0.0, 0.4, 0.0], false));
+        let masses = if own_masses {
+            format!(r#""masses.": {{"ndarray": [[2], "float64", {m}]}}, "#)
+        } else {
+            String::new()
+        };
+        ulm.item(&format!(
+            r#"{{"version": 1, "pbc": [false, false, false], "numbers.": {{"ndarray": [[2], "int64", {n}]}}, {masses}"positions.": {{"ndarray": [[2, 3], "float64", {p}]}}, "momenta.": {{"ndarray": [[2, 3], "float64", {v}]}}, "cell": [0, 0, 0]}}"#
+        ));
+        // A frame without momenta, and one whose array has the wrong shape.
+        ulm.item(&format!(
+            r#"{{"positions.": {{"ndarray": [[2, 3], "float64", {p}]}}, "cell": [0, 0, 0]}}"#
+        ));
+        ulm.item(&format!(
+            r#"{{"positions.": {{"ndarray": [[2, 3], "float64", {p}]}}, "momenta.": {{"ndarray": [[1, 3], "float64", {v}]}}, "cell": [0, 0, 0]}}"#
+        ));
+        let path = dir.join(format!("own-{own_masses}.traj"));
+        ulm.save(&path);
+        let trajectory = open(&path);
+        let (frame, motion) = trajectory.frame_and_motion(0).unwrap();
+        assert_eq!(frame, trajectory.frame(0).unwrap());
+        let motion = motion.unwrap();
+        assert_eq!(motion.unit, Some(VelocityUnit::Ase));
+        let (o, h) = if own_masses { (16.0, 2.0) } else { (Element::O.mass(), Element::H.mass()) };
+        assert!((motion.velocities[0] - DVec3::X * 1.6 / o).length() < 1e-15);
+        assert!((motion.velocities[1] - DVec3::Y * 0.4 / h).length() < 1e-15);
+        assert_eq!(motion.masses, own_masses.then(|| vec![16.0, 2.0]));
+        assert_eq!(trajectory.frame_and_motion(1).unwrap().1, None);
+        let error = trajectory.frame_and_motion(2).unwrap_err().to_string();
+        assert!(error.contains("frame 3") && error.contains("momentum"), "{error}");
+    }
+    // 1 Å/fs is 1 / 0.0982 of ASE's units.
+    assert!((VelocityUnit::Ase.angstrom_per_fs() - 0.098_226_947_884_640_63).abs() < 1e-18);
 }
 
 #[test]

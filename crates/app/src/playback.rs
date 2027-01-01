@@ -336,6 +336,8 @@ pub fn save_trajectory(
         between: 0,
         unwrap,
         keep_bonds: false,
+        // The atoms go out where the file has them.
+        hold: false,
         bond_settings: BondSettings::default(),
         options: DisplayOptions::default(),
     };
@@ -618,6 +620,9 @@ pub struct Recipe {
     pub between: u32,
     pub unwrap: bool,
     pub keep_bonds: bool,
+    /// Atoms near where the first frame has them (see [`HOLD_DISTANCE`])
+    /// stay on their side of the cell and keep their copies at its faces.
+    pub hold: bool,
     pub bond_settings: BondSettings,
     pub options: DisplayOptions,
 }
@@ -628,6 +633,7 @@ impl Recipe {
             between: settings.between,
             unwrap: settings.unwrap,
             keep_bonds: settings.keep_bonds,
+            hold: true,
             bond_settings: bonds.clone(),
             options,
         }
@@ -811,6 +817,9 @@ struct Preparer {
     images_given: Option<bool>,
     unwrapper: Unwrapper,
     kept: Option<Kept>,
+    /// Where the first frame has the atoms, in fractions of its cell, once
+    /// needed.
+    sites: Option<Arc<Vec<DVec3>>>,
     /// Positions and cell of the tracked atoms by frame, for a version.
     tracked_at: (u64, HashMap<usize, Placed>),
 }
@@ -826,6 +835,7 @@ impl Preparer {
             images_given: None,
             unwrapper: Unwrapper::default(),
             kept: None,
+            sites: None,
             tracked_at: (0, HashMap::new()),
         }
     }
@@ -904,8 +914,8 @@ impl Preparer {
     }
 
     /// Where the atoms of `key` are drawn: unwrapped or not, between frames
-    /// or not, and near the kept spheres' reference; with the cell and the
-    /// run's step.
+    /// or not, and on the side of the cell where the kept spheres or the
+    /// first frame have them; with the cell and the run's step.
     fn placed(
         &mut self,
         key: FrameKey,
@@ -961,8 +971,34 @@ impl Preparer {
                 .par_iter_mut()
                 .zip(&kept.reference)
                 .for_each(|(p, r)| *p = *r + shortest(m, inverse, pbc, *p - *r));
+        } else if let Some(lattice) = lattice
+            && let Some(sites) = self.sites(recipe)?
+        {
+            let (m, inverse) = (lattice.matrix(), lattice.matrix().inverse());
+            positions.par_iter_mut().zip(sites.par_iter()).for_each(|(p, site)| {
+                let cells = held(m, inverse * *p - *site, pbc);
+                // Left as it is to the last digit where it need not move.
+                if let Some(cells) = cells.filter(|c| *c != DVec3::ZERO) {
+                    *p -= m * cells;
+                }
+            });
         }
         Ok(((positions, lattice), Stamp { step: a.step, energy: a.energy }))
+    }
+
+    /// The first frame's atoms in fractions of its cell, if `recipe` holds
+    /// atoms near them.
+    fn sites(&mut self, recipe: &Recipe) -> Result<Option<Arc<Vec<DVec3>>>, String> {
+        if !recipe.hold || recipe.unwrap || self.trajectory.first.pbc == [false; 3] {
+            return Ok(None);
+        }
+        if self.sites.is_none() {
+            let first = self.frame(0)?;
+            let Some(lattice) = self.lattice_of(&first) else { return Ok(None) };
+            let inverse = lattice.matrix().inverse();
+            self.sites = Some(Arc::new(first.positions.par_iter().map(|p| inverse * *p).collect()));
+        }
+        Ok(self.sites.clone())
     }
 
     fn frame_count(&self) -> usize {
@@ -1004,15 +1040,31 @@ impl Preparer {
                 )
             }
             None => {
+                let sites = self.sites(recipe)?;
                 // A mode keeps the bonds of the cell at rest, whatever the
                 // frame drawn first.
                 let rest = (recipe.keep_bonds && self.trajectory.format == TrajectoryFormat::Mode)
                     .then_some(&self.trajectory.first);
-                let mut built = scene::build(
+                // Copies at the cell's faces go by the first frame for the
+                // atoms still near it, so they do not come and go.
+                let sites = match (rest, lattice, sites) {
+                    (None, Some(lattice), Some(sites)) => {
+                        let (m, inverse) = (lattice.matrix(), lattice.matrix().inverse());
+                        let positions = structure.atoms.positions();
+                        let of = |(p, site): (&DVec3, &DVec3)| {
+                            let f = inverse * *p;
+                            if held(m, f - *site, structure.pbc).is_some() { *site } else { f }
+                        };
+                        Some(positions.par_iter().zip(sites.par_iter()).map(of).collect::<Vec<_>>())
+                    }
+                    _ => None,
+                };
+                let mut built = scene::build_from_sites(
                     rest.unwrap_or(&structure),
                     None,
                     recipe.bond_settings.clone(),
                     recipe.options,
+                    sites.as_deref(),
                 );
                 if rest.is_some() {
                     let positions = structure.atoms.positions();
@@ -1243,6 +1295,24 @@ fn nearest(mut d: DVec3, pbc: [bool; 3]) -> DVec3 {
 /// the cell (`m` and its `inverse`), along periodic axes.
 fn shortest(m: DMat3, inverse: DMat3, pbc: [bool; 3], d: DVec3) -> DVec3 {
     m * nearest(inverse * d, pbc)
+}
+
+/// Atoms within this distance (Å) of where the first frame has them are drawn
+/// with the copies they have there: more than atoms of a solid vibrate, less
+/// than most jumps to a neighbouring site.
+const HOLD_DISTANCE: f64 = 2.0;
+
+/// The same as a part of the cell's edges, so that small cells do not hold
+/// atoms halfway across.
+const HOLD_FRACTION: f64 = 0.25;
+
+/// Whether an atom `d` (fractions of the cell `m`) from its site is held
+/// there: if so, the whole cells to take from it to come near the site.
+fn held(m: DMat3, d: DVec3, pbc: [bool; 3]) -> Option<DVec3> {
+    let near = nearest(d, pbc);
+    let close = (0..3).all(|axis| !pbc[axis] || near[axis].abs() <= HOLD_FRACTION)
+        && (m * near).length_squared() <= HOLD_DISTANCE * HOLD_DISTANCE;
+    close.then(|| DVec3::from([0, 1, 2].map(|i| if pbc[i] { d[i].round() } else { 0.0 })))
 }
 
 /// What comes after a frame in the playing direction.
@@ -1882,9 +1952,98 @@ mod tests {
             between,
             unwrap,
             keep_bonds,
+            hold: true,
             bond_settings: BondSettings::default(),
             options: DisplayOptions::default(),
         }
+    }
+
+    /// Frames of a 10 Å cell with one Ar atom at `xs`, at y = z = 5.
+    fn one_atom(name: &str, xs: &[f64]) -> (tempdir::Dir, Arc<Trajectory>) {
+        let dir = tempdir::Dir::new(name);
+        let lattice = Lattice::from_parameters(LatticeParameters::cubic(10.0)).unwrap();
+        let mut structure = Structure::crystal(name, lattice);
+        let site = structure.element_site(Element::from_symbol("Ar").unwrap());
+        structure.push_atom(DVec3::new(xs[0], 5.0, 5.0), site);
+        let path = dir.path.join("XDATCAR");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = XdatcarWriter::new(&structure, false, file).unwrap();
+        for &x in xs {
+            writer.frame(None, &[DVec3::new(x, 5.0, 5.0)]).unwrap();
+        }
+        writer.finish().unwrap();
+        let trajectory = Trajectory::open(&path, &ReadOptions::default()).unwrap();
+        trajectory.index(&AtomicBool::new(false)).unwrap();
+        (dir, Arc::new(trajectory))
+    }
+
+    /// Where frame `k` of `preparer` draws its spheres along x.
+    fn drawn_at(preparer: &mut Preparer, k: usize, r: &Recipe) -> Vec<f64> {
+        let prepared = preparer.prepare(FrameKey::frame(k), r, k as u64, (&[], 0, 0)).unwrap();
+        let Drawing::Built(built) = prepared.drawing else { panic!("expected a drawing") };
+        let mut xs: Vec<f64> = built.display.spheres.iter().map(|s| s.position.x).collect();
+        xs.sort_by(f64::total_cmp);
+        xs
+    }
+
+    #[test]
+    fn atoms_on_a_face_stay_drawn_on_both_sides() {
+        // On the face, in, out (folded back by the file), then gone for good.
+        let (_dir, trajectory) = one_atom("face", &[0.0, 0.3, 9.6, 1.9, 2.2, 7.7]);
+        let mut preparer = Preparer::new(trajectory.clone());
+        let near = |xs: &[f64], want: &[f64]| {
+            assert_eq!(xs.len(), want.len(), "{xs:?}, not {want:?}");
+            assert!(xs.iter().zip(want).all(|(x, w)| (x - w).abs() < 1e-6), "{xs:?}, not {want:?}");
+        };
+        let r = recipe(false, 0, false);
+        for (k, want) in [
+            (0, &[0.0, 10.0][..]),
+            (1, &[0.3, 10.3]),
+            (2, &[-0.4, 9.6]),
+            (3, &[1.9, 11.9]),
+            (4, &[2.2]),
+            (5, &[7.7]),
+            // The same whatever was shown before.
+            (2, &[-0.4, 9.6]),
+        ] {
+            near(&drawn_at(&mut preparer, k, &r), want);
+        }
+        // Without holding, the copies come and go.
+        let free = Recipe { hold: false, ..r.clone() };
+        near(&drawn_at(&mut preparer, 1, &free), &[0.3]);
+        near(&drawn_at(&mut preparer, 2, &free), &[9.6]);
+        // Kept bonds begun at any frame have the copies too.
+        let kept = recipe(false, 0, true);
+        near(&drawn_at(&mut Preparer::new(trajectory), 2, &kept), &[-0.4, 9.6]);
+    }
+
+    #[test]
+    fn atoms_inside_the_cell_cross_a_face_without_jumping() {
+        let (_dir, trajectory) = one_atom("inside", &[0.2, 9.9, 0.1]);
+        let mut preparer = Preparer::new(trajectory.clone());
+        let r = recipe(false, 0, false);
+        let xs: Vec<Vec<f64>> = (0..3).map(|k| drawn_at(&mut preparer, k, &r)).collect();
+        for (x, want) in xs.iter().zip([0.2, -0.1, 0.1]) {
+            assert!(x.len() == 1 && (x[0] - want).abs() < 1e-6, "{xs:?}");
+        }
+        // Saved again, the file's own places stay.
+        let path = trajectory.path.with_file_name("again.xyz");
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        save_trajectory(trajectory, &path, TrajectoryOut::ExtXyz, &[1], false, &done).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.lines().last().unwrap().contains("9.9"), "{text}");
+    }
+
+    #[test]
+    fn small_cells_hold_atoms_less_far() {
+        let cubic = |a: f64| DMat3::from_diagonal(DVec3::splat(a));
+        let x = |x: f64| DVec3::new(x, 0.0, 0.0);
+        // 1.2 Å in 3 and 10 Å cells, and across a face of the larger.
+        assert_eq!(held(cubic(3.0), x(0.4), [true; 3]), None);
+        assert_eq!(held(cubic(10.0), x(0.12), [true; 3]), Some(DVec3::ZERO));
+        assert_eq!(held(cubic(10.0), x(0.88), [true; 3]), Some(x(1.0)));
+        // Along an axis that does not repeat, nothing is folded.
+        assert_eq!(held(cubic(10.0), x(0.88), [false, true, true]), None);
     }
 
     #[test]
