@@ -6,10 +6,9 @@
 structures, molecules, volumetric data (electron/nuclear densities, orbitals) and crystal
 morphologies. Written in Rust on wgpu and egui. 
 
-> **Status: v0.3 (Phases 6, 7 and 9) is the latest release, the first with a ready-made
-> Windows program ([Download](#download)). Phase 9 added the path tracer and the Pastel
-> look; Phase 7d, ASE trajectories (`.traj`). Since that release, Phase 7e has added the
-> analysis of molecular-dynamics runs. Phase 8 (DFT outputs) is set aside for
+> **Status: v0.4 is the latest release, with a ready-made Windows program
+> ([Download](#download)). It adds the analysis of molecular-dynamics runs (Phase 7e);
+> v0.3 brought Phases 6, 7 and 9. Phase 8 (DFT outputs) is set aside for
 > now.** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
@@ -68,7 +67,7 @@ their tooltips name the phase that brings them.
 
 ## Download
 
-**Windows (64-bit, Windows 10 or 11):** download `mergen3d-0.3.0-windows-x64.zip` from the
+**Windows (64-bit, Windows 10 or 11):** download `mergen3d-0.4.0-windows-x64.zip` from the
 [release page](https://github.com/OnurBahadir/mergen3d/releases/latest), unzip it anywhere
 and run `mergen3d.exe`. Nothing is installed and nothing else is needed but a GPU with
 DirectX 12 or Vulkan.
@@ -82,7 +81,7 @@ DirectX 12 or Vulkan.
   SHA-256 with the `.sha256` file next to the zip on the release page:
 
   ```powershell
-  Get-FileHash .\mergen3d-0.3.0-windows-x64.zip -Algorithm SHA256
+  Get-FileHash .\mergen3d-0.4.0-windows-x64.zip -Algorithm SHA256
   ```
 
 **Linux and macOS:** no ready-made program yet; build it from source as below.
@@ -1150,7 +1149,7 @@ cargo test --workspace
 cargo deny check licenses bans sources
 ```
 
-Releases: pushing a tag such as `v0.3.0` makes GitHub Actions build the Windows zip, try
+Releases: pushing a tag such as `v0.4.0` makes GitHub Actions build the Windows zip, try
 both programs in a clean folder and attach the zip to a draft release
 ([release.yml](.github/workflows/release.yml)), which is published after the zip has been
 tried by hand. `tools/winexe.py` makes `mergen3d.exe` from `mergen3d-cli.exe` (it sets the

@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-analysis"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.34.3",
  "mergen3d-core",
@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "criterion",
  "glam 0.34.3",
@@ -1881,7 +1881,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-geometry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.34.3",
  "mergen3d-core",
@@ -1891,7 +1891,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-io"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bzip2",
  "crc32fast",
@@ -1910,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-pathtracer"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "exr",
@@ -1927,7 +1927,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-render"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "bytemuck",
@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "mergen3d-symmetry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "glam 0.34.3",
  "mergen3d-core",

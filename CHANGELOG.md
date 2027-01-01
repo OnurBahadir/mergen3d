@@ -3,7 +3,13 @@
 Each release closes a development phase of [PLAN.md](PLAN.md). Measurements are from the
 reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
-## Unreleased
+## v0.4.0 — Phase 7e: molecular-dynamics analysis
+
+The fourth release analyses molecular-dynamics runs, and fixes two faults of playing
+trajectories: atoms at the cell's faces that came and went, and files of many small frames
+that took a minute to open. As before, a zip for 64-bit Windows
+(`mergen3d-0.4.0-windows-x64.zip`) is on the release page; Linux and macOS build from
+source. Every crate is at version 0.4.0.
 
 ### Phase 7e: molecular-dynamics analysis
 
