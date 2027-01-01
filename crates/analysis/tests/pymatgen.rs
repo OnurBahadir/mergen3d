@@ -197,7 +197,7 @@ fn read_cell(text: &str) -> Structure {
         let b = n[4];
         let site = *sites.entry((f[0].to_owned(), b.to_bits())).or_insert_with(|| {
             let mut site = Site::new(f[0], element);
-            site.u_iso = (b > 0.0).then(|| b / (8.0 * PI * PI));
+            site.u_iso = (b > 0.0).then_some(b / (8.0 * PI * PI));
             s.sites.push(site);
             s.sites.len() as u32 - 1
         });

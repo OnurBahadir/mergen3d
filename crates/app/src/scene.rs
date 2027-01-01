@@ -1819,7 +1819,7 @@ fn density(structure: &Structure) -> Option<f64> {
         .zip(structure.atoms.sites())
         .map(|(e, &s)| e.mass() * sites.get(s as usize).map_or(1.0, |s| s.occupancy))
         .sum();
-    (volume > 0.0 && mass > 0.0).then(|| mass / volume * AMU_PER_CUBIC_ANGSTROM)
+    (volume > 0.0 && mass > 0.0).then_some(mass / volume * AMU_PER_CUBIC_ANGSTROM)
 }
 
 fn site_rows(structure: &Structure, analysis: Option<&Analysis>) -> Vec<SiteRow> {

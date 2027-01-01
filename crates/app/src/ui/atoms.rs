@@ -159,7 +159,7 @@ fn parse_number(text: &str) -> Option<f64> {
     match text.split_once('/') {
         Some((a, b)) => {
             let (a, b) = (a.parse::<f64>().ok()?, b.parse::<f64>().ok()?);
-            (b != 0.0).then(|| a / b)
+            (b != 0.0).then_some(a / b)
         }
         None => text.parse().ok(),
     }

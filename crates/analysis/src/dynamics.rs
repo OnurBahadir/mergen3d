@@ -42,7 +42,7 @@ pub fn kinetic_sum(velocities: &[DVec3], masses: &[f64]) -> f64 {
 
 /// The temperature in K of `kinetic` eV in `freedoms` degrees of freedom.
 pub fn temperature(kinetic: f64, freedoms: usize) -> Option<f64> {
-    (freedoms > 0).then(|| 2.0 * kinetic / (freedoms as f64 * BOLTZMANN))
+    (freedoms > 0).then_some(2.0 * kinetic / (freedoms as f64 * BOLTZMANN))
 }
 
 /// Mean and standard deviation (of the values, not of the mean).
@@ -480,7 +480,7 @@ pub fn fit(points: &[[f64; 2]], dimensions: usize) -> Option<Fit> {
         let y = points.iter().map(|p| p[1]).sum::<f64>() / n;
         let xx: f64 = points.iter().map(|p| (p[0] - x).powi(2)).sum();
         let xy: f64 = points.iter().map(|p| (p[0] - x) * (p[1] - y)).sum();
-        (xx > 0.0).then(|| (xy / xx, y - xy / xx * x))
+        (xx > 0.0).then_some((xy / xx, y - xy / xx * x))
     };
     if points.len() < 3 {
         return None;
