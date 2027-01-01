@@ -453,9 +453,10 @@ mod tests {
     }
 
     impl Bench {
-        fn new() -> Self {
-            let path =
-                std::env::temp_dir().join(format!("mergen3d-md-ui-{}.xyz", std::process::id()));
+        /// `name` keeps the files of tests that run side by side apart.
+        fn new(name: &str) -> Self {
+            let file = format!("mergen3d-md-ui-{name}-{}.xyz", std::process::id());
+            let path = std::env::temp_dir().join(file);
             let text: String = (0..101)
                 .map(|k| {
                     format!(
@@ -536,7 +537,7 @@ mod tests {
 
     #[test]
     fn limits_are_dragged_and_clicks_go_to_frames() {
-        let mut bench = Bench::new();
+        let mut bench = Bench::new("limits");
         assert_eq!(bench.axis.unit, "ps");
         assert_eq!((bench.frames(), bench.axis.span()), ([0, 100], [0.0, 1.0]));
 
@@ -570,7 +571,7 @@ mod tests {
 
     #[test]
     fn the_wheel_zooms_about_the_pointer_and_drags_pan() {
-        let mut bench = Bench::new();
+        let mut bench = Bench::new("wheel");
         let there = bench.at(0.5);
         bench.frame(vec![Event::PointerMoved(there)]);
         for _ in 0..30 {
