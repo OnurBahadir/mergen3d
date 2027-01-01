@@ -22,10 +22,12 @@ use glam::{DMat3, DVec3, Vec3};
 use mergen3d_core::display::DisplayOptions;
 use mergen3d_core::{Element, Lattice, Structure};
 use mergen3d_io::{
-    Frame, PhononKind, Phonons, ReadError, ReadOptions, Trajectory, TrajectoryFormat,
+    Calculation, Frame, OutputKind, PhononKind, Phonons, ReadError, ReadOptions, Trajectory,
+    TrajectoryFormat,
 };
 use rayon::prelude::*;
 
+use crate::modes::{FrequencyUnit, ModeSettings, ReopenedModes};
 use crate::project;
 use crate::scene::{self, BondSettings, Built, Scene};
 
@@ -38,13 +40,23 @@ pub enum Opened {
     /// The vibrational modes of a phonopy file, and the scene of its
     /// primitive cell.
     Modes(Box<Scene>, Arc<Phonons>),
+    /// The output file of a DFT or quantum-chemistry program, and the scene
+    /// of the step it opens at.
+    Calculation(Box<Scene>, Arc<Calculation>),
 }
 
-/// Opens a structure file, a trajectory, a folder of NEB images, or a
-/// phonopy file of modes. An XYZ file of several frames is a trajectory; of
-/// one, a structure with all its columns (forces, charges, …).
+/// Opens a structure file, a trajectory, a folder of NEB images, a phonopy
+/// file of modes or a program's output file. An XYZ file of several frames
+/// is a trajectory; of one, a structure with all its columns (forces,
+/// charges, …).
 pub fn open_path(path: &Path, options: &ReadOptions) -> anyhow::Result<Opened> {
     let what = || format!("could not open {}", path.display());
+    if OutputKind::of_file(path).is_some() {
+        let calculation = Calculation::open(path).with_context(what)?;
+        let calculation = Arc::new(calculation);
+        let scene = step_scene(&calculation, calculation.opening_step());
+        return Ok(Opened::Calculation(Box::new(scene), calculation));
+    }
     if phonon_kind(path).is_some() {
         let phonons = Phonons::open(path).with_context(what)?;
         let scene = Scene::from_phonons(&phonons);
@@ -80,19 +92,33 @@ pub fn open_path(path: &Path, options: &ReadOptions) -> anyhow::Result<Opened> {
     Scene::open_all_with(path, options).map(Opened::Structures)
 }
 
-/// The scene of a path for a run without a window: a structure file's first
+/// What a run without a window opened.
+pub struct Headless {
+    pub scene: Scene,
+    /// The time `--play` took.
+    pub measured: Duration,
+    pub trajectory: Option<Arc<Trajectory>>,
+    pub calculation: Option<Arc<Calculation>>,
+}
+
+impl Headless {
+    fn still(scene: Scene, calculation: Option<Arc<Calculation>>) -> Self {
+        Self { scene, measured: Duration::ZERO, trajectory: None, calculation }
+    }
+}
+
+/// Opens a path for a run without a window: a structure file's first
 /// structure, or a trajectory's frame `args.frame` drawn as the window
 /// draws it. With `--play`, `frames` frames (all if `None`) are prepared one
 /// after another and the rate printed: decoding, unwrapping, bonds and the
-/// drawing, as the window's worker makes them. Also returns the time that
-/// took.
+/// drawing, as the window's worker makes them.
 pub fn open_headless(
     path: &Path,
     args: &crate::cli::PlaybackArgs,
     mode: &crate::cli::ModeArgs,
     options: &ReadOptions,
     frames: Option<usize>,
-) -> anyhow::Result<(Scene, Duration, Option<Arc<Trajectory>>)> {
+) -> anyhow::Result<Headless> {
     let opened = open_path(path, options).map_err(|error| {
         if missing_lammps_types(&error).is_some() {
             error.context("give the elements of the atom types with --lammps-types, e.g. 1=Ti,2=O")
@@ -100,14 +126,30 @@ pub fn open_headless(
             error
         }
     })?;
+    let mut opening = 0;
+    let mut output = None;
     let (scene, trajectory) = match opened {
-        Opened::Structures(mut scenes) => return Ok((scenes.remove(0), Duration::ZERO, None)),
+        Opened::Structures(mut scenes) => return Ok(Headless::still(scenes.remove(0), None)),
         Opened::Trajectory(scene, trajectory) => (*scene, trajectory),
         Opened::Modes(scene, phonons) => match mode_given(&phonons, mode)? {
             // The mode's supercell at rest; the frames move it.
             Some(trajectory) => (Scene::from_trajectory(&trajectory), trajectory),
-            None => return Ok((*scene, Duration::ZERO, None)),
+            None => return Ok(Headless::still(*scene, None)),
         },
+        Opened::Calculation(scene, calculation) => {
+            println!("  calculation: {}", crate::calculation::summary(&calculation));
+            output = Some(calculation.clone());
+            match modes_of(path, &calculation, mode)? {
+                Some(trajectory) => (Scene::from_trajectory(&trajectory), trajectory),
+                None => {
+                    opening = calculation.opening_step();
+                    match steps_of(&calculation) {
+                        Some(trajectory) => (*scene, trajectory),
+                        None => return Ok(Headless::still(*scene, output)),
+                    }
+                }
+            }
+        }
     };
     let mut measured = Duration::ZERO;
     let mut scene = scene;
@@ -158,7 +200,7 @@ pub fn open_headless(
             if recipe.keep_bonds { "bonds kept" } else { "bonds found every frame" }
         );
     }
-    let frame = args.frame.unwrap_or(0).min(count.saturating_sub(1));
+    let frame = args.frame.unwrap_or(opening).min(count.saturating_sub(1));
     if args.frame.is_some() || recipe.unwrap {
         // A generation of its own: drawn in full.
         let prepared = preparer
@@ -168,7 +210,41 @@ pub fn open_headless(
             scene.show_frame(prepared.structure, *built);
         }
     }
-    Ok((scene, measured, Some(trajectory)))
+    Ok(Headless { scene, measured, trajectory: Some(trajectory), calculation: output })
+}
+
+/// The steps of a calculation as a trajectory, when it has several.
+pub fn steps_of(calculation: &Arc<Calculation>) -> Option<Arc<Trajectory>> {
+    (calculation.steps.len() > 1).then(|| Arc::new(Trajectory::of_calculation(calculation.clone())))
+}
+
+/// The scene of step `i` of a calculation, drawn as it is when the steps
+/// play: atoms at the cell's faces in the first step keep their copies.
+pub fn step_scene(calculation: &Arc<Calculation>, i: usize) -> Scene {
+    let mut scene = Scene::from_calculation(calculation, i);
+    if let Some(steps) = steps_of(calculation).filter(|_| i > 0) {
+        let recipe = Recipe::new(&PlaybackSettings::default(), &scene.bond_settings, scene.options);
+        let prepared =
+            Preparer::new(steps).prepare(FrameKey::frame(i), &recipe, 1, (&[][..], 0, 0));
+        if let Ok(Prepared { structure, drawing: Drawing::Built(built), .. }) = prepared {
+            scene.show_frame(structure, *built);
+        }
+    }
+    scene
+}
+
+/// [`mode_given`] for the modes of the output file `path`.
+fn modes_of(
+    path: &Path,
+    calculation: &Calculation,
+    mode: &crate::cli::ModeArgs,
+) -> anyhow::Result<Option<Arc<Trajectory>>> {
+    if mode.key.is_none() {
+        return Ok(None);
+    }
+    let phonons = Phonons::of_calculation(calculation)
+        .with_context(|| format!("--mode: {} holds no vibrational modes", path.display()))?;
+    mode_given(&phonons, mode)
 }
 
 /// The mode `--mode` picks, as a trajectory of one period, if it picks one.
@@ -189,12 +265,15 @@ fn mode_given(
         phonons.band_count(),
         key.band + 1
     );
-    let (trajectory, made) = crate::modes::mode_trajectory(phonons, key, &mode.settings)?;
+    let unit = FrequencyUnit::usual(phonons);
+    let settings = ModeSettings { unit, ..mode.settings.clone() };
+    let (trajectory, made) = crate::modes::mode_trajectory(phonons, key, &settings)?;
     let [a, b, c] = made.counts;
-    println!(
-        "  mode: {} in {a} × {b} × {c} cells",
-        crate::modes::mode_title(phonons, key, mode.settings.unit)
-    );
+    let cells = match phonons.is_molecule() {
+        true => String::new(),
+        false => format!(" in {a} × {b} × {c} cells"),
+    };
+    println!("  mode: {}{cells}", crate::modes::mode_title(phonons, key, unit));
     Ok(Some(trajectory))
 }
 
@@ -267,7 +346,7 @@ impl TrajectoryOut {
             TrajectoryFormat::Xyz => Some(Self::ExtXyz),
             TrajectoryFormat::LammpsDump => Some(Self::LammpsDump),
             TrajectoryFormat::Ase => Some(Self::Ase),
-            TrajectoryFormat::Neb | TrajectoryFormat::Mode => None,
+            TrajectoryFormat::Neb | TrajectoryFormat::Mode | TrajectoryFormat::Calculation => None,
         }
     }
 }
@@ -286,6 +365,10 @@ pub fn save_from_args(args: &crate::cli::Args) -> anyhow::Result<()> {
         Opened::Modes(_, phonons) => mode_given(&phonons, &args.mode)?.with_context(|| {
             format!("{} holds modes: pick one with --mode Q:BAND", input.display())
         })?,
+        Opened::Calculation(_, calculation) => match modes_of(input, &calculation, &args.mode)? {
+            Some(trajectory) => trajectory,
+            None => Arc::new(Trajectory::of_calculation(calculation)),
+        },
         Opened::Structures(_) => anyhow::bail!("{} holds no trajectory", input.display()),
     };
     let started = Instant::now();
@@ -370,8 +453,9 @@ pub fn save_trajectory(
         match out.as_mut().context("no writer")? {
             Out::Xdatcar(w) => w.frame(lattice.as_ref(), &positions)?,
             Out::Xyz(w) => {
-                let mut structure =
-                    trajectory.structure(&Frame { positions, lattice, step, images: None, energy });
+                let columns = preparer.frame(k).map_err(anyhow::Error::msg)?.columns.clone();
+                let frame = Frame { positions, lattice, step, images: None, energy, columns };
+                let mut structure = trajectory.structure(&frame);
                 // The first frame's info, but this frame's step and energy.
                 structure.info.retain(|(k, _)| k != "step" && !k.eq_ignore_ascii_case("energy"));
                 if let Some(step) = step {
@@ -401,12 +485,47 @@ fn group(n: usize) -> String {
     scene::group_thousands(n)
 }
 
-/// Opens again the trajectory a project's tab plays: its first scene becomes
-/// the trajectory's, with the saved boundary and bond rules. If it cannot
-/// be opened, the frame kept in the project is shown, with a note.
-pub fn reopen(opened: &mut project::Opened, options: &ReadOptions) -> Option<Arc<Trajectory>> {
+/// The files a project's tab shows beside what the project keeps, opened
+/// again.
+#[derive(Debug, Default)]
+pub struct Reopened {
+    pub calculation: Option<Arc<Calculation>>,
+    pub trajectory: Option<Arc<Trajectory>>,
+    pub modes: Option<Box<ReopenedModes>>,
+}
+
+impl Reopened {
+    /// Opens the files of `opened` again; what fails is noted there, and
+    /// what the project keeps is shown instead.
+    pub fn of(opened: &mut project::Opened, options: &ReadOptions) -> Self {
+        let calculation = crate::calculation::reopen(opened);
+        let trajectory = reopen(opened, calculation.as_ref(), options);
+        let modes = crate::modes::reopen(opened, calculation.as_deref()).map(Box::new);
+        Self { calculation, trajectory, modes }
+    }
+}
+
+/// Opens again the trajectory a project's tab plays, the steps of its
+/// `calculation` or a file's: its first scene becomes the trajectory's, with
+/// the saved boundary and bond rules. If it cannot be opened, the frame kept
+/// in the project is shown, with a note.
+fn reopen(
+    opened: &mut project::Opened,
+    calculation: Option<&Arc<Calculation>>,
+    options: &ReadOptions,
+) -> Option<Arc<Trajectory>> {
     let saved = opened.rest.trajectory.as_ref()?;
-    let trajectory = match Trajectory::open(&saved.path, options) {
+    if calculation.is_none()
+        && opened.rest.calculation.as_ref().is_some_and(|c| c.path == saved.path)
+    {
+        // Noted when the calculation could not be opened.
+        return None;
+    }
+    let read = match calculation {
+        Some(calculation) => Ok(Trajectory::of_calculation(calculation.clone())),
+        None => Trajectory::open(&saved.path, options),
+    };
+    let trajectory = match read {
         Ok(trajectory) if trajectory.atom_count() == opened.first.atom_count() => trajectory,
         Ok(trajectory) => {
             opened.rest.notes.push(format!(
@@ -1014,8 +1133,9 @@ impl Preparer {
     ) -> Result<Prepared, String> {
         let started = Instant::now();
         let ((positions, lattice), stamp) = self.placed(key, recipe, generation)?;
+        let columns = self.frame(key.frame)?.columns.clone();
         let mut structure =
-            self.trajectory.structure(&Frame { positions, lattice, ..Frame::default() });
+            self.trajectory.structure(&Frame { positions, lattice, columns, ..Frame::default() });
         if recipe.unwrap {
             // Atoms are drawn where they are, not folded into the cell.
             structure.pbc = [false; 3];
@@ -1376,7 +1496,7 @@ impl std::fmt::Debug for Playback {
 
 impl Playback {
     /// Starts finding the trajectory's frames and a worker to prepare
-    /// them; frame 0 is shown.
+    /// them; frame 0 is shown, or the step a calculation opens at.
     pub fn start(
         trajectory: Arc<Trajectory>,
         mut settings: PlaybackSettings,
@@ -1406,7 +1526,8 @@ impl Playback {
         }
         let recipe = Recipe::new(&settings, bonds, options);
         let worker = Worker::start(trajectory.clone(), recipe.clone())?;
-        Ok(Self {
+        let opening = trajectory.calculation.as_ref().map_or(0, |c| c.opening_step());
+        let mut playback = Self {
             trajectory,
             settings,
             shown: FrameKey::default(),
@@ -1433,7 +1554,17 @@ impl Playback {
             shown_at: VecDeque::new(),
             error: None,
             pending: None,
-        })
+        };
+        playback.opened_at(opening);
+        Ok(playback)
+    }
+
+    /// Says that the scene shows step `i` of a calculation already.
+    pub fn opened_at(&mut self, i: usize) {
+        if let Some(step) = self.trajectory.calculation.as_ref().and_then(|c| c.steps.get(i)) {
+            self.shown = FrameKey::frame(i);
+            self.shown_stamp = Stamp { step: None, energy: step.energy };
+        }
     }
 
     pub fn frame_count(&self) -> usize {
@@ -2069,6 +2200,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: Some(saved.clone()),
             modes: None,
         };
@@ -2080,7 +2212,7 @@ mod tests {
 
         let mut opened = project::open(&path).unwrap();
         assert_eq!(opened.rest.trajectory.as_ref(), Some(&saved));
-        let again = reopen(&mut opened, &ReadOptions::default()).unwrap();
+        let again = reopen(&mut opened, None, &ReadOptions::default()).unwrap();
         // Found in the background, as playback starts.
         again.index(&AtomicBool::new(false)).unwrap();
         assert_eq!(again.frame_count(), 5);
@@ -2089,7 +2221,7 @@ mod tests {
         // Without the trajectory, the frame saved is shown.
         std::fs::remove_file(&trajectory.path).unwrap();
         let mut opened = project::open(&path).unwrap();
-        assert!(reopen(&mut opened, &ReadOptions::default()).is_none());
+        assert!(reopen(&mut opened, None, &ReadOptions::default()).is_none());
         assert!(opened.rest.notes[0].contains("frame 4 is shown as saved"));
         let x = opened.first.structure.atoms.positions()[0].x;
         assert!(x.abs() < 1e-6 || (x - 10.0).abs() < 1e-6, "{x}");

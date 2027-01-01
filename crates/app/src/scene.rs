@@ -18,7 +18,9 @@ use mergen3d_geometry::{
     HydrogenBondCriteria, cartesian_u, ellipsoid, equivalent_u, generating_op, isotropic_u,
     transform_u,
 };
-use mergen3d_io::{Compression, Format, ReadOptions, ReadOutput, Trajectory};
+use mergen3d_io::{
+    Calculation, Compression, Format, ReadOptions, ReadOutput, Trajectory, WriteError,
+};
 use mergen3d_render::{
     ArrowInstance, BondInstance, LineInstance, PieTable, RenderSettings, SceneGeometry,
     SphereInstance, TriangleInstance,
@@ -719,6 +721,9 @@ impl Scene {
 
     /// The scene of a trajectory's first frame.
     pub fn from_trajectory(trajectory: &Trajectory) -> Self {
+        if let Some(calculation) = &trajectory.calculation {
+            return Self::from_calculation(calculation, calculation.opening_step());
+        }
         let format = trajectory.format;
         let mut warnings = trajectory.warnings.clone();
         warnings.extend(trajectory.stopped());
@@ -728,6 +733,21 @@ impl Scene {
             warnings,
             (format.short_name(), format.name()),
             trajectory.compression,
+            None,
+        );
+        scene.from_trajectory = true;
+        scene
+    }
+
+    /// The scene of step `i` of a program's output file.
+    pub fn from_calculation(calculation: &Calculation, i: usize) -> Self {
+        let kind = calculation.kind;
+        let mut scene = Self::from_file(
+            &calculation.path,
+            calculation.structure(i),
+            calculation.warnings.clone(),
+            (kind.short_name(), kind.name()),
+            calculation.compression,
             None,
         );
         scene.from_trajectory = true;
@@ -1182,6 +1202,12 @@ structure {i} of {n}: {}",
         let parameters = self.structure.lattice.map(|l| l.parameters());
         self.info.lattice = parameters;
         self.info.cell_readout = cell_readout(parameters.as_ref());
+    }
+
+    /// The file the structure was read from, if it was read from one.
+    pub fn original(&self) -> Option<Original> {
+        let path = self.path.clone().filter(|_| !self.from_trajectory)?;
+        Some(Original { path, bytes: self.bytes.clone() })
     }
 
     /// Elements present, in Hill order.
@@ -1661,6 +1687,33 @@ fn demo_parent_cell() -> Structure {
     Structure::from_asymmetric_unit(DEMO_NAME, lattice, sites, symmetry, ExpandOptions::default())
 }
 
+/// The file a scene came from, to be read again when the structure is saved.
+#[derive(Clone, Debug)]
+pub struct Original {
+    path: PathBuf,
+    /// Its contents, if a project kept them.
+    bytes: Option<Arc<[u8]>>,
+}
+
+/// Writes `structure` to `path`. An input file written as one of the program
+/// its `original` was for keeps everything else that said.
+pub fn save_structure(
+    path: &Path,
+    structure: &Structure,
+    format: Option<Format>,
+    original: Option<&Original>,
+) -> Result<(), WriteError> {
+    let input = format.or_else(|| Format::from_path(path)).is_some_and(Format::is_input);
+    let original = original.filter(|_| input).and_then(|o| {
+        let bytes = match &o.bytes {
+            Some(bytes) => bytes.to_vec(),
+            None => std::fs::read(&o.path).ok()?,
+        };
+        Some((bytes, o.path.as_path()))
+    });
+    mergen3d_io::write_file_like(path, std::slice::from_ref(structure), format, original)
+}
+
 /// `CIF`, `POSCAR`, … for the document tab.
 fn short_name(format: Format) -> &'static str {
     match format {
@@ -1672,6 +1725,11 @@ fn short_name(format: Format) -> &'static str {
         Format::Xsf => "XSF",
         Format::Cube => "cube",
         Format::LammpsData => "LAMMPS",
+        Format::EspressoInput => "QE IN",
+        Format::CastepCell => "CELL",
+        Format::AimsGeometry => "AIMS IN",
+        Format::GaussianInput => "GJF",
+        Format::OrcaInput => "ORCA IN",
     }
 }
 

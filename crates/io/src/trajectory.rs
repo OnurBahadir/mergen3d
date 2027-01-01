@@ -14,7 +14,9 @@
 //! parsing them. Compressed files are decompressed into memory.
 //!
 //! A trajectory can also be made from frames computed on request
-//! ([`Trajectory::computed`]): a vibrational mode plays this way.
+//! ([`Trajectory::computed`]): a vibrational mode plays this way. So do the
+//! steps of a DFT or quantum-chemistry program's output
+//! ([`Trajectory::of_calculation`]).
 
 use std::borrow::Cow;
 use std::fs::File;
@@ -25,9 +27,10 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use glam::DVec3;
-use mergen3d_core::{Element, Lattice, Structure};
+use mergen3d_core::{Column, Element, Lattice, Structure};
 use rayon::prelude::*;
 
+use crate::calculation::{Calculation, OutputKind};
 use crate::text::{real, symbol_or_number};
 use crate::{Compression, ReadError, ReadOptions, ase, columns, lammps, xdatcar, xyz};
 
@@ -48,6 +51,9 @@ pub struct Frame {
     /// The energy in eV, when the file gives one with every frame (ASE
     /// trajectories, extended XYZ `energy=`).
     pub energy: Option<f64>,
+    /// Values of the atoms at this frame besides their places: the forces
+    /// and moments of a calculation's step.
+    pub columns: Vec<Column>,
 }
 
 /// Units velocities come in.
@@ -104,10 +110,13 @@ pub enum TrajectoryFormat {
     Neb,
     /// One period of a vibrational mode, computed frame by frame.
     Mode,
+    /// The steps of an output file of a DFT or quantum-chemistry program.
+    Calculation,
 }
 
 impl TrajectoryFormat {
-    /// The formats read from files and folders.
+    /// The formats read from files and folders, but for the output files of
+    /// programs, which only their contents tell ([`OutputKind::of_file`]).
     pub const ALL: [Self; 5] = [Self::Xdatcar, Self::LammpsDump, Self::Xyz, Self::Ase, Self::Neb];
 
     pub fn name(self) -> &'static str {
@@ -118,6 +127,7 @@ impl TrajectoryFormat {
             Self::Ase => "ASE trajectory",
             Self::Neb => "NEB images",
             Self::Mode => "vibrational mode",
+            Self::Calculation => "calculation",
         }
     }
 
@@ -130,6 +140,7 @@ impl TrajectoryFormat {
             Self::Ase => "TRAJ",
             Self::Neb => "NEB",
             Self::Mode => "MODE",
+            Self::Calculation => "STEPS",
         }
     }
 
@@ -140,7 +151,7 @@ impl TrajectoryFormat {
             Self::LammpsDump => &["lammpstrj", "lammpsdump", "dump"],
             Self::Xyz => &["xyz", "extxyz"],
             Self::Ase => &["traj"],
-            Self::Neb | Self::Mode => &[],
+            Self::Neb | Self::Mode | Self::Calculation => &[],
         }
     }
 
@@ -203,6 +214,8 @@ pub struct Trajectory {
     /// Femtoseconds per step of [`Frame::step`], when the file says (ASE's
     /// molecular dynamics).
     pub time_step_fs: Option<f64>,
+    /// The calculation whose steps these are.
+    pub calculation: Option<Arc<Calculation>>,
     data: Data,
     layout: Layout,
     index: RwLock<Index>,
@@ -268,6 +281,9 @@ impl Trajectory {
         if path.is_dir() {
             return Self::open_neb(path);
         }
+        if OutputKind::of_file(path).is_some() {
+            return Ok(Self::of_calculation(Arc::new(Calculation::open(path)?)));
+        }
         let mut file = File::open(path)?;
         let len = file.metadata()?.len();
         let mut magic = [0u8; 8];
@@ -305,7 +321,9 @@ impl Trajectory {
                 (Layout::Ase(layout), first, span)
             }
             TrajectoryFormat::Neb => unreachable!("folders are handled above"),
-            TrajectoryFormat::Mode => unreachable!("modes are not read from trajectory files"),
+            TrajectoryFormat::Mode | TrajectoryFormat::Calculation => {
+                unreachable!("these are not read from trajectory files")
+            }
         };
         first.validate()?;
         first.columns.retain(|c| STATIC_COLUMNS.contains(&c.name.as_str()));
@@ -317,6 +335,7 @@ impl Trajectory {
             warnings,
             compression,
             time_step_fs,
+            calculation: None,
             data,
             layout,
             index: RwLock::new(index),
@@ -367,8 +386,7 @@ impl Trajectory {
                 positions: s.atoms.positions().to_vec(),
                 lattice: s.lattice,
                 step: name.parse().ok(),
-                images: None,
-                energy: None,
+                ..Frame::default()
             })
             .collect();
         first.validate()?;
@@ -381,6 +399,7 @@ impl Trajectory {
             warnings,
             compression: Compression::None,
             time_step_fs: None,
+            calculation: None,
             data: Data::Frames(frames),
             layout: Layout::Neb,
             index: RwLock::new(Index { spans, complete: true, stopped: None }),
@@ -405,9 +424,28 @@ impl Trajectory {
             warnings,
             compression: Compression::None,
             time_step_fs: None,
+            calculation: None,
             data: Data::Computed(source),
             layout: Layout::Computed,
             index: RwLock::new(Index { spans, complete: true, stopped: None }),
+        }
+    }
+
+    /// The steps of a calculation, with the forces and moments of each.
+    pub fn of_calculation(calculation: Arc<Calculation>) -> Self {
+        let made = Self::computed(
+            TrajectoryFormat::Calculation,
+            calculation.path.clone(),
+            calculation.atoms.clone(),
+            calculation.steps.len(),
+            calculation.clone(),
+            calculation.warnings.clone(),
+        );
+        Self {
+            compression: calculation.compression,
+            time_step_fs: calculation.time_step_fs,
+            calculation: Some(calculation),
+            ..made
         }
     }
 
@@ -563,14 +601,29 @@ impl Trajectory {
         Ok(frame)
     }
 
-    /// The first frame's structure with the atoms and cell of `frame`.
+    /// The first frame's structure with the atoms, cell and values of
+    /// `frame`.
     pub fn structure(&self, frame: &Frame) -> Structure {
         let mut structure = self.first.clone();
         structure.atoms.positions_mut().copy_from_slice(&frame.positions);
         if let Some(lattice) = frame.lattice {
             structure.lattice = Some(lattice);
         }
+        structure.columns.extend(frame.columns.iter().cloned());
         structure
+    }
+}
+
+impl FrameSource for Calculation {
+    fn frame(&self, i: usize) -> Frame {
+        let step = &self.steps[i];
+        Frame {
+            positions: step.positions.clone(),
+            lattice: step.lattice,
+            energy: step.energy,
+            columns: step.columns(),
+            ..Frame::default()
+        }
     }
 }
 
@@ -1117,9 +1170,8 @@ fn decode_xyz(layout: &XyzLayout, bytes: &[u8]) -> Result<Frame, String> {
     Ok(Frame {
         positions: parsed.into_iter().map(|(_, p)| p).collect(),
         lattice: frame.lattice,
-        step: None,
-        images: None,
         energy: frame.energy,
+        ..Frame::default()
     })
 }
 

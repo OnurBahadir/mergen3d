@@ -5,6 +5,7 @@ mod animation;
 mod app;
 mod arithmetic;
 mod bench;
+mod calculation;
 mod cli;
 mod command;
 mod diffraction;

@@ -679,7 +679,7 @@ impl DumpLayout {
             lattice: Some(header.lattice),
             step: header.step,
             images,
-            energy: None,
+            ..Frame::default()
         })
     }
 

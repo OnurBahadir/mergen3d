@@ -118,6 +118,8 @@ pub struct Plot {
     pub y: [f64; 2],
     /// One data unit is as long on x as on y (diffraction spots).
     pub equal_aspect: bool,
+    /// The x axis counts (steps, frames): ticks at whole numbers only.
+    pub whole_x: bool,
     /// Tick labels on the y axis.
     pub y_ticks: bool,
     /// Frame, ticks and axis titles; without them the data fill the canvas
@@ -223,7 +225,11 @@ fn draw_at(plot: &Plot, style: &Style, canvas: &mut dyn Canvas, frame: Frame, x_
         [[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]], [min[0], min[1]]];
     canvas.line(&rect, 1.0, style.frame);
     let ts = style.tick_size;
-    let x_ticks = axis::ticks(frame.x, f64::from(max[0] - min[0]) / 70.0);
+    let mut x_count = f64::from(max[0] - min[0]) / 70.0;
+    if plot.whole_x {
+        x_count = x_count.min(frame.x[1] - frame.x[0]);
+    }
+    let x_ticks = axis::ticks(frame.x, x_count);
     for (value, text) in &x_ticks {
         let x = frame.to_canvas([*value, frame.y[0]])[0];
         canvas.line(&[[x, max[1]], [x, max[1] + 4.0]], 1.0, style.tick);
@@ -679,6 +685,7 @@ mod tests {
             x: [0.0, 1.0],
             y: [0.0, 1.0],
             equal_aspect: false,
+            whole_x: false,
             y_ticks: true,
             axes: true,
             layers,

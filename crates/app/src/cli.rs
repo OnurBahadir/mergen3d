@@ -36,7 +36,9 @@ ARGS:
     <FILE>                Structure file to open (CIF, POSCAR/CHGCAR/LOCPOT/ELFCAR, XYZ/extXYZ,
                           PDB, MOL/SDF, XSF, cube, LAMMPS data, optionally .gz/.xz/.bz2/.zst),
                           a trajectory (XDATCAR, LAMMPS dump, multi-frame XYZ/extXYZ, ASE
-                          .traj) or a folder of NEB images 00, 01, …; without it the window
+                          .traj), a folder of NEB images 00, 01, …, the output file of VASP
+                          (OUTCAR, vasprun.xml), Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian
+                          or ORCA, or an input file of the last five; without it the window
                           starts empty.
                           Further files open in tabs of their own; options apply to the first
 
@@ -66,7 +68,7 @@ OPTIONS:
     --background <RRGGBB> 3D view background as a hex color, e.g. ffffff
     --select <LABEL>      Select the atoms of a site label, e.g. Ti1
     --tab <NAME>          Bring a panel to the front: output, atoms, summary, symmetry,
-                          map, diffraction, analysis or log
+                          map, diffraction, analysis, modes, calculation or log
     --filter <QUERY>      Filter the Atoms table, e.g. 'O z>0.5'
     --phase <FILE[@X,Y,Z][:STYLE]>
                           Draw the first structure of FILE over the first file's, its origin
@@ -87,7 +89,8 @@ OPTIONS:
                           edits below; a slab's c is its normal)
     --normal <H,K,L>      View along the normal of the lattice plane (h k l)
     --vectors <COL[:S]>   Draw the per-atom vectors of a column as arrows: moments (magnetic
-                          CIF), forces (extended XYZ) or another column's name; S is the
+                          CIF, output files), forces (extended XYZ, output files) or another
+                          column's name; S is the
                           arrow length in Å per unit [default: the longest is 1.5 Å, or
                           3 Å for moments, which are centered on their atoms]
     --isosurface <L[,L...]>
@@ -197,6 +200,10 @@ OPTIONS:
     --md-rdf <PATH>       Save the radial distributions averaged over the run as CSV, set by
                           the --rdf options [default smoothing: 0.02]
     --md-rdf-plot <PATH>  Save their plot as SVG, PDF or PNG
+    --steps <PATH>        Save the steps of a program's output file as CSV: energy, largest
+                          force, pressure, moment and SCF iterations
+    --steps-plot <PATH>   Save the energy and the largest force of each step as SVG, PDF or
+                          PNG
     --show <WINDOW>       Open a window at start: properties, atoms, bond-style, boundary,
                           bonds, polyhedra, planes, vectors, isosurfaces, slices,
                           arithmetic, integrals, volume, measurements, orientation, phase
@@ -275,7 +282,8 @@ OPTIONS:
                           XYZ, PDB, SDF or XSF (by the name) once the window opens
     --save-project <PATH> Save the first tab, as set up by the other options, as a project
                           (.mergen) once the window opens
-    --frame <N>           Show frame N of the trajectory (from 1) [default: 1]
+    --frame <N>           Show frame N of the trajectory (from 1) [default: 1, or the last
+                          step of a program's output file]
     --play                Start playing the trajectory
     --fps <N>             Frames shown per second [default: 10]
     --repeat <MODE>       loop, once or bounce [default: loop]
@@ -288,7 +296,8 @@ OPTIONS:
                           the atoms (fast, for solids) [default: bonds found every frame]
     --mode <Q:BAND>       Show band BAND at q-point Q (both from 1, as the MODES panel
                           numbers them) of a phonopy band.yaml, mesh.yaml or qpoints.yaml
-                          moving, one period looping in the supercell q needs
+                          moving, one period looping in the supercell q needs; the modes of a
+                          program's output file are all at point 1, e.g. 1:7
     --mode-amplitude <Å>  Largest displacement of any atom [default: 0.5]
     --mode-phase <DEG>    Phase of the mode's largest component [default: 0]
     --mode-frames <N>     Frames of one period, 4 to 600 [default: 30]
@@ -629,6 +638,9 @@ pub struct AnalysisArgs {
     pub msd_start: Option<Start>,
     pub md_rdf: Option<PathBuf>,
     pub md_rdf_plot: Option<PathBuf>,
+    /// The steps of a program's output file.
+    pub steps: Option<PathBuf>,
+    pub steps_plot: Option<PathBuf>,
 }
 
 impl AnalysisArgs {
@@ -665,6 +677,11 @@ impl AnalysisArgs {
             || self.rdf_plot.is_some()
             || self.wulff_plot.is_some()
             || self.wulff_table.is_some()
+    }
+
+    /// Whether files of a calculation's steps are asked for.
+    pub fn writes_steps(&self) -> bool {
+        self.steps.is_some() || self.steps_plot.is_some()
     }
 
     /// Whether files of a trajectory's run are asked for.
@@ -830,8 +847,18 @@ impl Args {
 const OVER_SETTINGS: [&str; 5] = ["--size", "--lighting", "--pastel", "--style", "--colors"];
 
 /// Panels `--tab` brings to the front.
-pub const TABS: [&str; 9] =
-    ["output", "atoms", "summary", "symmetry", "map", "diffraction", "analysis", "modes", "log"];
+pub const TABS: [&str; 10] = [
+    "output",
+    "atoms",
+    "summary",
+    "symmetry",
+    "map",
+    "diffraction",
+    "analysis",
+    "modes",
+    "calculation",
+    "log",
+];
 
 /// Names `--show` accepts.
 pub const WINDOWS: [&str; 25] = [
@@ -1713,6 +1740,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command> {
             "--md-rdf-plot" => {
                 parsed.analysis.md_rdf_plot =
                     Some(parse_plot_path(&value("--md-rdf-plot")?, "--md-rdf-plot")?);
+            }
+            "--steps" => parsed.analysis.steps = Some(PathBuf::from(value("--steps")?)),
+            "--steps-plot" => {
+                parsed.analysis.steps_plot =
+                    Some(parse_plot_path(&value("--steps-plot")?, "--steps-plot")?);
             }
             "--measure" => {
                 let text = value("--measure")?;
@@ -2805,6 +2837,16 @@ mod tests {
         let Command::Run(args) = run(&["--md-range", "0:1"]).unwrap() else { panic!("Run") };
         assert!(!args.analysis.writes_md());
         assert_eq!(args.analysis.view(), Some(crate::analysis::View::Md));
+    }
+
+    #[test]
+    fn steps_options_parse() {
+        let words = ["OUTCAR", "--steps", "s.csv", "--steps-plot", "s.pdf", "--tab", "calculation"];
+        let Command::Run(args) = run(&words).unwrap() else { panic!("expected Run") };
+        assert!(args.analysis.writes_steps() && !args.analysis.writes());
+        assert_eq!(args.tab.as_deref(), Some("calculation"));
+        assert!(run(&["--steps-plot", "s.csv"]).is_err());
+        assert!(run(&["--steps"]).is_err());
     }
 
     #[test]

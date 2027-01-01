@@ -582,6 +582,7 @@ pub static COMMANDS: &[Command] = &[
     panel(Tab::Diffraction, "panel-diffraction", "Diffraction"),
     panel(Tab::Analysis, "panel-analysis", "Analysis"),
     panel(Tab::Modes, "panel-modes", "Modes"),
+    panel(Tab::Calculation, "panel-calculation", "Calculation"),
     panel(Tab::Log, "panel-log", "Log"),
     cmd(Cmd::Shortcuts, "shortcuts", Group::Help, "Keyboard Shortcuts...")
         .tip("See and change every shortcut")

@@ -9,7 +9,8 @@ morphologies. Written in Rust on wgpu and egui.
 > **Status: v0.4 is the latest release, with a ready-made Windows program
 > ([Download](#download)). It adds the analysis of molecular-dynamics runs (Phase 7e);
 > v0.3 brought Phases 6, 7 and 9. New since v0.4, not released yet: a command
-> palette, shortcuts of your own and preferences (Phase 10a).** MERGEN3D
+> palette, shortcuts of your own and preferences (Phase 10a), and the files of VASP,
+> Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA (Phase 8).** MERGEN3D
 > opens and saves CIF, POSCAR, XYZ/extended XYZ, PDB, MOL/SDF, CHGCAR/LOCPOT/ELFCAR, cube,
 > XSF and LAMMPS data files, detects the space group and Wyckoff positions, and draws structures with bonds, the unit cell, periodic images and
 > partial occupancies, in realistic, classic, toon or pastel lighting, at over 60 FPS with a
@@ -48,7 +49,11 @@ morphologies. Written in Rust on wgpu and egui.
 > or a camera moving smoothly between kept views exports as an AV1 MP4, a GIF or numbered
 > PNG images. Vibrational modes from phonopy's band, mesh and q-point files move in the
 > supercell their wave vector needs, with arrows along the displacements, exactly as
-> phonopy's own modulations. A path tracer of its own renders the scene on the GPU with soft
+> phonopy's own modulations. The outputs of VASP, Quantum ESPRESSO, CASTEP, FHI-aims,
+> Gaussian and ORCA open at their last structure, with every step's energy, forces,
+> pressure and moment in a table and a plot, and their vibrational modes; their input files
+> open too and are written back with everything but the structure kept. A path tracer of its
+> own renders the scene on the GPU with soft
 light from a studio, a sky or an HDR photograph, matte, glossy, metal and glass materials,
 depth of field and a denoiser, in the 3D view as samples add up and as images up to 16K.
 Structures open in tabs, phases can be drawn over one another, a
@@ -180,7 +185,11 @@ mean squared displacement and diffusion coefficients, set by
 `--md-rdf-plot rdf.svg` for the radial distributions averaged over the run (with the
 `--rdf` options above); all over the times of `--md-range 1:7` (ps). Phase 10a adds
 `--settings FILE` and `--no-settings` (see [Preferences](#preferences)), and `--show` takes
-`palette`, `preferences` and `shortcuts`.
+`palette`, `preferences` and `shortcuts`. Phase 8 opens the output of DFT and
+quantum-chemistry programs, where `--frame` picks a step (else the last) and `--mode 1:7` a
+vibrational mode; `--steps steps.csv` and `--steps-plot steps.svg` save the steps' table and
+plot, and `--save-structure` writes input files too (`.pwi`, `.cell`, `geometry.in`,
+`.gjf`, `.inp`).
 Edits apply alike in the window and with `--offscreen` (the same code makes them), so a
 script can draw an edited structure without a window. `--along` and `--normal` refer to the
 edited cell:
@@ -207,6 +216,8 @@ mergen3d dump.lammpstrj --lammps-types 1=Sr,2=Ti,3=O --frames 5:50:5 \
 mergen3d md.traj --frames ::10 --save-trajectory every10.traj  # ASE reads it back
 mergen3d band.yaml --mode 9:3 --mode-amplitude 0.6 --offscreen 800x600 \
   --video mode.mp4 --time-label                                 # NaCl at X, 2x1x2 cells
+mergen3d OUTCAR --offscreen 64x64 --steps steps.csv --steps-plot steps.svg \
+  --save-structure relaxed.vasp                                 # the last step
 mergen3d --demo --offscreen 1920x1080 --image cover.png --render --samples 256 \
   --environment sky                                             # 13.8 s
 mergen3d --demo --supercell 2 --lighting pastel --background ffffff --labels all \
@@ -234,13 +245,20 @@ Project** (`Ctrl+S`) saves the tab as a project (see [Projects](#projects)).
 | VASP volumetric data | `CHGCAR*` `CHG*` `PARCHG*` `AECCAR*` `LOCPOT*` `ELFCAR*` | the structure and its grids; spin (total, magnetization) and non-collinear (m_x, m_y, m_z) blocks; augmentation lines skipped | every field, Fortran number layout |
 | Gaussian cube | `.cube` `.cub` | molecules or crystals, Bohr or Å, a field per orbital of an orbital list | one field |
 | XCrySDen XSF | `.xsf` | crystals and molecules, 3D data grids | structure and every field |
+| Quantum ESPRESSO input (`pw.x`) | `.in` `.pwi` `.pwin` `.qe` | every `ibrav`, `celldm` and `A`, `B`, `C`; all units of `ATOMIC_POSITIONS`; fixed atoms | structure; the rest of the file kept |
+| CASTEP cell | `.cell` | `LATTICE_CART` and `LATTICE_ABC`, `POSITIONS_FRAC` and `POSITIONS_ABS`, units, `SPIN`, fixed atoms | same |
+| FHI-aims geometry | `geometry.in`, `.next_step` | `atom` and `atom_frac`, `constrain_relaxation`, `initial_moment` | same |
+| Gaussian input | `.gjf` `.com` | Cartesian atoms and Z-matrices with variables, `Tv` cell vectors, fixed atoms | same |
+| ORCA input | `.inp` | `* xyz`, `* int` and `* gzmt` | same |
 | LAMMPS data | `.data` `.lmp`, `data.*` | atom styles atomic, charge, full, molecular, bond, angle; triclinic boxes; elements from the `Masses` comments or masses | atom style atomic, with bonds when the structure has them |
 
 Any of these may be compressed with gzip, xz, bzip2 or zstd (`quartz.cif.gz`); compression is
 recognized on reading and applied on writing when the name ends in `.gz`, `.xz`, `.bz2` or
 `.zst`. Files whose name says nothing are recognized by their content. Reader notes (skipped
-rows, assumed values) go to the Log panel. Trajectories and phonopy's mode files open the
-same way; see [Trajectories](#trajectories) and [Vibrational modes](#vibrational-modes).
+rows, assumed values) go to the Log panel. Trajectories, phonopy's mode files and the output
+of DFT and quantum-chemistry programs open the same way; see [Trajectories](#trajectories),
+[Vibrational modes](#vibrational-modes) and
+[DFT and quantum-chemistry files](#dft-and-quantum-chemistry-files).
 
 ### Display
 
@@ -787,10 +805,52 @@ A 158.5 MB `mesh.yaml` (64,000 q-points of a 40×40×40 mesh, with eigenvectors)
 0.19 s, and its last mode, in 40×40×40 cells of 128,000 atoms, shows in 0.25 s (see
 [Benchmarks](#benchmarks)).
 
+### DFT and quantum-chemistry files
+
+The output of six programs opens like a structure file. The program is recognized by what
+the file says, whatever it is called (`.out` and `.log` tell nothing), and compressed files
+open too:
+
+| Program | File | Read for each step |
+|---|---|---|
+| VASP | `vasprun.xml` | energy, forces, stress; vibrational modes |
+| VASP | `OUTCAR` | energy, forces, stress, total and atomic moments (non-collinear too); vibrational modes |
+| Quantum ESPRESSO | output of `pw.x` | energy, forces, stress, total and atomic moments |
+| CASTEP | `.castep` | energy, forces, stress, moments |
+| FHI-aims | its output | energy, forces, stress, total moment |
+| Gaussian | `.log`, `.out` | energy, forces, spin densities; vibrational modes |
+| ORCA | its output | energy, forces, spin densities; vibrational modes |
+
+- **Opening:** the tab shows the last structure. A run of several steps (a relaxation,
+  molecular dynamics) plays on the strip under the 3D view like any trajectory: unwrapping,
+  trails, the MD view, **Export Video…** and **Save Trajectory As…** work on it.
+- **The CALCULATION tab** of the bottom panel gives the program and how the run ended
+  (relaxed, converged, cut short, failed), what was calculated (functional, cutoff,
+  k-points, spin, …), and a table of the steps: energy, its change, largest force,
+  pressure, moment and electronic iterations. Beside it, the energy and the largest force
+  are plotted against the step. A click on a row or in the plot goes to that step; the table
+  saves as CSV and the plot as SVG, PDF or PNG.
+- **Energies** are in eV, extrapolated to zero smearing where the program gives that value
+  (as ASE takes it; the free energy is beside it), and in hartree too for Gaussian and
+  ORCA. Forces are in eV/Å, pressures in GPa.
+- **Forces and moments** are per-atom columns of the step shown: the Vectors window draws
+  them and the Atoms table lists them.
+- **Vibrational modes** of a frequency calculation are in the MODES tab, in THz, cm⁻¹ or
+  meV, and move as phonopy's do, in a molecule without a cell too.
+- **A file cut short**, by a run that stopped or still goes on, opens with the steps it has,
+  and the tab says so.
+- A project keeps the file's path and the step or mode shown.
+
+Input files of the same programs (`pw.x`, `.cell`, `geometry.in`, `.gjf`, `.inp`) open as
+structures, and **Save Structure As** writes them. When the tab's structure came from an
+input file of the same program, its cutoffs, k-points, method and comments stay as they
+were and only the structure is replaced; otherwise a short file is written in which the
+values to choose are marked `placeholder`. VASP's input is the POSCAR.
+
 ### Panels and tabs
 
-Next to Output and Log, and the 2D Map, Diffraction, Analysis and Modes tabs described
-above, the bottom panel has three more tabs:
+Next to Output and Log, and the 2D Map, Diffraction, Analysis, Modes and Calculation tabs
+described above, the bottom panel has three more tabs:
 
 - **Atoms:** every atom in one table: site, element, fractional and Cartesian coordinates,
   occupancy, Wyckoff letter, the axes an atom is fixed along (selective dynamics), and up
@@ -1168,7 +1228,8 @@ crates/
              lattice planes, hydrogen bonds, measurements; marching cubes (CPU reference),
              slice planes and frames, contour lines
   io/        file formats, format detection, compression, ZIP archives (project files),
-             trajectories, phonopy's YAML files of modes
+             trajectories, phonopy's YAML files of modes, outputs and inputs of DFT and
+             quantum-chemistry programs
   analysis/  diffraction: scattering tables, structure factors, powder X-ray and neutron
              patterns, peak shapes, electron diffraction, measured patterns; bond valence
              and oxidation states, radial distributions, Wulff shapes; temperature,
@@ -1185,8 +1246,8 @@ crates/
              its icon, drawn by code (build.rs writes the exe's .ico on Windows)
 docs/images/       reference renders and window screenshots
 tests/corpus/cod/  300 CIF files from the Crystallography Open Database, with spglib results
-tools/             corpus download, spglib, pymatgen, phonopy and ASE reference scripts, the
-                   release's exe tool (Python)
+tools/             corpus download, spglib, pymatgen, phonopy, ASE and cclib reference scripts,
+                   the release's exe tool (Python)
 ```
 
 ## Development
@@ -1218,6 +1279,14 @@ states and Wulff shapes with pymatgen's (`tools/bond_valence_reference.py`,
 `tools/wulff_reference.py`), and `crates/io/tests/phonopy.rs` compares modulated
 supercells with phonopy's, from files phonopy wrote (`tools/phonopy_reference.py`).
 
+The readers of program outputs and inputs are tested on short samples written for the tests
+(`crates/io/tests/outputs.rs`, `input.rs`). `tools/fetch_dft_files.py` downloads 60 real
+files (17 MB) from the test sets of pymatgen, aiida-quantumespresso, NOMAD and cclib into
+`tests/corpus/dft`, which git ignores: they are not part of this repository, and the tests
+that read them (`crates/io/tests/calculation.rs`) pass over a missing folder.
+`tools/compare_calculations.py` compares every step, force and mode of those files with what
+ASE and cclib read, `tools/compare_inputs.py` the input files with ASE.
+
 The GPU tests (`crates/render/tests/headless.rs`) draw real frames and check their pixels:
 picking, selection rings, labels hidden behind atoms, isosurfaces against the CPU
 reference, slice colors, contours, volume rendering and blending. `crates/pathtracer/tests/gpu.rs`
@@ -1233,8 +1302,8 @@ on Windows (WARP) or `WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe` on Linux (
 
 What comes next, in this order ([PLAN.md](PLAN.md) has the details and the decisions):
 
-1. **Phase 8, DFT and quantum-chemistry outputs:** structures, energies, forces, magnetic
-   moments and frequencies from VASP, Quantum ESPRESSO, CASTEP, FHI-aims, Gaussian and ORCA.
+1. **Phonons:** density of states, band structure and thermodynamics from phonopy's files
+   (its scope is still open).
 2. **Phase 10, v1.0:** a user guide and an example gallery; a ready-made Linux package (put
    off in v0.3) and full installers if wanted. The command palette, shortcuts and
    preferences are done.

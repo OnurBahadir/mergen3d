@@ -1,6 +1,7 @@
 //! Window, GPU surface, egui integration and the per-frame loop.
 
 mod analysis;
+mod calculation;
 mod diffraction;
 mod editing;
 mod modes;
@@ -49,7 +50,7 @@ use remember::Remembered;
 use crate::measure::{self, AtomImage, MeasureKind, Measurement};
 use crate::phases::{Overlay, Phase, PhaseSettings, Placement};
 use crate::planes::{self, LatticePlane};
-use crate::playback::{self, Opened, Playback, PlaybackSettings};
+use crate::playback::{self, Opened, Playback, PlaybackSettings, Reopened};
 use crate::polyhedra::{self, PolyhedraMesh};
 use crate::project::{self, OpenedRest, Project, ProjectPhase};
 use crate::scene::{
@@ -96,10 +97,7 @@ enum JobResult {
     ProjectOpened {
         result: Result<Box<project::Opened>>,
         path: PathBuf,
-        /// The trajectory the project's tab plays, opened again.
-        trajectory: Option<Arc<mergen3d_io::Trajectory>>,
-        /// The modes the project's tab shows, opened again.
-        modes: Option<Box<crate::modes::ReopenedModes>>,
+        reopened: Reopened,
     },
     /// A project written, with notes on what could not be kept as it was.
     ProjectSaved(Result<(PathBuf, Vec<String>)>),
@@ -458,9 +456,9 @@ impl Running {
         // benchmarks and screenshots can use it.
         let mut startup_project = None;
         let mut startup_trajectory = None;
-        let mut startup_saved: Option<project::ProjectTrajectory> = None;
         let mut startup_modes = None;
-        let mut startup_reopened = None;
+        let mut startup_calculation = None;
+        let mut startup_reopened = Reopened::default();
         let (mut scenes, startup_error) = match &args.open {
             None if args.new.is_some() => (
                 vec![Scene::created(crate::command::empty_structure(args.new == Some(true)))],
@@ -468,13 +466,8 @@ impl Running {
             ),
             Some(path) if project::is_project(path) => match project::open(path) {
                 Ok(mut opened) => {
-                    // The trajectory the project's tab plays, opened again.
                     let options = ReadOptions { lammps_types: args.lammps_types.clone() };
-                    if let Some(trajectory) = playback::reopen(&mut opened, &options) {
-                        startup_trajectory = Some(trajectory);
-                        startup_saved = opened.rest.trajectory.clone();
-                    }
-                    startup_reopened = crate::modes::reopen(&mut opened);
+                    startup_reopened = Reopened::of(&mut opened, &options);
                     startup_project = Some((opened.rest, path.clone()));
                     (vec![opened.first], None)
                 }
@@ -490,6 +483,10 @@ impl Running {
                     }
                     Ok(Opened::Modes(scene, phonons)) => {
                         startup_modes = Some(phonons);
+                        (vec![*scene], None)
+                    }
+                    Ok(Opened::Calculation(scene, calculation)) => {
+                        startup_calculation = Some(calculation);
                         (vec![*scene], None)
                     }
                     Err(error) => (vec![Scene::blank()], Some(error)),
@@ -584,19 +581,17 @@ impl Running {
             running.start_modes(phonons);
             running.apply_mode_args(&args.mode);
         }
-        if let Some(modes) = startup_reopened {
-            running.restore_modes(modes);
-        }
         if let Some(trajectory) = startup_trajectory {
-            if let Some(saved) = &startup_saved {
-                running.playback_defaults_once(saved.settings.clone());
-            }
             running.start_playback(trajectory);
-            if let Some(saved) = startup_saved
-                && let Some(playback) = &mut running.playback
-            {
-                playback.seek_when_found(saved.frame);
-            }
+            running.apply_playback_args(&args.playback);
+        }
+        if let Some(calculation) = startup_calculation {
+            running.start_calculation(calculation);
+            running.apply_playback_args(&args.playback);
+            running.apply_mode_args(&args.mode);
+        }
+        if let Some((rest, _)) = &startup_project {
+            running.resume(startup_reopened, rest);
             running.apply_playback_args(&args.playback);
         }
         running.apply_arithmetic_args(&args.arithmetic, args.isosurfaces.field.is_none());
@@ -684,11 +679,9 @@ impl Running {
                 match project::open(path) {
                     Ok(mut opened) => {
                         running.ui.settings.recent.add(&absolute(path));
-                        let modes = crate::modes::reopen(&mut opened);
+                        let reopened = Reopened::of(&mut opened, &running.read_options);
                         running.open_tab(opened.first, true);
-                        if let Some(modes) = modes {
-                            running.restore_modes(modes);
-                        }
+                        running.resume(reopened, &opened.rest);
                         running.finish_project(opened.rest, path.clone());
                     }
                     Err(error) => tracing::error!("{error:#}"),
@@ -710,6 +703,10 @@ impl Running {
                 Ok(Opened::Modes(scene, phonons)) => {
                     running.open_tab(*scene, true);
                     running.start_modes(phonons);
+                }
+                Ok(Opened::Calculation(scene, calculation)) => {
+                    running.open_tab(*scene, true);
+                    running.start_calculation(calculation);
                 }
                 Err(error) => tracing::error!("{error:#}"),
             }
@@ -845,14 +842,12 @@ impl Running {
         let options = self.read_options.clone();
         if project::is_project(&path) {
             self.start_job(format!("Opening {name}…"), move || {
-                let mut trajectory = None;
-                let mut modes = None;
+                let mut reopened = Reopened::default();
                 let result = project::open(&path).map(|mut opened| {
-                    trajectory = playback::reopen(&mut opened, &options);
-                    modes = crate::modes::reopen(&mut opened).map(Box::new);
+                    reopened = Reopened::of(&mut opened, &options);
                     Box::new(opened)
                 });
-                JobResult::ProjectOpened { result, path, trajectory, modes }
+                JobResult::ProjectOpened { result, path, reopened }
             });
             return;
         }
@@ -902,6 +897,17 @@ impl Running {
                 tracing::info!("{message}");
                 self.ui.status.message = message;
             }
+            JobResult::Opened(Ok(Opened::Calculation(scene, calculation)), _) => {
+                let message = format!(
+                    "Opened {}: {} in {elapsed_ms:.0} ms",
+                    scene.info.name,
+                    crate::calculation::summary(&calculation)
+                );
+                self.open_document(*scene);
+                self.start_calculation(calculation);
+                tracing::info!("{message}");
+                self.ui.status.message = message;
+            }
             JobResult::Opened(Ok(Opened::Structures(scenes)), _) => {
                 let count = scenes.len();
                 let atoms: usize = scenes.iter().map(Scene::atom_count).sum();
@@ -940,20 +946,10 @@ impl Running {
             JobResult::Saved(Err(error)) => {
                 self.fail_dialog("Could not save the file", &format!("{error:#}"));
             }
-            JobResult::ProjectOpened { result: Ok(opened), path, trajectory, modes } => {
+            JobResult::ProjectOpened { result: Ok(opened), path, reopened } => {
                 let opened = *opened;
-                let saved = opened.rest.trajectory.clone();
                 self.open_document(opened.first);
-                if let (Some(trajectory), Some(saved)) = (trajectory, saved) {
-                    self.playback_defaults_once(saved.settings);
-                    self.start_playback(trajectory);
-                    if let Some(playback) = &mut self.playback {
-                        playback.seek_when_found(saved.frame);
-                    }
-                }
-                if let Some(modes) = modes {
-                    self.restore_modes(*modes);
-                }
+                self.resume(reopened, &opened.rest);
                 self.finish_project(opened.rest, path);
                 let message = format!(
                     "Opened the project {} in {elapsed_ms:.0} ms",
@@ -1088,12 +1084,14 @@ impl Running {
         let mut all = structure_patterns();
         all.extend(trajectory_patterns());
         all.extend(PHONON_PATTERNS.map(str::to_owned));
+        all.extend(output_patterns());
         all.push(project::EXTENSION.to_owned());
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Open structure, trajectory, modes or project")
-            .add_filter("Structures, trajectories, modes and projects", &all)
+            .set_title("Open structure, trajectory, calculation, modes or project")
+            .add_filter("All files MERGEN3D reads", &all)
             .add_filter("MERGEN3D projects", &[project::EXTENSION])
             .add_filter("Trajectories", &trajectory_patterns())
+            .add_filter("Output files (VASP, QE, CASTEP, aims, Gaussian, ORCA)", &output_patterns())
             .add_filter("phonopy modes (band, mesh, qpoints)", &PHONON_PATTERNS);
         for format in Format::ALL {
             dialog = dialog.add_filter(format.name(), &dialog_patterns(format.extensions()));
@@ -1489,20 +1487,20 @@ impl Running {
         let Some(format) = Format::from_path(&path) else {
             self.fail_dialog(
                 "Unknown file type",
-                "Name the file with one of .cif, .vasp, .xyz, .pdb, .sdf or .xsf (optionally followed by .gz, .xz, .bz2 or .zst).",
+                "Name the file with one of .cif, .vasp, .xyz, .pdb, .sdf, .xsf, .data, .in, .cell, .geometry.in, .gjf or .inp (optionally followed by .gz, .xz, .bz2 or .zst).",
             );
             return;
         };
         // Of several phases, the first is saved.
-        let structure = self.overlay.as_ref().map_or(&self.scene, |o| &o.first).structure.clone();
+        let first = self.first_scene();
+        let (structure, original) = (first.structure.clone(), first.original());
         let label = format!("Saving {} as {format}…", path.display());
         let compression = Compression::from_path(&path);
         tracing::info!("saving {} ({format}, {compression:?})", path.display());
         self.start_job(label, move || {
-            let result =
-                mergen3d_io::write_file(&path, std::slice::from_ref(&structure), Some(format))
-                    .with_context(|| format!("could not write {}", path.display()))
-                    .map(|()| path);
+            let result = scene::save_structure(&path, &structure, Some(format), original.as_ref())
+                .with_context(|| format!("could not write {}", path.display()))
+                .map(|()| path);
             JobResult::Saved(result)
         });
     }
@@ -1924,6 +1922,8 @@ impl Running {
             Action::Playback(action) => self.playback_action(action),
             Action::SaveAsDialog => self.save_as_dialog(),
             Action::SaveVolumeDialog => self.save_volume_dialog(),
+            Action::ShowStep(step) => self.show_step(step),
+            Action::ExportCalculation(plot) => self.export_calculation(plot),
             Action::ShowMode(key) => self.show_mode(key),
             Action::CloseMode => self.close_mode(),
             Action::ModeSettingsChanged => self.mode_settings_changed(),
@@ -1932,6 +1932,7 @@ impl Running {
                 self.cancel_preview();
                 let started = Instant::now();
                 self.ui.modes = None;
+                self.ui.calculation = None;
                 self.scene = Scene::demo(n);
                 self.overlay = None;
                 self.history.clear();
@@ -2312,6 +2313,7 @@ impl Running {
             color_volume,
             operand_files,
             derived,
+            calculation: _,
             trajectory: _,
             modes: _,
             mut notes,
@@ -2403,12 +2405,18 @@ impl Running {
             frame: mode.map_or(0, |p| p.shown.frame),
             playback: mode.map(|p| p.settings.clone()),
         });
+        let calculation = self.ui.calculation.as_ref().map(|panel| project::ProjectCalculation {
+            path: absolute(&panel.calculation.path),
+            step: self.step_shown().unwrap_or(panel.step),
+            plotted: panel.plotted.clone(),
+        });
         Project {
             phases,
             view: self.ui.project_view(),
             color_volume: self.ui.color_volume.clone(),
             operand_files: self.ui.arithmetic.files.clone(),
             derived: self.ui.arithmetic.derived.clone(),
+            calculation,
             trajectory,
             modes,
         }
@@ -2484,6 +2492,7 @@ impl Running {
             self.ui.phases.clear();
             self.ui.first_phase_visible = true;
             self.ui.modes = None;
+            self.ui.calculation = None;
             self.show_scene();
             return;
         }
@@ -2502,6 +2511,7 @@ impl Running {
         self.ui.timeline = None;
         self.ui.clear_animation();
         self.ui.modes = None;
+        self.ui.calculation = None;
         self.camera_place = None;
         self.documents[self.active] = Some(shown);
         self.active += 1;
@@ -3849,6 +3859,17 @@ fn structure_patterns() -> Vec<String> {
 /// phonopy files of modes for the open dialog (`band.yaml`, compressed or
 /// not, is matched by its `yaml` extension; `xz` etc. by the structures').
 const PHONON_PATTERNS: [&str; 2] = ["yaml", "yml"];
+
+/// Output files of programs for the open dialog: by extension, and on
+/// Windows also VASP's by name (see [`dialog_patterns`]).
+fn output_patterns() -> Vec<String> {
+    let mut patterns: Vec<String> =
+        mergen3d_io::OutputKind::EXTENSIONS.iter().map(|e| (*e).to_owned()).collect();
+    if cfg!(windows) {
+        patterns.push("outcar;OUTCAR*;vasprun*".to_owned());
+    }
+    patterns
+}
 
 /// Trajectory files for the open dialog: by extension, and on Windows also
 /// by name (`XDATCAR`, `dump.*`; see [`dialog_patterns`]).

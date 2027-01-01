@@ -297,6 +297,7 @@ pub fn wulff_plot(
         x: [-half, half],
         y: [-half, half],
         equal_aspect: true,
+        whole_x: false,
         y_ticks: false,
         axes: false,
         layers,

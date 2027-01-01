@@ -97,7 +97,7 @@ impl Panel {
         match self {
             Self::Energy => "The file gives no energies",
             Self::Total => "Needs energies and velocities in the file",
-            Self::Temperature => "The file gives no velocities",
+            Self::Temperature => "The file gives no velocities or temperatures",
             Self::Bonds => "The first frame has no bonds",
             Self::Distances => "Measure a distance in the 3D view (D)",
             Self::Angles => "Measure an angle or a dihedral in the 3D view (A)",
@@ -113,6 +113,8 @@ pub struct Run {
     pub energy: Option<Vec<f64>>,
     /// ½ Σ m v² in u times the file's velocity unit squared.
     kinetic: Option<Vec<f64>>,
+    /// K, where the file gives the temperature and not the velocities.
+    given_temperature: Option<Vec<f64>>,
     /// The unit of the velocities, when the file says it.
     pub unit: Option<VelocityUnit>,
     /// The unit taken when it does not.
@@ -199,6 +201,10 @@ pub fn read_run(
         steps,
         energy,
         kinetic,
+        given_temperature: trajectory
+            .calculation
+            .as_ref()
+            .and_then(|c| c.steps.iter().map(|s| s.temperature).collect()),
         unit,
         default_unit: if lammps {
             VelocityUnit::AngstromPerPs
@@ -234,6 +240,9 @@ impl Run {
     }
 
     fn temperature(&self, unit: VelocityUnit) -> Option<Vec<f64>> {
+        if self.kinetic.is_none() {
+            return self.given_temperature.clone();
+        }
         self.kinetic_ev(unit)?
             .into_iter()
             .map(|k| dynamics::temperature(k, self.freedoms))
@@ -849,7 +858,9 @@ impl MdView {
         match panel {
             Panel::Energy => run.energy.is_some(),
             Panel::Total => run.energy.is_some() && run.has_velocities(),
-            Panel::Temperature => run.has_velocities() && run.freedoms > 0,
+            Panel::Temperature => {
+                run.has_velocities() && run.freedoms > 0 || run.given_temperature.is_some()
+            }
             Panel::Bonds => !run.bonds.is_empty(),
             Panel::Distances => self.measured.iter().any(|m| m.kind == MeasureKind::Distance),
             Panel::Angles => self.measured.iter().any(|m| m.kind != MeasureKind::Distance),
@@ -987,6 +998,7 @@ impl MdView {
                     x: shown,
                     y: [reach[0] - pad, reach[1] + pad],
                     equal_aspect: false,
+                    whole_x: axis.unit.is_empty(),
                     y_ticks: true,
                     axes: true,
                     layers,
@@ -1124,6 +1136,7 @@ impl MdView {
             x: [0.0, last],
             y: [0.0, if top > 0.0 { 1.08 * top } else { 1.0 }],
             equal_aspect: false,
+            whole_x: axis.unit.is_empty(),
             y_ticks: true,
             axes: true,
             layers,

@@ -76,8 +76,9 @@ fn every_structure_survives_every_format() {
 fn round_trip(s: &Structure, format: Format) -> Result<(), String> {
     let partial = s.atoms.occupancies().iter().any(|&o| o < 1.0);
     let written = write_string(std::slice::from_ref(s), format);
-    if matches!(format, Format::Poscar | Format::Xsf | Format::LammpsData) && partial {
-        // POSCAR, XSF and LAMMPS data cannot hold partial occupancy and must say so.
+    let whole = matches!(format, Format::Poscar | Format::Xsf | Format::LammpsData);
+    if (whole || format.is_input()) && partial {
+        // These cannot hold partial occupancy and must say so.
         return match written {
             Err(_) => Ok(()),
             Ok(_) => Err(format!("wrote partial occupancy to {format}")),
@@ -98,6 +99,11 @@ fn round_trip(s: &Structure, format: Format) -> Result<(), String> {
         Format::Pdb => (1.5e-3, 5e-3),
         Format::Mol => (2e-4, f32::INFINITY),
         Format::LammpsData => (1e-6, 0.0),
+        Format::EspressoInput
+        | Format::CastepCell
+        | Format::AimsGeometry
+        | Format::GaussianInput
+        | Format::OrcaInput => (1e-6, 0.0),
         Format::Cube => unreachable!("cube files are not written without a grid"),
     };
     let worst = s

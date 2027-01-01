@@ -3,10 +3,16 @@
 //! Formats are recognized by file name first and by content second; gzip,
 //! xz, bzip2 and zstd compression is undone transparently on reading and
 //! applied on writing when the file name asks for it (`.cif.gz`).
+//!
+//! [`calculation`] reads the output of DFT and quantum-chemistry programs,
+//! [`input`] their input files, which are written back with everything but
+//! the structure kept.
 
 pub mod ase;
+pub mod calculation;
 pub mod cif;
 pub mod compress;
+pub mod input;
 pub mod lammps;
 pub mod mol;
 pub mod pdb;
@@ -23,6 +29,7 @@ pub mod zip;
 use std::fmt;
 use std::path::Path;
 
+pub use calculation::{Calculation, OutputKind};
 pub use compress::Compression;
 use mergen3d_core::{Element, Structure, StructureError, Volume};
 pub use phonopy::{PhononKind, Phonons};
@@ -81,10 +88,20 @@ pub enum Format {
     Cube,
     /// LAMMPS data file (`read_data`, `write_data`).
     LammpsData,
+    /// Input of Quantum ESPRESSO's `pw.x`.
+    EspressoInput,
+    /// CASTEP `.cell`.
+    CastepCell,
+    /// FHI-aims `geometry.in`.
+    AimsGeometry,
+    /// Gaussian input, `.gjf` or `.com`.
+    GaussianInput,
+    /// ORCA input, `.inp`.
+    OrcaInput,
 }
 
 impl Format {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 13] = [
         Self::Cif,
         Self::Poscar,
         Self::Xyz,
@@ -93,10 +110,41 @@ impl Format {
         Self::Xsf,
         Self::Cube,
         Self::LammpsData,
+        Self::EspressoInput,
+        Self::CastepCell,
+        Self::AimsGeometry,
+        Self::GaussianInput,
+        Self::OrcaInput,
     ];
     /// Formats a structure alone can be written in.
-    pub const WRITABLE: [Self; 7] =
-        [Self::Cif, Self::Poscar, Self::Xyz, Self::Pdb, Self::Mol, Self::Xsf, Self::LammpsData];
+    pub const WRITABLE: [Self; 12] = [
+        Self::Cif,
+        Self::Poscar,
+        Self::Xyz,
+        Self::Pdb,
+        Self::Mol,
+        Self::Xsf,
+        Self::LammpsData,
+        Self::EspressoInput,
+        Self::CastepCell,
+        Self::AimsGeometry,
+        Self::GaussianInput,
+        Self::OrcaInput,
+    ];
+
+    /// Whether files of this format also say how to calculate: an input
+    /// file, which is written with the rest of it kept (see
+    /// [`write_string_like`]).
+    pub fn is_input(self) -> bool {
+        matches!(
+            self,
+            Self::EspressoInput
+                | Self::CastepCell
+                | Self::AimsGeometry
+                | Self::GaussianInput
+                | Self::OrcaInput
+        )
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -108,6 +156,11 @@ impl Format {
             Self::Xsf => "XCrySDen XSF",
             Self::Cube => "Gaussian cube",
             Self::LammpsData => "LAMMPS data",
+            Self::EspressoInput => "Quantum ESPRESSO input",
+            Self::CastepCell => "CASTEP cell",
+            Self::AimsGeometry => "FHI-aims geometry.in",
+            Self::GaussianInput => "Gaussian input",
+            Self::OrcaInput => "ORCA input",
         }
     }
 
@@ -122,28 +175,47 @@ impl Format {
             Self::Xsf => &["xsf"],
             Self::Cube => &["cube", "cub"],
             Self::LammpsData => &["data", "lmp"],
+            Self::EspressoInput => &["in", "pwi", "pwin", "qe"],
+            Self::CastepCell => &["cell"],
+            Self::AimsGeometry => &["geometry.in", "next_step"],
+            Self::GaussianInput => &["gjf", "com"],
+            Self::OrcaInput => &["inp"],
         }
     }
 
     /// From the file name, ignoring a compression extension. VASP files are
-    /// usually named `POSCAR`, `CONTCAR`, `POSCAR_relaxed` and so on.
+    /// usually named `POSCAR`, `CONTCAR`, `POSCAR_relaxed` and so on;
+    /// `geometry.in` and names that end so are those of FHI-aims, other `.in`
+    /// files those of Quantum ESPRESSO.
     pub fn from_path(path: &Path) -> Option<Self> {
         let path = match Compression::from_path(path) {
             Compression::None => path,
             _ => Path::new(path.file_stem()?),
         };
         let extension = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+        let name = path.file_name()?.to_str()?;
+        if extension.as_deref() == Some("in") && name.to_ascii_lowercase().ends_with("geometry.in")
+        {
+            return Some(Self::AimsGeometry);
+        }
         if let Some(found) = extension
             .as_deref()
             .and_then(|e| Self::ALL.into_iter().find(|f| f.extensions().contains(&e)))
         {
             return Some(found);
         }
-        let name = path.file_name()?.to_str()?.to_ascii_uppercase();
+        let name = name.to_ascii_uppercase();
         if name.starts_with("DATA.") {
             return Some(Self::LammpsData);
         }
         VASP_NAMES.iter().any(|p| name.starts_with(p)).then_some(Self::Poscar)
+    }
+
+    /// The format of a file with this name and text. Several programs call
+    /// their input `.in` or `.inp`, so there the text comes first.
+    fn of(path: &Path, text: &str) -> Option<Self> {
+        let named = Self::from_path(path);
+        named.filter(|f| f.is_input()).and_then(|_| Self::sniff(text)).or(named)
     }
 
     /// Recognizes a format from the text itself.
@@ -153,6 +225,20 @@ impl Format {
             lines.iter().map(|l| l.trim()).find(|l| !l.is_empty() && !l.starts_with('#'))?;
         if first.to_ascii_lowercase().starts_with("data_") {
             return Some(Self::Cif);
+        }
+        let inputs = [
+            (Self::EspressoInput, input::espresso::sniff as fn(&str) -> bool),
+            (Self::CastepCell, input::castep::sniff),
+            (Self::AimsGeometry, input::aims::sniff),
+            (Self::GaussianInput, input::gaussian::sniff),
+            (Self::OrcaInput, input::orca::sniff),
+        ];
+        let mut head = text.len().min(1 << 18);
+        while !text.is_char_boundary(head) {
+            head -= 1;
+        }
+        if let Some((found, _)) = inputs.into_iter().find(|(_, sniff)| sniff(&text[..head])) {
+            return Some(found);
         }
         const XSF_KEYWORDS: [&str; 8] = [
             "CRYSTAL",
@@ -318,7 +404,7 @@ pub fn read_bytes_with(
     let mut warnings = Vec::new();
     let text = decode_text(bytes, &mut warnings);
     let format = format
-        .or_else(|| name.and_then(Format::from_path))
+        .or_else(|| name.and_then(|n| Format::of(n, &text)))
         .or_else(|| Format::sniff(&text))
         .ok_or(ReadError::UnknownFormat)?;
     let kind =
@@ -383,6 +469,11 @@ fn read_text(
             vec![structure]
         }
         Format::LammpsData => vec![lammps::read_data(text, options, &mut warnings)?],
+        Format::EspressoInput => input::espresso::read(text, &mut warnings)?,
+        Format::CastepCell => input::castep::read(text, &mut warnings)?,
+        Format::AimsGeometry => input::aims::read(text, &mut warnings)?,
+        Format::GaussianInput => input::gaussian::read(text, &mut warnings)?,
+        Format::OrcaInput => input::orca::read(text, &mut warnings)?,
     };
     for structure in &structures {
         structure.validate()?;
@@ -392,6 +483,17 @@ fn read_text(
 
 /// Writes structures as text.
 pub fn write_string(structures: &[Structure], format: Format) -> Result<String, WriteError> {
+    write_string_like(structures, format, None)
+}
+
+/// [`write_string`], where an input file of a DFT or quantum-chemistry
+/// program ([`Format::is_input`]) keeps everything but the structure from
+/// `original`, the text of another one.
+pub fn write_string_like(
+    structures: &[Structure],
+    format: Format,
+    original: Option<&str>,
+) -> Result<String, WriteError> {
     if structures.is_empty() {
         return Err(WriteError::Empty);
     }
@@ -419,6 +521,11 @@ pub fn write_string(structures: &[Structure], format: Format) -> Result<String, 
                 what: "more than one structure".into(),
             }),
         },
+        Format::EspressoInput => input::espresso::write(structures, original),
+        Format::CastepCell => input::castep::write(structures, original),
+        Format::AimsGeometry => input::aims::write(structures, original),
+        Format::GaussianInput => input::gaussian::write(structures, original),
+        Format::OrcaInput => input::orca::write(structures, original),
     }
 }
 
@@ -430,10 +537,27 @@ pub fn write_file(
     structures: &[Structure],
     format: Option<Format>,
 ) -> Result<(), WriteError> {
+    write_file_like(path, structures, format, None)
+}
+
+/// [`write_file`] with the contents of the file the structures came from and
+/// its name: an input file written as one of the same program keeps
+/// everything but the structure (see [`write_string_like`]).
+pub fn write_file_like(
+    path: &Path,
+    structures: &[Structure],
+    format: Option<Format>,
+    original: Option<(Vec<u8>, &Path)>,
+) -> Result<(), WriteError> {
     let format = format
         .or_else(|| Format::from_path(path))
         .ok_or_else(|| WriteError::UnknownFormat(path.display().to_string()))?;
-    let text = write_string(structures, format)?;
+    let original = original.filter(|_| format.is_input()).and_then(|(bytes, name)| {
+        let (bytes, _) = compress::decompress(bytes).ok()?;
+        let text = decode_text(bytes, &mut Vec::new());
+        (Format::of(name, &text) == Some(format)).then_some(text)
+    });
+    let text = write_string_like(structures, format, original.as_deref())?;
     write_atomically(path, &text)
 }
 
@@ -557,6 +681,11 @@ mod tests {
         assert_eq!(f("1abc.ent"), Some(Format::Pdb));
         assert_eq!(f("set.sdf.zst"), Some(Format::Mol));
         assert_eq!(f("notes.txt"), None);
+        assert_eq!(f("si.scf.in"), Some(Format::EspressoInput));
+        assert_eq!(f("geometry.in"), Some(Format::AimsGeometry));
+        assert_eq!(f("Si.geometry.in"), Some(Format::AimsGeometry));
+        assert_eq!(f("geometry.in.next_step"), Some(Format::AimsGeometry));
+        assert_eq!(f("water.gjf"), Some(Format::GaussianInput));
     }
 
     #[test]
@@ -599,7 +728,8 @@ mod tests {
             let again = read_str(&text, format).unwrap().structures.remove(0);
             assert_eq!(again.atoms.len(), 5, "{format}");
             assert_eq!(again.formula(), reference.formula(), "{format}");
-            assert_eq!(again.lattice.is_some(), format != Format::Mol, "{format}");
+            let crystal = !matches!(format, Format::Mol | Format::OrcaInput);
+            assert_eq!(again.lattice.is_some(), crystal, "{format}");
             let tolerance = if format == Format::Pdb { 1e-3 } else { 1e-4 };
             for (p, q) in reference.atoms.positions().iter().zip(again.atoms.positions()) {
                 assert!(p.distance(*q) < tolerance, "{format}: {p} vs {q}");

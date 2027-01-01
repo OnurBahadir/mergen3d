@@ -9,6 +9,10 @@
 //! `qpoints.yaml` carries no structure; it is taken from `phonopy.yaml`,
 //! `phonopy_disp.yaml`, `band.yaml` or `mesh.yaml` beside it, whichever has
 //! the same atom count and reciprocal lattice.
+//!
+//! The modes of a DFT or quantum-chemistry program's output are held the
+//! same way, as those of one q-point, Γ ([`Phonons::of_calculation`]); a
+//! molecule's have no cell.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -19,6 +23,7 @@ use mergen3d_core::modes::ComplexVectors;
 use mergen3d_core::{Element, Lattice, Site, Structure};
 use rayon::prelude::*;
 
+use crate::calculation::{Calculation, OutputKind};
 use crate::trajectory::Data;
 use crate::yaml::{self, Value};
 use crate::{Compression, ReadError, compress};
@@ -35,7 +40,7 @@ pub const THZ_TO_MEV: f64 = 4.135_667_696;
 /// are tried.
 const CELL_FILES: [&str; 4] = ["phonopy.yaml", "phonopy_disp.yaml", "band.yaml", "mesh.yaml"];
 
-/// Which phonopy file.
+/// Which file of modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PhononKind {
     /// Bands along a path (`band.yaml`).
@@ -44,16 +49,17 @@ pub enum PhononKind {
     Mesh,
     /// Chosen q-points (`qpoints.yaml`).
     Qpoints,
+    /// The normal modes in a program's output.
+    Calculation(OutputKind),
 }
 
 impl PhononKind {
-    pub const ALL: [Self; 3] = [Self::Band, Self::Mesh, Self::Qpoints];
-
     pub fn name(self) -> &'static str {
         match self {
             Self::Band => "phonopy band structure",
             Self::Mesh => "phonopy mesh",
             Self::Qpoints => "phonopy q-points",
+            Self::Calculation(kind) => kind.name(),
         }
     }
 
@@ -63,19 +69,11 @@ impl PhononKind {
             Self::Band => "BAND",
             Self::Mesh => "MESH",
             Self::Qpoints => "QPOINTS",
+            Self::Calculation(kind) => kind.short_name(),
         }
     }
 
-    /// The name phonopy writes the file under.
-    pub fn file_name(self) -> &'static str {
-        match self {
-            Self::Band => "band.yaml",
-            Self::Mesh => "mesh.yaml",
-            Self::Qpoints => "qpoints.yaml",
-        }
-    }
-
-    /// From a file name such as `band.yaml`, `mesh-444.yaml` or
+    /// A phonopy file, from a name such as `band.yaml`, `mesh-444.yaml` or
     /// `qpoints.yaml.xz`.
     pub fn from_path(path: &Path) -> Option<Self> {
         let path = match Compression::from_path(path) {
@@ -86,9 +84,10 @@ impl PhononKind {
         if !(name.ends_with(".yaml") || name.ends_with(".yml")) {
             return None;
         }
-        [Self::Band, Self::Mesh, Self::Qpoints]
+        [("band", Self::Band), ("mesh", Self::Mesh), ("qpoints", Self::Qpoints)]
             .into_iter()
-            .find(|k| name.starts_with(k.file_name().trim_end_matches(".yaml")))
+            .find(|(start, _)| name.starts_with(start))
+            .map(|(_, kind)| kind)
     }
 
     /// From the start of a file: phonopy's lists have `nqpoint:` and a
@@ -109,16 +108,17 @@ impl PhononKind {
     }
 }
 
-/// The primitive cell the modes belong to.
+/// The primitive cell, or the molecule, the modes belong to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhononCell {
-    /// In Å.
-    pub lattice: Lattice,
+    /// In Å; `None` for a molecule.
+    pub lattice: Option<Lattice>,
     /// Symbols as the file writes them (`Fe1` when phonopy tells atoms of
     /// one element apart).
     pub symbols: Vec<String>,
     pub elements: Vec<Element>,
-    pub fractional: Vec<DVec3>,
+    /// Cartesian, in Å.
+    pub positions: Vec<DVec3>,
     /// In amu.
     pub masses: Vec<f64>,
 }
@@ -134,10 +134,13 @@ impl PhononCell {
 
     /// The cell as a structure: one site per symbol.
     pub fn structure(&self, title: &str) -> Structure {
-        let mut structure = Structure::crystal(title, self.lattice);
+        let mut structure = match self.lattice {
+            Some(lattice) => Structure::crystal(title, lattice),
+            None => Structure::molecule(title),
+        };
         let mut sites: HashMap<&str, u32> = HashMap::new();
-        for ((symbol, &element), &f) in
-            self.symbols.iter().zip(&self.elements).zip(&self.fractional)
+        for ((symbol, &element), &position) in
+            self.symbols.iter().zip(&self.elements).zip(&self.positions)
         {
             let site = *sites.entry(symbol).or_insert_with(|| {
                 if symbol == element.symbol() {
@@ -146,7 +149,7 @@ impl PhononCell {
                     structure.add_site(Site::new(symbol.as_str(), element))
                 }
             });
-            structure.push_atom(self.lattice.to_cartesian(f), site);
+            structure.push_atom(position, site);
         }
         structure
     }
@@ -167,7 +170,16 @@ pub struct QPoint {
     pub frequencies: Vec<f64>,
 }
 
-/// A phonopy file of modes, open for reading eigenvectors.
+/// Where eigenvectors come from.
+#[derive(Debug)]
+enum Source {
+    /// A phonopy file, and each q-point's bytes in it, start and end.
+    File(Data, Vec<(u64, u64)>),
+    /// Those of Γ, one per band.
+    Vectors(Vec<ComplexVectors>),
+}
+
+/// A file of modes, open for reading eigenvectors.
 #[derive(Debug)]
 pub struct Phonons {
     pub kind: PhononKind,
@@ -184,9 +196,7 @@ pub struct Phonons {
     pub has_eigenvectors: bool,
     /// Things assumed or repaired while reading.
     pub warnings: Vec<String>,
-    data: Data,
-    /// Each q-point's bytes, start and end.
-    spans: Vec<(u64, u64)>,
+    source: Source,
 }
 
 impl Phonons {
@@ -277,14 +287,58 @@ impl Phonons {
             qpoints,
             has_eigenvectors,
             warnings,
-            data,
-            spans,
+            source: Source::File(data, spans),
         })
     }
 
-    /// Bands per q-point: three per atom.
+    /// The modes of an output file, if it has any.
+    pub fn of_calculation(calculation: &Calculation) -> Option<Self> {
+        let modes = calculation.modes.as_ref()?;
+        let atoms = &calculation.atoms;
+        let (labels, elements) = (atoms.atoms.sites(), atoms.atoms.elements());
+        let symbol = |(&site, element): (&u32, &Element)| {
+            atoms.sites.get(site as usize).map_or(element.symbol(), |s| &s.label).to_owned()
+        };
+        let vectors: Vec<ComplexVectors> = modes
+            .vectors
+            .iter()
+            .map(|v| ComplexVectors { re: v.clone(), im: vec![DVec3::ZERO; v.len()] })
+            .collect();
+        Some(Self {
+            kind: PhononKind::Calculation(calculation.kind),
+            path: calculation.path.clone(),
+            compression: calculation.compression,
+            cell: PhononCell {
+                lattice: modes.lattice,
+                symbols: labels.iter().zip(elements).map(symbol).collect(),
+                elements: elements.to_vec(),
+                positions: modes.positions.clone(),
+                masses: modes.masses.clone(),
+            },
+            cell_from: None,
+            mesh: None,
+            qpoints: vec![QPoint {
+                q: DVec3::ZERO,
+                distance: None,
+                weight: None,
+                label: modes.lattice.map(|_| "Γ".to_owned()),
+                frequencies: modes.frequencies.clone(),
+            }],
+            has_eigenvectors: !vectors.is_empty(),
+            warnings: Vec::new(),
+            source: Source::Vectors(vectors),
+        })
+    }
+
+    /// Whether the modes are those of a molecule.
+    pub fn is_molecule(&self) -> bool {
+        self.cell.lattice.is_none()
+    }
+
+    /// Bands per q-point: three per atom, but for programs that leave out
+    /// the motions of a molecule as a whole.
     pub fn band_count(&self) -> usize {
-        3 * self.cell.len()
+        self.qpoints.first().map_or(0, |q| q.frequencies.len())
     }
 
     /// The cell as a structure, titled with the file's name.
@@ -298,16 +352,22 @@ impl Phonons {
     /// writes them.
     pub fn eigenvectors(&self, q: usize) -> Result<Vec<ComplexVectors>, ReadError> {
         if !self.has_eigenvectors {
-            return Err(ReadError::parse(
-                "the file has no eigenvectors; have phonopy write them with --eigvecs \
-                 (EIGENVECTORS = .TRUE.)",
-            ));
+            return Err(ReadError::parse(match self.kind {
+                PhononKind::Calculation(_) => "the file has the frequencies only",
+                _ => {
+                    "the file has no eigenvectors; have phonopy write them with --eigvecs \
+                     (EIGENVECTORS = .TRUE.)"
+                }
+            }));
         }
-        let span = *self
-            .spans
-            .get(q)
-            .ok_or_else(|| ReadError::parse(format!("there is no q-point {}", q + 1)))?;
-        let bytes = self.data.read(span)?;
+        let no_point = || ReadError::parse(format!("there is no q-point {}", q + 1));
+        let (data, spans) = match &self.source {
+            Source::File(data, spans) => (data, spans),
+            Source::Vectors(vectors) if q == 0 => return Ok(vectors.clone()),
+            Source::Vectors(_) => return Err(no_point()),
+        };
+        let span = *spans.get(q).ok_or_else(no_point)?;
+        let bytes = data.read(span)?;
         let text = std::str::from_utf8(&bytes)
             .map_err(|e| ReadError::parse(format!("the file is not UTF-8 text ({e})")))?;
         read_eigenvectors(text, self.cell.len())
@@ -377,10 +437,10 @@ fn cell_of(
         .map_err(|e| ReadError::parse(format!("the lattice: {e}")))?;
     let points = points.as_seq().ok_or_else(|| ReadError::parse("`points` is not a list"))?;
     let mut cell = PhononCell {
-        lattice,
+        lattice: Some(lattice),
         symbols: Vec::with_capacity(points.len()),
         elements: Vec::with_capacity(points.len()),
-        fractional: Vec::with_capacity(points.len()),
+        positions: Vec::with_capacity(points.len()),
         masses: Vec::with_capacity(points.len()),
     };
     let mut guessed = Vec::new();
@@ -403,7 +463,7 @@ fn cell_of(
         };
         cell.symbols.push(symbol.to_owned());
         cell.elements.push(element);
-        cell.fractional.push(f);
+        cell.positions.push(lattice.to_cartesian(f));
         cell.masses.push(mass);
     }
     if !guessed.is_empty() {
@@ -519,7 +579,8 @@ fn top_level_block<'a>(text: &'a str, key: &str) -> Option<(&'a str, usize)> {
 /// Whether the cell's reciprocal lattice is the one given (when one is).
 fn same_reciprocal(cell: &PhononCell, reciprocal: Option<[DVec3; 3]>) -> bool {
     let Some(rows) = reciprocal else { return true };
-    let r = cell.lattice.reciprocal();
+    let Some(lattice) = cell.lattice else { return false };
+    let r = lattice.reciprocal();
     let ours = r.vectors();
     ours.iter().zip(&rows).all(|(a, b)| (*a - *b).abs().max_element() < 1e-6 * (1.0 + a.length()))
 }

@@ -5,6 +5,42 @@ reference machine: RTX 3050 8 GB, i3-12100F, Vulkan.
 
 ## Unreleased
 
+### Phase 8: DFT and quantum-chemistry files
+
+#### Program outputs
+- The outputs of VASP (`vasprun.xml`, `OUTCAR`), Quantum ESPRESSO (`pw.x`), CASTEP
+  (`.castep`), FHI-aims, Gaussian and ORCA open like structure files, compressed too. They
+  are recognized by what they say, whatever they are called.
+- A file opens at its last structure. Relaxations and molecular dynamics play on the
+  strip under the 3D view, so trails, unwrapping, the MD view, videos and *Save Trajectory
+  As* work on them.
+- The new **CALCULATION** tab tells how the run ended and what was calculated, lists every
+  step's energy, change, largest force, pressure, moment and electronic iterations, and
+  plots energy and largest force against the step. A click on a row or in the plot goes to
+  that step; **CSV…** and **Plot…** save both.
+- Energies are in eV (extrapolated to zero smearing, as ASE takes them) and also in hartree
+  for Gaussian and ORCA; forces in eV/Å, pressures in GPa. Forces and moments can be drawn
+  as vectors.
+- Vibrational modes from VASP, Gaussian and ORCA move in the **MODES** tab, molecules
+  without a cell included.
+- A file cut short by a run that stopped or still goes on opens with the steps it has.
+
+#### Program inputs
+- Input of `pw.x`, CASTEP `.cell`, FHI-aims `geometry.in`, Gaussian `.gjf` and ORCA `.inp`
+  open as structures, and *Save Structure As* writes them. A structure that came from an
+  input file of the same program goes back into it with the cutoffs, k-points, method and
+  comments kept; otherwise the values to choose are marked as placeholders.
+
+#### Command line
+- `--steps steps.csv` and `--steps-plot steps.svg` save the steps' table and plot; `--frame`
+  picks a step and `--mode 1:7` a vibrational mode of an output file.
+
+#### Checked
+- 51 real output files: the steps, energies, forces, stresses, moments and modes of the 48
+  that ASE or cclib can read agree with theirs, but for two files that ASE reads in part or
+  wrongly. 52 input files agree with ASE. Real CHGCAR, LOCPOT and ELFCAR files,
+  spin-polarized and non-collinear ones too, agree with an independent reading.
+
 ### Phase 10a: command palette, shortcuts and preferences
 
 #### Command palette

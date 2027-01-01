@@ -1,5 +1,5 @@
-//! The shown tab's vibrational modes: the MODES tab of a phonopy file, and
-//! a mode shown as one period of its supercell, looping on the playback
+//! The shown tab's vibrational modes: the MODES tab of a phonopy file or of
+//! a program's output, and a mode shown as one period of its supercell, looping on the playback
 //! strip, with arrows along the displacements.
 
 use std::sync::Arc;
@@ -43,7 +43,10 @@ impl Running {
     pub(super) fn apply_mode_args(&mut self, args: &ModeArgs) {
         let Some(key) = args.key else { return };
         let Some(panel) = &mut self.ui.modes else {
-            tracing::error!("--mode needs a phonopy band.yaml, mesh.yaml or qpoints.yaml");
+            tracing::error!(
+                "--mode needs a phonopy band.yaml, mesh.yaml or qpoints.yaml, or an output file \
+                 with vibrational modes"
+            );
             return;
         };
         let p = &panel.phonons;
@@ -61,6 +64,7 @@ impl Running {
         panel.settings = modes::ModeSettings { unit, ..args.settings.clone() };
         panel.selected_q = key.q;
         self.show_mode(key);
+        self.show_panel(Tab::Modes);
     }
 
     /// Shows mode `key` moving: one period of the supercell its q needs,
@@ -83,6 +87,7 @@ impl Running {
             }
         };
         let title = mode_title(&panel.phonons, key, panel.settings.unit);
+        let molecule = panel.phonons.is_molecule();
         let again = panel.shown.is_some();
         let same_cells = again && panel.supercell.map(|(c, _)| c) == Some(made.counts);
         panel.shown = Some(key);
@@ -96,24 +101,12 @@ impl Running {
             .as_ref()
             .filter(|p| p.trajectory.format == TrajectoryFormat::Mode)
             .map(|p| (p.settings.clone(), p.shown.frame, p.frame_count(), p.playing));
-        self.cancel_preview();
-        let mut scene = Scene::from_trajectory(&trajectory);
-        // The bond rules and boundary stay those of the tab.
-        let (bonds, boundary) = (self.scene.bond_settings.clone(), self.scene.options);
-        if bonds != scene.bond_settings || boundary != scene.options {
-            let built = scene::build(&scene.structure, None, bonds, boundary);
-            scene.apply(built);
-        }
+        self.remember_step();
         let camera = self.ui.camera;
         let vectors = self.ui.vectors.clone();
         let old_longest =
             self.ui.built_vector_source(columns::MODE_DISPLACEMENT).map(|s| s.longest);
-        self.scene = scene;
-        self.overlay = None;
-        self.history.clear();
-        self.stop_playback();
-        self.ui.phases.clear();
-        self.show_scene();
+        self.replace_scene(Scene::from_trajectory(&trajectory));
         if same_cells {
             self.ui.set_camera_now(camera);
         }
@@ -149,12 +142,30 @@ impl Running {
         }
         self.sync_timeline();
         let [a, b, c] = made.counts;
+        let cells = if molecule { String::new() } else { format!(" in {a} × {b} × {c} cells") };
         self.ui.status.message = format!(
-            "Showing {title} in {a} × {b} × {c} cells ({} atoms) in {:.0} ms",
+            "Showing {title}{cells} ({} atoms) in {:.0} ms",
             group_thousands(self.scene.atom_count()),
             started.elapsed().as_secs_f64() * 1e3
         );
         tracing::info!("{}", self.ui.status.message);
+    }
+
+    /// Shows `scene` in the tab instead of its structure, with the tab's bond
+    /// rules and boundary.
+    pub(super) fn replace_scene(&mut self, mut scene: Scene) {
+        self.cancel_preview();
+        let (bonds, boundary) = (self.scene.bond_settings.clone(), self.scene.options);
+        if bonds != scene.bond_settings || boundary != scene.options {
+            let built = scene::build(&scene.structure, None, bonds, boundary);
+            scene.apply(built);
+        }
+        self.scene = scene;
+        self.overlay = None;
+        self.history.clear();
+        self.stop_playback();
+        self.ui.phases.clear();
+        self.show_scene();
     }
 
     /// The mode shown made again with the MODES tab's settings.
@@ -183,7 +194,8 @@ impl Running {
         self.upload_arrows();
     }
 
-    /// Shows the tab's primitive cell at rest again.
+    /// Shows the tab's primitive cell at rest again, or the step of its
+    /// calculation shown before.
     pub(super) fn close_mode(&mut self) {
         if self.video.is_some() {
             return;
@@ -192,19 +204,13 @@ impl Running {
         panel.shown = None;
         panel.supercell = None;
         panel.error = None;
-        let mut scene = Scene::from_phonons(&panel.phonons);
-        let (bonds, boundary) = (self.scene.bond_settings.clone(), self.scene.options);
-        if bonds != scene.bond_settings || boundary != scene.options {
-            let built = scene::build(&scene.structure, None, bonds, boundary);
-            scene.apply(built);
+        if let Some(calculation) = &self.ui.calculation {
+            let step = calculation.step;
+            self.restore_steps(step);
+            return;
         }
-        self.cancel_preview();
-        self.scene = scene;
-        self.overlay = None;
-        self.history.clear();
-        self.stop_playback();
-        self.ui.phases.clear();
-        self.show_scene();
+        let scene = Scene::from_phonons(&panel.phonons);
+        self.replace_scene(scene);
         self.ui.status.message = "Showing the primitive cell at rest".into();
     }
 }

@@ -12,7 +12,7 @@ use crate::project::numbers;
 const MAX_DEPTH: usize = 8;
 
 impl Tab {
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 12] = [
         Tab::Objects,
         Tab::Viewport,
         Tab::Output,
@@ -23,6 +23,7 @@ impl Tab {
         Tab::Diffraction,
         Tab::Analysis,
         Tab::Modes,
+        Tab::Calculation,
         Tab::Log,
     ];
 
@@ -40,6 +41,7 @@ impl Tab {
             Tab::Diffraction => "diffraction",
             Tab::Analysis => "analysis",
             Tab::Modes => "modes",
+            Tab::Calculation => "calculation",
         }
     }
 }

@@ -1,8 +1,9 @@
-//! The MODES tab: the q-points and bands of a phonopy file, and how the
-//! mode picked is drawn (amplitude, phase, frames of a period, supercell,
-//! arrows).
+//! The MODES tab: the q-points and bands of a phonopy file, or the modes in
+//! a program's output, and how the mode picked is drawn (amplitude, phase,
+//! frames of a period, supercell, arrows).
 
 use egui::{Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use mergen3d_io::{PhononKind, Phonons};
 
 use super::theme::{
     ACCENT, ERROR, LINE, PANEL, RAISED, TEXT, TEXT_MUTED, TEXT_STRONG, WARN, caps, mono,
@@ -41,8 +42,8 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
             ui.add_space(14.0);
             ui.label(
                 text(
-                    "Open a phonopy band.yaml, mesh.yaml or qpoints.yaml to see its \
-                     vibrational modes.",
+                    "Open a phonopy band.yaml, mesh.yaml or qpoints.yaml, or the output of a \
+                     frequency calculation, to see its vibrational modes.",
                 )
                 .color(TEXT_MUTED),
             );
@@ -50,12 +51,15 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
         return;
     };
     let mut actions = Vec::new();
+    let steps = state.calculation.as_ref().map_or(0, |c| c.rows.len());
     header(ui, panel);
     let full = ui.available_rect_before_wrap();
     let settings = Rect::from_min_max(full.min, pos2(full.left() + SETTINGS_WIDTH, full.bottom()));
+    // A program's output has the modes of one point, Γ.
+    let listed = if at_gamma(&panel.phonons) { 0.0 } else { QPOINTS_WIDTH };
     let qpoints = Rect::from_min_max(
         pos2(settings.right(), full.top()),
-        pos2((settings.right() + QPOINTS_WIDTH).min(full.right()), full.bottom()),
+        pos2((settings.right() + listed).min(full.right()), full.bottom()),
     );
     let bands = Rect::from_min_max(pos2(qpoints.right(), full.top()), full.max);
     let painter = ui.painter();
@@ -64,14 +68,21 @@ pub fn show(ui: &mut Ui, state: &mut UiState) {
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(settings.shrink2(vec2(12.0, 8.0))));
     ScrollArea::vertical().id_salt("modes_settings").auto_shrink(false).show(&mut left, |ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-        settings_column(ui, panel, &mut actions);
+        settings_column(ui, panel, steps, &mut actions);
     });
-    let mut middle = ui.new_child(egui::UiBuilder::new().max_rect(qpoints));
-    qpoint_table(&mut middle, panel);
+    if listed > 0.0 {
+        let mut middle = ui.new_child(egui::UiBuilder::new().max_rect(qpoints));
+        qpoint_table(&mut middle, panel);
+    }
     let mut right = ui.new_child(egui::UiBuilder::new().max_rect(bands));
     band_table(&mut right, panel, &mut actions);
     ui.allocate_rect(full, Sense::hover());
     state.actions.extend(actions);
+}
+
+/// Whether the modes are those of a program's output: all at Γ.
+fn at_gamma(phonons: &Phonons) -> bool {
+    matches!(phonons.kind, PhononKind::Calculation(_))
 }
 
 /// The frequency unit and what the file holds.
@@ -96,13 +107,17 @@ fn header(ui: &mut Ui, panel: &mut ModesPanel) {
     }
     ui.add_space(8.0);
     let p = &panel.phonons;
-    let mut summary = format!(
-        "{} · {} q-points · {} bands · {} atoms in the primitive cell",
-        p.kind.short_name(),
-        p.qpoints.len(),
-        p.band_count(),
-        p.cell.symbols.len()
-    );
+    let (kind, atoms) = (p.kind.short_name(), p.cell.symbols.len());
+    let mut summary = if at_gamma(p) {
+        let whose = if p.is_molecule() { "atoms" } else { "atoms in the cell, at Γ" };
+        format!("{kind} · {} modes · {atoms} {whose}", p.band_count())
+    } else {
+        format!(
+            "{kind} · {} q-points · {} bands · {atoms} atoms in the primitive cell",
+            p.qpoints.len(),
+            p.band_count()
+        )
+    };
     if let Some([a, b, c]) = p.mesh {
         summary.push_str(&format!(" · mesh {a} × {b} × {c}"));
     }
@@ -110,22 +125,26 @@ fn header(ui: &mut Ui, panel: &mut ModesPanel) {
 }
 
 /// The mode shown and how it is drawn.
-fn settings_column(ui: &mut Ui, panel: &mut ModesPanel, actions: &mut Vec<Action>) {
+fn settings_column(ui: &mut Ui, panel: &mut ModesPanel, steps: usize, actions: &mut Vec<Action>) {
     caption(ui, "Mode shown");
     match panel.shown {
         Some(key) => {
             let title = mode_title(&panel.phonons, key, panel.settings.unit);
             ui.label(text(title).color(TEXT_STRONG));
             ui.add_space(4.0);
-            if widgets::outline_button(ui, "Rest cell", true, 0.0)
-                .on_hover_text("Show the primitive cell at rest")
-                .clicked()
-            {
+            let (label, hint) = match steps {
+                0 => ("Rest cell", "Show the primitive cell at rest"),
+                1 => ("Structure at rest", "Show the calculation's structure"),
+                _ => ("Back to the steps", "Show the calculation's step shown before"),
+            };
+            if widgets::outline_button(ui, label, true, 0.0).on_hover_text(hint).clicked() {
                 actions.push(Action::CloseMode);
             }
         }
+        None if at_gamma(&panel.phonons) => note(ui, "Pick a mode to see it move.", TEXT_MUTED),
         None => note(ui, "Pick a band to see it move.", TEXT_MUTED),
     }
+    let molecule = panel.phonons.is_molecule();
     let s = &mut panel.settings;
     // Typed values apply at once, dragged ones when the drag ends.
     let settled = |r: &egui::Response| (r.changed() && !r.dragged()) || r.drag_stopped();
@@ -141,18 +160,20 @@ fn settings_column(ui: &mut Ui, panel: &mut ModesPanel, actions: &mut Vec<Action
     caption(ui, "Frames of a period");
     let r = widgets::count_field(ui, &mut s.frames, FRAMES_RANGE, 90.0);
     changed |= settled(&r);
-    caption(ui, "Supercell");
-    ui.horizontal(|ui| {
-        for (i, axis) in ["a", "b", "c"].iter().enumerate() {
-            let r = widgets::count_field(ui, &mut s.multiples[i], 1..=MAX_MULTIPLE, 38.0)
-                .on_hover_text(format!(
-                    "The smallest supercell q fits, taken this many times along {axis}"
-                ));
-            changed |= settled(&r);
-            ui.label(text(format!("× {axis}")).color(TEXT_MUTED));
-        }
-    });
-    if let Some((counts, exact)) = panel.supercell {
+    if !molecule {
+        caption(ui, "Supercell");
+        ui.horizontal(|ui| {
+            for (i, axis) in ["a", "b", "c"].iter().enumerate() {
+                let r = widgets::count_field(ui, &mut s.multiples[i], 1..=MAX_MULTIPLE, 38.0)
+                    .on_hover_text(format!(
+                        "The smallest supercell q fits, taken this many times along {axis}"
+                    ));
+                changed |= settled(&r);
+                ui.label(text(format!("× {axis}")).color(TEXT_MUTED));
+            }
+        });
+    }
+    if let Some((counts, exact)) = panel.supercell.filter(|_| !molecule) {
         let atoms = counts.iter().map(|&n| n as usize).product::<usize>()
             * panel.phonons.cell.symbols.len();
         let fit = if exact { "" } else { " · q rounded to fit" };
@@ -250,7 +271,8 @@ fn band_table(ui: &mut Ui, panel: &mut ModesPanel, actions: &mut Vec<Action>) {
     let unit = panel.settings.unit;
     let header = table_row(ui, 22.0, Some(RAISED));
     let left = header.left() + 8.0;
-    widgets::cell_right(ui, header, left + 44.0, caps("band", 9.5, TEXT_MUTED), TEXT_MUTED);
+    let what = if at_gamma(&p) { "mode" } else { "band" };
+    widgets::cell_right(ui, header, left + 44.0, caps(what, 9.5, TEXT_MUTED), TEXT_MUTED);
     // The unit keeps its case: THz, not THZ.
     let frequency = RichText::new(format!("FREQUENCY ({})", unit.name())).font(mono(9.5));
     widgets::cell_right(ui, header, left + 190.0, frequency, TEXT_MUTED);
@@ -259,12 +281,13 @@ fn band_table(ui: &mut Ui, panel: &mut ModesPanel, actions: &mut Vec<Action>) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.add_space(10.0);
-            note(
-                ui,
+            let why = if at_gamma(&p) {
+                "Frequencies only: the file does not say how the atoms move."
+            } else {
                 "Frequencies only: run phonopy with --eigvecs (EIGENVECTORS = .TRUE.) to see \
-                 the modes move.",
-                WARN,
-            );
+                 the modes move."
+            };
+            note(ui, why, WARN);
         });
         ui.add_space(4.0);
     }

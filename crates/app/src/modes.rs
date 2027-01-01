@@ -1,5 +1,5 @@
-//! Vibrational modes of a tab opened from a phonopy file: the settings of
-//! the MODES tab, and the mode shown as a trajectory of one period, computed
+//! Vibrational modes of a tab opened from a phonopy file or from the output
+//! of a program that calculated them: the settings of the MODES tab, and the mode shown as a trajectory of one period, computed
 //! frame by frame, with its displacement pattern as a vector column for
 //! the arrows.
 
@@ -10,7 +10,9 @@ use glam::DVec3;
 use mergen3d_core::modes::{Amplitude, ComplexVectors, commensurate, modulation};
 use mergen3d_core::{Column, ColumnData};
 use mergen3d_io::phonopy::{THZ_TO_INVERSE_CM, THZ_TO_MEV};
-use mergen3d_io::{Frame, FrameSource, Phonons, Trajectory, TrajectoryFormat, columns};
+use mergen3d_io::{
+    Calculation, Frame, FrameSource, PhononKind, Phonons, Trajectory, TrajectoryFormat, columns,
+};
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
@@ -45,6 +47,12 @@ impl FrequencyUnit {
             Self::InverseCm => "cm⁻¹",
             Self::Mev => "meV",
         }
+    }
+
+    /// The unit the frequencies of `phonons` are first shown in: chemists
+    /// count a molecule's in cm⁻¹.
+    pub fn usual(phonons: &Phonons) -> Self {
+        if phonons.is_molecule() { Self::InverseCm } else { Self::Thz }
     }
 
     /// For projects and the command line.
@@ -182,9 +190,10 @@ pub struct ModesPanel {
 
 impl ModesPanel {
     pub fn new(phonons: Arc<Phonons>) -> Self {
+        let unit = FrequencyUnit::usual(&phonons);
         Self {
             phonons,
-            settings: ModeSettings::default(),
+            settings: ModeSettings { unit, ..ModeSettings::default() },
             selected_q: 0,
             shown: None,
             supercell: None,
@@ -204,11 +213,15 @@ pub fn q_text(q: DVec3) -> String {
     format!("({}, {}, {})", c(q.x), c(q.y), c(q.z))
 }
 
-/// A mode's title: `X (0.5, 0, 0.5) · band 3 · 3.980 THz`.
+/// A mode's title: `X (0.5, 0, 0.5) · band 3 · 3.980 THz`, or for those of
+/// an output file, all at Γ, `mode 7 · 1595.1 cm⁻¹`.
 pub fn mode_title(phonons: &Phonons, key: ModeKey, unit: FrequencyUnit) -> String {
     let Some(point) = phonons.qpoints.get(key.q) else { return String::new() };
     let label = point.label.as_deref().map(|l| format!("{l} ")).unwrap_or_default();
     let frequency = point.frequencies.get(key.band).copied().unwrap_or(0.0);
+    if matches!(phonons.kind, PhononKind::Calculation(_)) {
+        return format!("mode {} · {} {}", key.band + 1, unit.format(frequency), unit.name());
+    }
     format!(
         "{label}{} · band {} · {} {}",
         q_text(point.q),
@@ -261,7 +274,10 @@ pub fn mode_trajectory(
     anyhow::ensure!(key.band < phonons.band_count(), "there is no band {}", key.band + 1);
     let eigenvectors = phonons.eigenvectors(key.q)?;
     let fit = commensurate(point.q);
-    let counts = [0, 1, 2].map(|i| fit.counts[i] * settings.multiples[i].max(1));
+    let counts = match phonons.is_molecule() {
+        true => [1; 3],
+        false => [0, 1, 2].map(|i| fit.counts[i] * settings.multiples[i].max(1)),
+    };
     let primitive = phonons.structure();
     let mut made = modulation(
         &primitive,
@@ -321,12 +337,26 @@ pub struct ReopenedModes {
     pub mode: Option<(Arc<Trajectory>, ModeMade)>,
 }
 
-/// Opens again the phonopy file whose modes a project's tab showed, and
-/// makes the mode it showed: its supercell at rest replaces the record the
-/// project kept. What fails is noted, and the record stays.
-pub fn reopen(opened: &mut project::Opened) -> Option<ReopenedModes> {
+/// Opens again the phonopy file whose modes a project's tab showed, or takes
+/// them from its `calculation`, and makes the mode it showed: its supercell
+/// at rest replaces the record the project kept. What fails is noted, and
+/// the record stays.
+pub fn reopen(
+    opened: &mut project::Opened,
+    calculation: Option<&Calculation>,
+) -> Option<ReopenedModes> {
     let saved = opened.rest.modes.clone()?;
-    let phonons = match Phonons::open(&saved.path) {
+    if opened.rest.calculation.as_ref().is_some_and(|c| c.path == saved.path)
+        && calculation.is_none()
+    {
+        // Noted when the calculation could not be opened.
+        return None;
+    }
+    let phonons = match calculation.and_then(Phonons::of_calculation) {
+        Some(phonons) => Ok(phonons),
+        None => Phonons::open(&saved.path),
+    };
+    let phonons = match phonons {
         Ok(phonons) => Arc::new(phonons),
         Err(error) => {
             opened.rest.notes.push(format!(
@@ -474,6 +504,50 @@ mod tests {
     }
 
     #[test]
+    fn a_molecules_mode_plays_without_a_cell() {
+        let text = "
+                                 * O   R   C   A *
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  H      0.000000    0.000000    0.000000
+  H      0.000000    0.000000    0.750000
+
+CARTESIAN COORDINATES (A.U.)
+  NO LB      ZA    FRAG     MASS         X           Y           Z
+   0 H     1.0000    0     1.008    0.000000    0.000000    0.000000
+   1 H     1.0000    0     1.008    0.000000    0.000000    1.417295
+
+FINAL SINGLE POINT ENERGY        -1.170000000000
+
+VIBRATIONAL FREQUENCIES
+     0:    4400.00 cm**-1
+
+NORMAL MODES
+                  0
+      0       0.000000
+      1       0.000000
+      2       0.707107
+      3       0.000000
+      4       0.000000
+      5      -0.707107
+";
+        let calculation = Calculation::read_str(text).unwrap();
+        let phonons = Phonons::of_calculation(&calculation).unwrap();
+        let panel = ModesPanel::new(std::sync::Arc::new(phonons));
+        assert_eq!(panel.settings.unit, FrequencyUnit::InverseCm);
+        let key = ModeKey { q: 0, band: 0 };
+        // A supercell asked for means nothing here.
+        let settings = ModeSettings { multiples: [2, 2, 2], frames: 8, ..panel.settings.clone() };
+        let (trajectory, made) = mode_trajectory(&panel.phonons, key, &settings).unwrap();
+        assert_eq!((made.counts, trajectory.atom_count()), ([1; 3], 2));
+        assert!(trajectory.first.lattice.is_none());
+        let frame = trajectory.frame(0).unwrap();
+        let length = frame.positions[1].z - frame.positions[0].z;
+        assert!((length - (0.75 - 2.0 * settings.amplitude)).abs() < 1e-9, "{length}");
+        assert_eq!(mode_title(&panel.phonons, key, settings.unit), "mode 1 · 4400.0 cm⁻¹");
+    }
+
+    #[test]
     fn projects_show_the_mode_again() {
         let dir =
             std::env::temp_dir().join(format!("mergen3d-modes-project-{}", std::process::id()));
@@ -502,6 +576,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: None,
             modes: Some(saved.clone()),
         };
@@ -509,7 +584,7 @@ mod tests {
         assert!(project::write(&path, &project).unwrap().is_empty());
         let mut opened = project::open(&path).unwrap();
         assert_eq!(opened.rest.modes.as_ref(), Some(&saved));
-        let again = reopen(&mut opened).unwrap();
+        let again = reopen(&mut opened, None).unwrap();
         let (trajectory, made) = again.mode.unwrap();
         assert_eq!((made.counts, trajectory.frame_count()), ([2, 1, 2], 20));
         assert_eq!(opened.first.atom_count(), 8);
@@ -517,7 +592,7 @@ mod tests {
         // Without the file, the cell saved is shown.
         std::fs::remove_file(dir.join("qpoints.yaml")).unwrap();
         let mut opened = project::open(&path).unwrap();
-        assert!(reopen(&mut opened).is_none());
+        assert!(reopen(&mut opened, None).is_none());
         assert!(opened.rest.notes[0].contains("could not be opened"), "{:?}", opened.rest.notes);
         assert_eq!(opened.first.atom_count(), 8);
         std::fs::remove_dir_all(&dir).unwrap();

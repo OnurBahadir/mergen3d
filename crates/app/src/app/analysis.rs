@@ -65,6 +65,15 @@ impl Running {
         {
             tracing::error!("{error:#}");
         }
+        if args.writes_steps() {
+            let written = match &self.ui.calculation {
+                Some(panel) => crate::calculation::write_requested(panel, args),
+                None => Err(anyhow::anyhow!("--steps needs a program's output file")),
+            };
+            if let Err(error) = written {
+                tracing::error!("{error:#}");
+            }
+        }
         self.sync_md();
         self.ui.analysis.md.apply_args(args);
         if args.writes_md()

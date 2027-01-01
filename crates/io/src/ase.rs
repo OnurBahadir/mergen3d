@@ -184,8 +184,8 @@ impl Layout {
             positions,
             lattice,
             step: self.interval.map(|n| k as i64 * n),
-            images: None,
             energy,
+            ..Frame::default()
         })
     }
 

@@ -12,6 +12,7 @@ use mergen3d_render::{
 };
 
 use crate::animation::CameraTrack;
+use crate::calculation::CalculationPanel;
 use crate::cli::{Args, SliceArgs};
 use crate::export::{self, ExportJob, ExportOptions, ImageFormat, Progress, TraceJob};
 use crate::isosurfaces::{self, ColorSource, IsosurfaceStyle};
@@ -134,15 +135,17 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     // Time spent measuring playback, left out of the build time.
     let mut measured = Duration::ZERO;
     let mut trajectory = None;
+    let mut calculation = None;
     let mut scene = match &args.open {
         Some(path) => {
             let options = mergen3d_io::ReadOptions { lammps_types: args.lammps_types.clone() };
             let frames = args.benchmark_frames.map(|n| n as usize);
-            let (scene, playing, opened) =
+            let opened =
                 crate::playback::open_headless(path, &args.playback, &args.mode, &options, frames)?;
-            measured = playing;
-            trajectory = opened;
-            scene
+            measured = opened.measured;
+            trajectory = opened.trajectory;
+            calculation = opened.calculation;
+            opened.scene
         }
         None if args.new.is_some() => {
             Scene::created(crate::command::empty_structure(args.new == Some(true)))
@@ -152,6 +155,13 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
     };
     if let Some(range) = args.boundary {
         crate::app::apply_boundary(&mut scene, range);
+    }
+    if args.analysis.writes_steps() {
+        let calculation = calculation.clone().context("--steps needs a program's output file")?;
+        crate::calculation::write_requested(
+            &CalculationPanel::new(calculation, None),
+            &args.analysis,
+        )?;
     }
     if args.analysis.writes_md() {
         let run = trajectory.as_ref().context("the --md and --msd options need a trajectory")?;
@@ -412,11 +422,15 @@ pub fn run_offscreen(args: &Args, (width, height): (u32, u32)) -> Result<()> {
         let labels = labels.iter().map(|(p, text)| (*p, text.as_str()));
         renderer.set_point_labels(&ctx.device, &ctx.queue, labels);
     }
-    // As in the window, magnetic moments and a mode's displacements show
-    // unless other vectors are asked for.
+    // As in the window, magnetic moments (but for those a calculation found,
+    // however small) and a mode's displacements show unless other vectors are
+    // asked for.
     let shown_by_default =
         [mergen3d_io::columns::MAGNETIC_MOMENT, mergen3d_io::columns::MODE_DISPLACEMENT]
             .into_iter()
+            .filter(|name| {
+                calculation.is_none() || *name == mergen3d_io::columns::MODE_DISPLACEMENT
+            })
             .find(|name| scene.structure.column(name).is_some())
             .map(|name| (name.to_owned(), None));
     let mut arrows = None;

@@ -76,6 +76,31 @@ pub fn decompress(bytes: Vec<u8>) -> io::Result<(Vec<u8>, Compression)> {
     Ok((out, kind))
 }
 
+/// The first `length` bytes `bytes` decompress to, or fewer if there are not
+/// as many; damage further on goes unnoticed.
+pub fn decompress_head(bytes: &[u8], length: usize) -> io::Result<Vec<u8>> {
+    let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, e);
+    let mut out = Vec::with_capacity(length);
+    let length = length as u64;
+    match Compression::sniff(bytes) {
+        Compression::None => bytes.take(length).read_to_end(&mut out)?,
+        Compression::Gzip => {
+            flate2::read::MultiGzDecoder::new(bytes).take(length).read_to_end(&mut out)?
+        }
+        Compression::Xz => {
+            lzma_rust2::XzReader::new(bytes, true).take(length).read_to_end(&mut out)?
+        }
+        Compression::Bzip2 => {
+            bzip2::read::MultiBzDecoder::new(bytes).take(length).read_to_end(&mut out)?
+        }
+        Compression::Zstd => ruzstd::decoding::StreamingDecoder::new(bytes)
+            .map_err(|e| invalid(e.to_string()))?
+            .take(length)
+            .read_to_end(&mut out)?,
+    };
+    Ok(out)
+}
+
 /// Compresses `bytes` with `kind`.
 pub fn compress(bytes: &[u8], kind: Compression) -> io::Result<Vec<u8>> {
     Ok(match kind {

@@ -6,6 +6,7 @@
 //! colored by. A structure edited or built here travels as an exact record
 //! ([`crate::record`]) beside the file it came from.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,6 +20,7 @@ use mergen3d_io::{Format, VolumeFormat};
 use serde_json::{Value, json};
 
 use crate::arithmetic::{self, DerivedField};
+use crate::calculation::StepValue;
 use crate::isosurfaces::VolumeFile;
 use crate::modes::{ModeKey, ModeSettings};
 use crate::phases::{Phase, PhaseSettings, Placement};
@@ -34,8 +36,9 @@ const FORMAT: &str = "mergen3d-project";
 /// isosurfaces and the file they are colored by; 3 slices, fields made by
 /// formulas (and their files) and volume rendering; 4 structures edited or
 /// built here, as exact records; 5 the trajectory a tab plays; 6 the
-/// vibrational modes of a tab opened from a phonopy file.
-pub const VERSION: u64 = 6;
+/// vibrational modes of a tab opened from a phonopy file; 7 the output file
+/// of a program whose steps a tab shows.
+pub const VERSION: u64 = 7;
 const SETTINGS: &str = "project.json";
 
 /// Whether `path` names a project file.
@@ -178,6 +181,37 @@ impl ProjectModes {
     }
 }
 
+/// The output file of a program a tab was opened from: where it is (it is
+/// not copied into the project), the step shown and what was plotted. The
+/// step's structure is also kept as the first phase's record, shown if the
+/// file cannot be opened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectCalculation {
+    pub path: PathBuf,
+    pub step: usize,
+    pub plotted: BTreeSet<StepValue>,
+}
+
+impl ProjectCalculation {
+    fn to_json(&self) -> Value {
+        json!({
+            "path": self.path.display().to_string(),
+            "step": self.step,
+            "plotted": self.plotted.iter().map(|q| q.key()).collect::<Vec<_>>(),
+        })
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let keys: Vec<&str> =
+            value["plotted"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        Some(Self {
+            path: PathBuf::from(value["path"].as_str()?),
+            step: value["step"].as_u64().unwrap_or(0) as usize,
+            plotted: StepValue::ALL.into_iter().filter(|q| keys.contains(&q.key())).collect(),
+        })
+    }
+}
+
 /// What a project holds: the phases of a tab, the first being the
 /// structure it opened, and its view settings (see
 /// [`crate::ui::UiState::project_view`]).
@@ -191,6 +225,7 @@ pub struct Project {
     /// are made again on opening.
     pub operand_files: Vec<VolumeFile>,
     pub derived: Vec<DerivedField>,
+    pub calculation: Option<ProjectCalculation>,
     pub trajectory: Option<ProjectTrajectory>,
     pub modes: Option<ProjectModes>,
 }
@@ -213,6 +248,7 @@ pub struct OpenedRest {
     pub operand_files: Vec<VolumeFile>,
     /// Fields to make again over the first scene's data, in order.
     pub derived: Vec<DerivedField>,
+    pub calculation: Option<ProjectCalculation>,
     pub trajectory: Option<ProjectTrajectory>,
     pub modes: Option<ProjectModes>,
     /// What could not be read as saved.
@@ -315,6 +351,7 @@ pub fn write(path: &Path, project: &Project) -> Result<Vec<String>> {
             "files": operand_files,
             "fields": arithmetic::recipes_json(&project.derived),
         },
+        "calculation": project.calculation.as_ref().map(ProjectCalculation::to_json),
         "trajectory": project.trajectory.as_ref().map(|t| json!({
             "path": t.path.display().to_string(),
             "frame": t.frame,
@@ -532,6 +569,7 @@ pub fn open(path: &Path) -> Result<Opened> {
             color_volume,
             operand_files,
             derived,
+            calculation: ProjectCalculation::from_json(&root["calculation"]),
             trajectory,
             modes: ProjectModes::from_json(&root["modes"]),
             notes,
@@ -754,6 +792,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: None,
             modes: None,
         };
@@ -786,6 +825,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: None,
             modes: None,
         };
@@ -842,6 +882,7 @@ mod tests {
             color_volume: Some(color_volume),
             operand_files: vec![operand],
             derived: vec![recipe.clone()],
+            calculation: None,
             trajectory: None,
             modes: None,
         };
@@ -879,6 +920,7 @@ mod tests {
             }),
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: None,
             modes: None,
         };
@@ -957,6 +999,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: None,
             modes: None,
         };
@@ -1010,6 +1053,7 @@ mod tests {
             color_volume: None,
             operand_files: Vec::new(),
             derived: Vec::new(),
+            calculation: None,
             trajectory: None,
             modes: None,
         };

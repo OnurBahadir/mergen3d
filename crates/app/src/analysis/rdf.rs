@@ -199,6 +199,7 @@ pub fn rdf_plot(rdf: &Rdf, look: &RdfLook, range: [f64; 2], palette: &Palette) -
         x: range,
         y: [0.0, if top > 0.0 { top * 1.08 } else { 1.0 }],
         equal_aspect: false,
+        whole_x: false,
         y_ticks: true,
         axes: true,
         layers,

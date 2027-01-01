@@ -43,6 +43,11 @@ proptest! {
                 Format::Mol => 1e-4,
                 Format::Cif => 1e-4,
                 Format::Poscar | Format::Xyz | Format::Xsf | Format::LammpsData => 1e-8,
+                Format::EspressoInput
+                | Format::CastepCell
+                | Format::AimsGeometry
+                | Format::GaussianInput
+                | Format::OrcaInput => 1e-8,
                 Format::Cube => unreachable!("not writable alone"),
             };
             for (p, q) in s.atoms.positions().iter().zip(again.atoms.positions()) {
@@ -55,7 +60,8 @@ proptest! {
                 };
                 prop_assert!(moved < tolerance, "{}: {} vs {}", format, p, q);
             }
-            prop_assert_eq!(again.lattice.is_some(), format != Format::Mol);
+            let crystal = !matches!(format, Format::Mol | Format::OrcaInput);
+            prop_assert_eq!(again.lattice.is_some(), crystal);
         }
     }
 }

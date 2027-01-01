@@ -629,9 +629,10 @@ pub fn apply(e: &mut impl Editable, args: &Args) {
         println!("  edit: {}", e.status());
     }
     if let Some(path) = &args.save_structure {
-        let structure = &e.edited_scene().structure;
+        let scene = e.edited_scene();
         let format = Format::from_path(path);
-        match mergen3d_io::write_file(path, std::slice::from_ref(structure), format) {
+        let original = scene.original();
+        match crate::scene::save_structure(path, &scene.structure, format, original.as_ref()) {
             Ok(()) => println!("  structure: {}", path.display()),
             Err(error) => tracing::error!("could not write {}: {error:#}", path.display()),
         }

@@ -5,6 +5,7 @@
 mod adsorb;
 mod analysis;
 mod atoms;
+mod calculation;
 mod close;
 mod command_palette;
 pub mod commands;
@@ -100,6 +101,7 @@ pub enum Tab {
     Diffraction,
     Analysis,
     Modes,
+    Calculation,
 }
 
 /// Mouse tools of the left strip, as in VESTA.
@@ -445,9 +447,15 @@ pub enum Action {
     ShowAnalysis(crate::analysis::View),
     /// Ask for a file name, then write a table or plot of the Analysis panel.
     ExportAnalysis(AnalysisExport),
-    /// Show this vibrational mode of the tab's phonopy file, moving.
+    /// Show this step (from 0) of the tab's calculation.
+    ShowStep(usize),
+    /// Ask for a file name, then write the plot (true) or the table of the
+    /// calculation's steps.
+    ExportCalculation(bool),
+    /// Show this vibrational mode of the tab's file, moving.
     ShowMode(crate::modes::ModeKey),
-    /// Show the tab's primitive cell again, at rest.
+    /// Show the tab's primitive cell again, at rest, or its calculation's
+    /// steps.
     CloseMode,
     /// The MODES tab's amplitude, phase, frames or supercell changed:
     /// the mode shown is made again.
@@ -775,6 +783,7 @@ document_view! {
     camera_track: crate::animation::CameraTrack,
     camera_clock: Option<crate::animation::CameraClock>,
     modes: Option<crate::modes::ModesPanel>,
+    calculation: Option<crate::calculation::CalculationPanel>,
 }
 
 impl DocumentView {
@@ -901,8 +910,11 @@ pub struct UiState {
     pub diffraction: crate::diffraction::Diffraction,
     /// The Analysis panel: sites, radial distributions, Wulff shape.
     pub analysis: crate::analysis::AnalysisTab,
-    /// The vibrational modes of a tab opened from a phonopy file.
+    /// The vibrational modes of a tab opened from a phonopy file or from a
+    /// program's output that has some.
     pub modes: Option<crate::modes::ModesPanel>,
+    /// The calculation of a tab opened from a program's output file.
+    pub calculation: Option<crate::calculation::CalculationPanel>,
     /// The phases drawn over the first structure, if any, as edited in
     /// the Objects panel and the Phase window.
     pub phases: Vec<PhaseRow>,
@@ -1067,6 +1079,7 @@ impl UiState {
             diffraction: crate::diffraction::Diffraction::default(),
             analysis: crate::analysis::AnalysisTab::default(),
             modes: None,
+            calculation: None,
             phase_draft: None,
             labels: LabelMode::Off,
             label_note: None,
@@ -1548,6 +1561,7 @@ pub fn default_dock() -> DockState<Tab> {
         Tab::Diffraction,
         Tab::Analysis,
         Tab::Modes,
+        Tab::Calculation,
         Tab::Log,
     ];
     let [top, _output] = tree.split_below(NodeIndex::root(), 0.72, bottom);
@@ -1652,6 +1666,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Diffraction => "DIFFRACTION",
             Tab::Analysis => "ANALYSIS",
             Tab::Modes => "MODES",
+            Tab::Calculation => "CALCULATION",
         };
         // No color: the dock tints active and inactive titles.
         RichText::new(title).font(theme::mono(10.5)).extra_letter_spacing(1.2).into()
@@ -1670,6 +1685,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
             Tab::Diffraction => diffraction::show(ui, self.state),
             Tab::Analysis => analysis::show(ui, self.state),
             Tab::Modes => modes::show(ui, self.state),
+            Tab::Calculation => calculation::show(ui, self.state),
         }
     }
 
@@ -1699,7 +1715,8 @@ impl egui_dock::TabViewer for Viewer<'_> {
             | Tab::Map
             | Tab::Diffraction
             | Tab::Analysis
-            | Tab::Modes => [false, false],
+            | Tab::Modes
+            | Tab::Calculation => [false, false],
         }
     }
 }
